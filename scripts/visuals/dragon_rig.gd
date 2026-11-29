@@ -580,7 +580,7 @@ func _animate(delta: float) -> void:
 		rotation.y = wrapf(_vis_yaw - unit.rotation.y, -PI, PI)
 	if _speed > 0.05:
 		_phase += delta * (2.2 + 2.6 * _speed)
-	var flying := is_whelp or (not preview and (unit.position.y > 1.0 or unit.untargetable))
+	var flying := is_whelp or (not preview and (unit.air_height() > 1.0 or unit.untargetable))
 
 	# ---- pose defaults (ground idle)
 	var rear := 0.04 + breathe * 0.012
@@ -939,7 +939,7 @@ func _animate(delta: float) -> void:
 	for sk in skin_mats:
 		(sk as ShaderMaterial).set_shader_parameter("heat", heat / 2.2)
 	if blob:
-		var h := 0.0 if preview else unit.position.y
+		var h := 0.0 if preview else unit.air_height()
 		blob.position.y = 0.04 - h
 		blob.scale = Vector3.ONE * clampf(1.0 - h * 0.05, 0.35, 1.0)
 	if is_whelp and _spawn_t >= 0.0:
@@ -950,7 +950,7 @@ func _animate(delta: float) -> void:
 			_spawn_t = -1.0
 			root.position = Vector3.ZERO
 	elif not is_whelp and not preview:
-		var air := unit.untargetable and unit.position.y > 1.0
+		var air := unit.untargetable and unit.air_height() > 1.0
 		var target_off := Vector3(sin(_t * 0.35) * 2.5, sin(_t * 0.7) * 0.6, sin(_t * 0.7) * 1.2) if air else Vector3.ZERO
 		root.position = root.position.lerp(target_off, clampf(delta * 1.5, 0.0, 1.0))
 

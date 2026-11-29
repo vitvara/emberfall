@@ -110,6 +110,9 @@ var _blade_w_pos := Vector3.INF   # Arms: the guard's grip and blade direction (
 var _blade_w_dir := Vector3.UP
 var _hip_avg := Vector3.INF       # Arms: the animated body's recent average pose (skeleton space)
 var _chest_avg := Quaternion.IDENTITY
+var _feet_w := 0.0                # how much the legs follow the ground (0 in the air and in the flat arena)
+var _foot_dg := [0.0, 0.0]        # ground under each foot minus the ground under the hero (last frame)
+var _drop := 0.0                  # how far the body sinks so the lower foot reaches down a slope
 const AURA_COLORS := {
 	"blade_rhythm": Color(1, 0.9, 0.3),
 	"healing_draught": Color(1, 0.35, 0.4),
@@ -145,7 +148,7 @@ func _build_skinned(cid: String) -> void:
 	_ik.rig = self
 	cm.skeleton.add_child(_ik)
 	for b in ["spine_01", "spine_02", "spine_03", "upperarm_l", "lowerarm_l", "hand_l", "upperarm_r", "lowerarm_r",
-			"hand_r"]:
+			"hand_r", "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"]:
 		_bones[b] = cm.bone(b)
 	var metal := Models.mat(Color(0.74, 0.78, 0.86), 0.0, 0.35)
 	var gold := Models.mat(Color(1.0, 0.78, 0.3), 0.0, 0.35)
@@ -783,7 +786,7 @@ func _process(delta: float) -> void:
 func _animate_skinned(delta: float) -> void:
 	var s := _speed
 	var v := s * GameData.MOVE_SPEED
-	var airborne := unit.position.y > 0.05
+	var airborne := unit.air_height() > 0.05
 	var casting := unit.is_casting()
 	var whirl := unit.has_aura("steel_cyclone")
 	var loco := "Idle"
@@ -807,6 +810,12 @@ func _animate_skinned(delta: float) -> void:
 	elif gs != null or two_hand_clips or (class_id == "blademaster" and world_combat()):
 		loco = "Sword_Idle"
 	cm.play_loop(loco, ls)
+	# On hills: plant the feet (modify_skeleton) and sink the body as far as the lower foot needs to reach
+	var plant: bool = unit.world != null and unit.world.terrain_ground and not airborne and not unit.is_dashing()
+	_feet_w = move_toward(_feet_w, 1.0 if plant else 0.0, delta * 6.0)
+	var drop := maxf(0.0, -minf(float(_foot_dg[0]), float(_foot_dg[1]))) * _feet_w
+	_drop = lerpf(_drop, minf(drop, MAX_DROP), clampf(delta * 14.0, 0.0, 1.0))
+	body.position.y = -_drop
 
 	var k := clampf(delta * 16.0, 0.0, 1.0)
 	if _action != "":
@@ -884,6 +893,7 @@ func modify_skeleton(sk: Skeleton3D, delta := 0.016) -> void:
 		staff_node.global_transform = Transform3D(up, hp * PALM_R)
 	if not unit.alive:
 		return
+	_plant_feet(sk)
 	var tb := to_sk.basis * torso.global_basis
 	if gs != null:
 		# Hands on the aimed blade's grip: right by the crossguard, left (two-handed) lower down
@@ -901,6 +911,80 @@ func modify_skeleton(sk: Skeleton3D, delta := 0.016) -> void:
 		var cur := sk.get_bone_global_pose(_bones["hand_l"]).origin
 		var want := to_sk * torso.global_transform * Vector3(-0.1, 0.42, -0.36)
 		_ik_arm(sk, "l", cur.lerp(want, _block_w), Vector3.ZERO, (tb * Vector3(-1, -0.4, 0.2)).normalized())
+
+
+const MAX_DROP := 0.4   # the most the body sinks on a slope (m)
+
+
+## Feet on the hills: the clips walk on flat ground, so each foot is lifted or lowered by how much higher or
+## lower the ground under it is than under the hero (two-bone leg IK, the knee bending the way the clip
+## bends it) and the sole tilts to the slope while it is down. _animate_skinned sinks the body for the
+## lower foot from the heights this records.
+func _plant_feet(sk: Skeleton3D) -> void:
+	if _feet_w < 0.01:
+		_foot_dg = [0.0, 0.0]
+		return
+	var w: RaidWorld = unit.world
+	var par := unit.get_parent() as Node3D
+	var sk_w := sk.global_transform
+	var to_sk := sk_w.affine_inverse()
+	var base_y := cm.global_position.y   # (the clips' floor, sunk by _drop)
+	var up := unit.position
+	var g0 := par.to_global(Vector3(up.x, w.ground_y(up.x, up.z), up.z)).y
+	var up_sk := (to_sk.basis * Vector3.UP).normalized()
+	for i in 2:
+		var side := "l" if i == 0 else "r"
+		var ft: int = _bones["foot_" + side]
+		var fpose := sk.get_bone_global_pose(ft)
+		var foot_w := sk_w * fpose.origin
+		var lift := foot_w.y - base_y      # how high the clip lifts this foot off its floor
+		var lp := par.to_local(foot_w)
+		var g := par.to_global(Vector3(lp.x, w.ground_y(lp.x, lp.z), lp.z)).y
+		_foot_dg[i] = g - g0
+		var target := to_sk * Vector3(foot_w.x, lerpf(foot_w.y, g + lift, _feet_w), foot_w.z)
+		# The slope's normal under the foot, for the sole
+		var e := 0.3
+		var n := Vector3(w.ground_y(lp.x - e, lp.z) - w.ground_y(lp.x + e, lp.z), 2.0 * e,
+			w.ground_y(lp.x, lp.z - e) - w.ground_y(lp.x, lp.z + e))
+		var n_sk := (to_sk.basis * (par.global_basis * n)).normalized()
+		var down := 1.0 - smoothstep(0.15, 0.4, lift)
+		var tilt := Quaternion.IDENTITY.slerp(Quaternion(up_sk, n_sk), 0.85 * _feet_w * down)
+		_ik_leg(sk, _bones["thigh_" + side], _bones["calf_" + side], ft, target, Basis(tilt) * fpose.basis)
+
+
+## Two-bone leg IK in skeleton space: the ankle onto `target`, the knee kept in the plane the clip bends it in,
+## then the foot given `foot_basis`.
+func _ik_leg(sk: Skeleton3D, th: int, ca: int, ft: int, target: Vector3, foot_basis: Basis) -> void:
+	var pa := sk.get_bone_global_pose(th).origin
+	var pb := sk.get_bone_global_pose(ca).origin
+	var pc := sk.get_bone_global_pose(ft).origin
+	if pc.distance_to(target) < 0.002:
+		return
+	var la := pa.distance_to(pb)
+	var lb := pb.distance_to(pc)
+	var v := target - pa
+	var dist := clampf(v.length(), 0.05, la + lb - 0.002)
+	var u := v.normalized()
+	var cur := (pc - pa).normalized()
+	var pole := (pb - pa) - cur * (pb - pa).dot(cur)
+	if pole.length() < 0.005:
+		pole = Vector3(0, 0, 1)   # (a straight leg: the knee goes forward; the packs face +Z)
+	var n := pole - u * pole.dot(u)
+	if n.length() < 0.001:
+		n = Vector3(0, 0, 1)
+	n = n.normalized()
+	var alpha := acos(clampf((la * la + dist * dist - lb * lb) / (2.0 * la * dist), -1.0, 1.0))
+	var knee := pa + (u * cos(alpha) + n * sin(alpha)) * la
+	var gu := sk.get_bone_global_pose(th)
+	gu.basis = Basis(Quaternion((pb - pa).normalized(), (knee - pa).normalized())) * gu.basis
+	sk.set_bone_global_pose(th, gu)
+	var gl := sk.get_bone_global_pose(ca)
+	var pc2 := sk.get_bone_global_pose(ft).origin
+	gl.basis = Basis(Quaternion((pc2 - gl.origin).normalized(), (pa + u * dist - gl.origin).normalized())) * gl.basis
+	sk.set_bone_global_pose(ca, gl)
+	var gf := sk.get_bone_global_pose(ft)
+	gf.basis = foot_basis
+	sk.set_bone_global_pose(ft, gf)
 
 
 ## Arms with clips: the right hand swings the greatsword as animated, except while whirling (blade held
@@ -1029,7 +1113,7 @@ func _animate_body(delta: float) -> void:
 	if s > 0.05:
 		_phase += delta * (5.0 + 6.0 * s)
 	var sw := sin(_phase)
-	var airborne := unit.position.y > 0.05
+	var airborne := unit.air_height() > 0.05
 	var casting := unit.is_casting()
 
 	# Targets (Euler) for every joint
@@ -1508,7 +1592,7 @@ func _animate_fx(delta: float) -> void:
 	cast_fx_l.emitting = casting
 	for e in hand_fx:
 		e.emitting = casting
-	spiral.position.y = -unit.position.y
+	spiral.position.y = -unit.air_height()
 	spiral.rotation.y += delta * 6.5
 	for i in spiral_arms.size():
 		var arm: Array = spiral_arms[i]
@@ -1529,9 +1613,9 @@ func _animate_fx(delta: float) -> void:
 	circle_mat.set_shader_parameter("intensity", _circle_i)
 	cast_circle.visible = false  # casting is shown with hand effects and rising light, not a ground circle
 	cast_circle.scale = Vector3.ONE * (0.75 + 0.25 * minf(1.0, prog * 2.0))
-	cast_circle.position.y = 0.06 - unit.position.y
+	cast_circle.position.y = 0.06 - unit.air_height()
 	cast_rays.emitting = casting
-	cast_rays.position.y = -unit.position.y
+	cast_rays.position.y = -unit.air_height()
 	# Arcanist: a frost orb grows between the hands while casting
 	if class_id == "arcanist" and casting:
 		cast_orb.visible = true
@@ -1547,8 +1631,8 @@ func _animate_fx(delta: float) -> void:
 		(r[0] as Node3D).rotate_object_local(Vector3.UP, float(r[6]) * delta)
 		(r[3] as WeaponTrail).emitting = whirling
 	_spiral_timer = maxf(0.0, _spiral_timer - delta)
-	blob.position.y = 0.03 - unit.position.y
-	blob.scale = Vector3.ONE * clampf(1.0 - unit.position.y * 0.15, 0.5, 1.0)
+	blob.position.y = 0.03 - unit.air_height()
+	blob.scale = Vector3.ONE * clampf(1.0 - unit.air_height() * 0.15, 0.5, 1.0)
 	# Shield bubble while absorbs or defensive cooldowns are up
 	var shield_col := Color(0, 0, 0, 0)
 	if unit.total_absorb() > 0.0:

@@ -24,6 +24,7 @@ func _ready() -> void:
 		_run_sim(_args)
 		return
 	Net.main = self
+	Cursors.setup()
 	Net.raid_started.connect(_client_raid_started)
 	Net.back_in_lobby.connect(return_to_lobby)
 	Net.disconnected.connect(_on_disconnected)
@@ -378,7 +379,7 @@ var _debug_t := 0.0
 func _process(delta: float) -> void:
 	if hub != null:
 		hub.ui_blocked = menu.visible
-		hud.set_training_visible(hub.training_near and not menu.visible)
+		hud.set_training_visible(not menu.visible)   # (the skill bar always shows in the open world)
 	if world != null and not (hud != null and hud.menu_open and not Net.is_net()):
 		world.tick(minf(delta, 0.1))  # the Esc menu pauses offline practice
 	for w in raids:
@@ -486,6 +487,28 @@ func _hub_dev() -> void:
 		# Dev: --at=x,z puts the hero at that spot of the open world (hub-local metres)
 		var xz: PackedStringArray = String(_args["at"]).split(",")
 		hub.player.position = Vector3(float(xz[0]), 0, float(xz[1]))
+	if _args.has("walkup"):
+		# Dev: --walkup[=<speed>] walks the hero up the hill from second 11 (or down: a negative speed);
+		# --walkcam=<radians> turns the camera round him (default: from the side)
+		var hw := hub
+		var spd := float(_args["walkup"]) if _args["walkup"] != "true" else GameData.MOVE_SPEED
+		var dir := [Vector2.ZERO]
+		get_tree().process_frame.connect(func():
+			if hub != hw or not is_instance_valid(hw) or _clock < 11.0:
+				return
+			var p := hw.player.position
+			if dir[0] == Vector2.ZERO:   # (pick the slope's direction once, at the start)
+				var e := 1.0
+				var gx := WorldTerrain.height(p.x + e, p.z) - WorldTerrain.height(p.x - e, p.z)
+				var gz := WorldTerrain.height(p.x, p.z + e) - WorldTerrain.height(p.x, p.z - e)
+				dir[0] = Vector2(gx, gz).normalized() * signf(spd) if Vector2(gx, gz).length() > 0.001 else Vector2(0, -1)
+			var step: Vector2 = dir[0] * absf(spd) * get_process_delta_time()
+			hw.player.position.x += step.x
+			hw.player.position.z += step.y
+			hw.player.rotation.y = atan2(-dir[0].x, -dir[0].y)
+			hw.controller.yaw = hw.player.rotation.y + float(_args.get("walkcam", "1.57"))   # (side view)
+			hw.controller.pitch = 0.12
+			hw.controller.dist = float(_args.get("walkdist", "6")))
 	if _args.has("hubcircle"):
 		var h := hub
 		h.create_tween().tween_method(func(ang: float):
@@ -678,6 +701,9 @@ func _dev_flags() -> void:
 				hub.terrain.visible = false
 			if "grass" in off and hub.cover != null:
 				hub.cover.visible = false
+			if hub.atmos != null:
+				hub.atmos.visible = not "atmos" in off
+				hub.atmos.rays_on = not "rays" in off
 			if "glow" in off and hub._env != null:
 				hub._env.glow_enabled = false
 			if hub._env != null:

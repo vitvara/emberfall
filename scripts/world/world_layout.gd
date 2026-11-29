@@ -3,6 +3,11 @@ extends RefCounted
 ## Where everything in the open world lies (HubWorld-local metres): the Outpost camp at the origin,
 ## the Ashen Causeway running south across the lava, then each WorldData zone in turn, then Brannoc's
 ## farm. Pure data (no scenes), so the realm server shares it to check where heroes may walk.
+##
+## The country south of the lava is an island. Its "developed" ground (shapes(): roads, places, zones,
+## the farm) is flat; the hills between and around them rise with the distance from it, and the coast
+## runs COAST_MIN..+COAST_VAR metres out, wobbling with noise. Heroes may walk anywhere on the island
+## (walkable()) but not out to sea, nor onto the lava north of the shore (except on the causeway).
 
 const CAUSEWAY_END := 160.0   # where the causeway reaches land
 const FARM_GAP := -4.0   # (the farm overlaps the last zone a little: no gap heroes could catch on)
@@ -125,7 +130,8 @@ static func roads() -> Array:
 	return _roads
 
 
-## Everything heroes may walk on: the camp, the causeway, the zones, the farm, the places and the roads.
+## The developed ground (flat, height 0): the camp, the causeway, the zones, the farm, the places and
+## the roads. North of the lava shore these are the only walkable ground; on the island all land is.
 static func shapes() -> Array:
 	if _shapes.is_empty():
 		_shapes.append({"t": "circle", "c": Vector2.ZERO, "r": HubWorld.WALK_RADIUS})
@@ -204,8 +210,71 @@ static func _bucket_shapes(p: Vector2) -> Array:
 	return _buckets.get(Vector2i(floori(p.x / BUCKET), floori(p.y / BUCKET)), shapes())
 
 
-## The closest walkable point to p (p itself when it's walkable).
+# ------------------------------------------------------------------ the island
+
+const COAST_MIN := 62.0       # the coast runs this far out from the developed ground...
+const COAST_VAR := 50.0       # ...plus up to this much more (noise: bays and headlands)
+const SHORE_WALK := 3.5       # heroes stop this far inland of the waterline (wet sand, ankle-deep surf)
+const LAND_Z := 162.0         # south of here is the island (north: lava, only the causeway crosses it)
+const SEA_Y := -0.55          # the sea's surface (hub-local)
+static var _cn: FastNoiseLite
+
+
+## Metres inland from the coastline at a hub-local point (negative out at sea).
+static func coast_d(x: float, z: float) -> float:
+	if _cn == null:
+		_cn = FastNoiseLite.new()
+		_cn.seed = 31
+		_cn.frequency = 0.007
+		_cn.fractal_octaves = 3
+	return COAST_MIN + COAST_VAR * (_cn.get_noise_2d(x, z) * 0.5 + 0.5) - walk_dist(x, z)
+
+
+## Where the island's north shore lies at x: LAND_Z by the zones, wandering up to 14 m south away
+## from them (so the coast isn't a ruler-straight line along the lava).
+static func land_z(x: float) -> float:
+	if _cn == null:
+		coast_d(0.0, 0.0)
+	return LAND_Z + (_cn.get_noise_2d(x * 2.5, 977.0) * 0.5 + 0.5) * 14.0 * smoothstep(48.0, 80.0, absf(x))
+
+
+## May a hero stand here? Anywhere on the island's land, and on the developed ground north of it.
+static func walkable(x: float, z: float) -> bool:
+	if z >= land_z(x) and coast_d(x, z) >= SHORE_WALK:
+		return true
+	if walk_dist(x, z) > DF_CELL * 1.5:   # (the field says it's well off the developed ground)
+		return false
+	var p := Vector2(x, z)
+	return _nearest_dev(p).distance_squared_to(p) < 0.0001
+
+
+## The closest walkable point to p (p itself when it's walkable): back up the beach when it's out at
+## sea, back off the lava shore, or onto the developed ground north of the island.
 static func nearest_walkable(p: Vector2) -> Vector2:
+	if walkable(p.x, p.y):
+		return p
+	var q := p
+	for i in 4:   # (walk up the coast's gradient to SHORE_WALK inland)
+		q.y = maxf(q.y, land_z(q.x))
+		var cd := coast_d(q.x, q.y)
+		if cd >= SHORE_WALK:
+			break
+		var g := Vector2(coast_d(q.x + 2.0, q.y) - coast_d(q.x - 2.0, q.y), coast_d(q.x, q.y + 2.0) - coast_d(q.x, q.y - 2.0))
+		if g.length() < 0.001:
+			break
+		q += g.normalized() * (SHORE_WALK - cd + 0.3)
+	q.y = maxf(q.y, land_z(q.x))
+	var ok := walkable(q.x, q.y)
+	if ok and (p.y >= LAND_Z or walk_dist(p.x, p.y) > 30.0):
+		return q   # (on the island's shore: the developed ground is far away)
+	var best := _nearest_dev(p)
+	if ok and q.distance_squared_to(p) < best.distance_squared_to(p):
+		return q
+	return best
+
+
+## The closest point of the developed ground.
+static func _nearest_dev(p: Vector2) -> Vector2:
 	var best := p
 	var best_d := INF
 	for s in _bucket_shapes(p):
@@ -233,7 +302,7 @@ static func bounds(pad := 260.0) -> Rect2:
 	return r.grow(pad)
 
 
-## Distance (m) from a point to the nearest walkable ground, from a precomputed field (terrain use).
+## Distance (m) from a point to the nearest developed ground, from a precomputed field (terrain use).
 static func walk_dist(x: float, z: float) -> float:
 	if _df.is_empty():
 		_build_df()
@@ -250,7 +319,7 @@ static func walk_dist(x: float, z: float) -> float:
 
 ## Rasterise the walkable shapes onto a grid, then a two-pass chamfer distance transform.
 static func _build_df() -> void:
-	_df_rect = bounds(200.0)
+	_df_rect = bounds(240.0)   # (out past the coast and the sea floor the terrain models)
 	_df_w = int(_df_rect.size.x / DF_CELL) + 2
 	_df_h = int(_df_rect.size.y / DF_CELL) + 2
 	_df.resize(_df_w * _df_h)
@@ -319,7 +388,8 @@ static func path(a: Vector2, b: Vector2) -> PackedVector2Array:
 		_astar.update()
 		for iz in _df_h:
 			for ix in _df_w:
-				if _df[iz * _df_w + ix] > 0.5:
+				var c := _df_rect.position + Vector2(ix, iz) * DF_CELL
+				if not walkable(c.x, c.y):
 					_astar.set_point_solid(Vector2i(ix, iz))
 	var ca := _cell(nearest_walkable(a))
 	var cb := _cell(nearest_walkable(b))

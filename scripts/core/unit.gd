@@ -261,6 +261,8 @@ func tick(delta: float) -> void:
 		_tick_dash(delta)
 	else:
 		tick_jump(delta)
+		if grounded and world.terrain_ground:
+			position.y = world.ground_y(position.x, position.z)   # (walking over the hills)
 	_tick_resource(delta)
 	_tick_cast(delta)
 	_tick_auto_attack(delta)
@@ -819,11 +821,11 @@ func _tick_dash(delta: float) -> void:
 	dash["t"] = float(dash["t"]) + delta
 	var f := clampf(float(dash["t"]) / float(dash["dur"]), 0.0, 1.0)
 	var p: Vector3 = (dash["from"] as Vector3).lerp(dash["to"], f)
-	p.y = sin(f * PI) * float(dash["height"])
+	p.y = world.ground_y(p.x, p.z) + sin(f * PI) * float(dash["height"])
 	position = p
 	moved_this_tick = true
 	if f >= 1.0:
-		position.y = 0.0
+		position.y = world.ground_y(p.x, p.z)
 		var cb: Callable = dash["on_land"]
 		dash = {}
 		if cb.is_valid():
@@ -856,8 +858,9 @@ func tick_jump(delta: float) -> void:
 		return
 	vy -= GRAVITY * delta
 	position.y += vy * delta
-	if position.y <= 0.0:
-		position.y = 0.0
+	var g := _ground()
+	if position.y <= g:
+		position.y = g
 		vy = 0.0
 		grounded = true
 
@@ -867,8 +870,18 @@ func jump() -> void:
 		return
 	grounded = false
 	vy = JUMP_SPEED
-	position.y = maxf(position.y, 0.01)
+	position.y = maxf(position.y, _ground() + 0.01)
 	moved_this_tick = true
+
+
+## The ground under this unit (0 in the flat raid arena).
+func _ground() -> float:
+	return world.ground_y(position.x, position.z) if world != null and world.terrain_ground else 0.0
+
+
+## How high this unit is above the ground under it (jumping, leaping); 0 when standing, on hills too.
+func air_height() -> float:
+	return position.y - _ground()
 
 
 ## Moves toward a ground point. Returns true when arrived.

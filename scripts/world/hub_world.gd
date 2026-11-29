@@ -36,6 +36,8 @@ const ROAD_HALF := 4.0                # half-width of the walkable causeway (fit
 const ZONES := {
 	"outpost": ["Emberfall Outpost", "The last camp before the Cinder Tyrant's lair"],
 	"causeway": ["The Ashen Causeway", "The old road north to Emberfall"],
+	"wilds": ["The Open Country", "Hills and woods between the roads"],
+	"shore": ["The Shore", "Where the island meets the sea"],
 }
 
 var controller: HubController
@@ -45,6 +47,12 @@ var regions: Array = []        # every WorldRegion of the open world (generated 
 var _dead_t := 0.0
 var terrain: WorldTerrain
 var cover: GroundCover         # grass and flowers round the camera
+var atmos: Atmosphere          # haze, light and life in the air by mood (woods, jungle, farm...)
+var _woods_lines: Array = []   # leaf-litter lines of the roadside woods (the woods mood follows them)
+var _canopy: Array = []        # [Vector2, scale, name] of placed oaks and jungle trees (sunbeams)
+var all_trees: Array = []      # [Vector2, scale, name] of every placed generated tree (the map)
+var world_map: WorldMap        # M: the island map; also the minimap in the corner
+var map_open := false
 var dialog_open := false       # a quest dialog is open (the hero stands still)
 var _title: Label
 var _zone := ""
@@ -61,9 +69,14 @@ var _night: Dictionary = {}
 var _day_w := -1.0
 var dummies: Array = []      # [{unit, dmg, t0, last}]
 var _combat_t := 0.0
-var _hint: Label
 
 var _blockers: Array = []    # [Vector2 a, Vector2 b, radius]: capsules on the ground plane
+var _trunks: Array = []      # [Vector2 a, Vector2 b, radius]: tree trunks (solid, like _blockers)
+var _bcells := {}            # Vector2i -> [blocker]: _blockers and _trunks by BLOCK_CELL cell
+var _bcells_n := -1
+const BLOCK_CELL := 16.0
+## Trunk radius (m at scale 1) per tree species: heroes bump into the trunks, not the crowns
+const TRUNK := {"oak": 0.75, "birch": 0.3, "pine": 0.45, "dead": 0.45, "jungle": 1.1}
 var _tree_batches: Array = []   # [WorldRegion, tree entries, scatter args] waiting for _place_trees()
 var _trees_placed := false
 var _entering := false
@@ -140,20 +153,35 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 		add_child(pr)
 		pr.build(self, pid)
 		regions.append(pr)
+	terrain_ground = true   # (heroes walk the island's hills: Unit follows ground_y)
 	_paint_roads()
+	_wild_trees()
 	_place_trees()   # (last: every track, yard and house is known now)
 	var t0 := Time.get_ticks_msec()
 	terrain.build(self)
 	print("[world] terrain built in %d ms" % (Time.get_ticks_msec() - t0))
+	_build_sea()
 	if GroundCover.available():
 		cover = GroundCover.new()
 		add_child(cover)
 		cover.setup(self, terrain)
+	atmos = Atmosphere.new()
+	add_child(atmos)
+	atmos.setup(self)
+	for l in _woods_lines:
+		atmos.add_line("woods", l, 20.0, 20.0)
+	atmos.build_rays(_canopy)
 	_build_ui()
 	_setup_sky()
 	quests = QuestLog.new()
 	add_child(quests)
 	quests.setup(self)
+	if terrain != null and farm != null and farm._day:
+		var t1 := Time.get_ticks_msec()
+		world_map = WorldMap.new()
+		add_child(world_map)
+		world_map.setup(self)
+		print("[world] map drawn in %d ms" % (Time.get_ticks_msec() - t1))
 	player = Unit.new()
 	player.world = self
 	player.is_player = true
@@ -268,12 +296,19 @@ func _place_trees() -> void:
 				var lp: Vector3 = e[1]
 				var q := Vector2(lp.x + r.position.x, lp.z + r.position.z)
 				var cr := TreeSpots.clearance(String(e[0]), float(e[3]))
-				if not special and not spots.free_at(q, cr):
+				if not special and (not spots.free_at(q, cr) or WorldLayout.coast_d(q.x, q.y) < 14.0):
 					dropped += 1
 					continue
 				spots.take(q, cr)
+				all_trees.append([q, float(e[3]), String(e[0])])
+				if String(e[0]).begins_with("tree/oak") or String(e[0]).begins_with("tree/jungle"):
+					_canopy.append([q, float(e[3]), String(e[0])])
 				if opt.has("block"):
 					r._block(lp.x, lp.z, float(opt["block"]))
+				else:
+					var tr := float(TRUNK.get(String(e[0]).get_file().get_slice("_", 0), 0.0)) * float(e[3])
+					if tr > 0.0:
+						_trunks.append([q, q, tr])
 				(keep[i] as Array).append(e)
 	var placed := 0
 	for i in _tree_batches.size():
@@ -283,6 +318,92 @@ func _place_trees() -> void:
 			placed += (keep[i] as Array).size()
 	_tree_batches.clear()
 	print("[world] trees: %d placed, %d kept off tracks, houses and other trees" % [placed, dropped])
+
+
+## The wild country between the places: the whole island is open to walk, so its hills get clumps of
+## woodland and lone trees (TreeSpots keeps them off the tracks, yards and each other, and off the beach).
+## Jungle giants near the jungle, pines and dead trees up in the scorched north, oak, birch and pine
+## elsewhere.
+func _wild_trees() -> void:
+	if farm == null or not farm._day:
+		return
+	var deco := WorldRegion.new()
+	add_child(deco)
+	deco.world = self
+	deco._init_materials()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9091
+	var clump := FastNoiseLite.new()
+	clump.seed = 5150
+	clump.frequency = 0.011
+	clump.fractal_octaves = 2
+	var keep_out: Array = []   # [Vector2 centre, Vector2 half extents] round the places (they have their own trees)
+	for id in WorldData.PLACES:
+		var pl := WorldLayout.place(id)
+		if pl.has("size"):
+			keep_out.append([pl["c"], Vector2(float(pl["size"][0]), float(pl["size"][1])) * 0.5 + Vector2(6, 6)])
+		else:
+			keep_out.append([pl["c"], Vector2.ONE * (float(pl.get("radius", 30.0)) + 14.0)])
+	var fc := WorldLayout.farm_c()
+	keep_out.append([Vector2(fc.x, fc.z), Vector2.ONE * (FarmRegion.FARM_RADIUS + 16.0)])
+	var jungle := Vector2(WorldLayout.place("thornwood").get("c", Vector2(1e6, 1e6)))
+	var north_z := float(WorldLayout.zones()[-1]["z1"]) if not WorldLayout.zones().is_empty() else WorldLayout.LAND_Z
+	var area := WorldTerrain.area()
+	var step := 9.0
+	var trees: Array = []
+	var z := area.position.y
+	while z < area.end.y:
+		var x := area.position.x
+		while x < area.end.x:
+			var q := Vector2(x + rng.randf_range(-3.5, 3.5), z + rng.randf_range(-3.5, 3.5))
+			x += step
+			if q.y < WorldLayout.LAND_Z + 8.0 or WorldLayout.coast_d(q.x, q.y) < 16.0 or WorldLayout.walk_dist(q.x, q.y) < 7.0:
+				continue
+			if keep_out.any(func(k): return absf(q.x - k[0].x) < k[1].x and absf(q.y - k[0].y) < k[1].y):
+				continue
+			var c := clump.get_noise_2d(q.x, q.y)
+			var chance := 0.04 + 0.8 * smoothstep(0.05, 0.45, c)   # (woods in clumps, a lone tree now and then)
+			if rng.randf() > chance:
+				continue
+			var nm: String
+			var r := rng.randf()
+			if q.distance_to(jungle) < 170.0 and r < 0.75:
+				nm = "tree/jungle_%d" % rng.randi_range(1, 2)
+			elif q.y < north_z - 20.0:
+				nm = "tree/pine_%d" % rng.randi_range(1, 3) if r < 0.6 else "tree/dead_%d" % rng.randi_range(1, 3)
+			elif r < 0.45:
+				nm = "tree/oak_%d" % rng.randi_range(1, 2)
+			elif r < 0.7:
+				nm = "tree/birch_%d" % rng.randi_range(1, 2)
+			else:
+				nm = "tree/pine_%d" % rng.randi_range(1, 3)
+			trees.append([nm, Vector3(q.x, 0, q.y), rng.randf() * TAU, WorldRegion.tree_k(nm, rng)])
+		z += step
+	deco._scatter(trees, 110.0, true, true)
+	print("[world] wild country: %d trees offered" % trees.size())
+
+
+## The sea round the island (shaders/sea.gdshader): clear turquoise over the sand, deep blue further
+## out, foam where it meets the beach. Kept out of the lava sea north of the island.
+func _build_sea() -> void:
+	if farm == null or not farm._day:
+		return
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(4000, 4000)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/sea.gdshader")
+	m.set_shader_parameter("noise_tex", Vfx.noise_tex())
+	# (world-space rectangle with no sea in it: the lava round the Outpost; hub-local z < LAND_Z - 12)
+	var o := global_position
+	m.set_shader_parameter("hole", Vector4(o.x - 460.0, o.z - 2000.0, o.x + 460.0, o.z + WorldLayout.LAND_Z - 12.0))
+	var mi := MeshInstance3D.new()
+	mi.name = "Sea"
+	mi.mesh = pm
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var c := WorldTerrain.area().get_center()
+	mi.position = Vector3(c.x, WorldLayout.SEA_Y, c.y)
+	add_child(mi)
 
 
 ## A stretch of big oak forest along a road, from d0 to d1 metres along it: a front row of lopsided
@@ -330,6 +451,7 @@ func _road_woods(deco: WorldRegion, pts: PackedVector2Array, lens: PackedFloat32
 			line.append(at.call(d)[0])
 			d += 6.0
 		terrain.add_band(line, WorldLayout.ROAD_WALK + 1.0, 40.0, WorldTerrain.Tex.FOREST, 0.8)
+		_woods_lines.append(line)
 
 
 ## Fences, signposts and lamp posts along a road (generated models, art/models/props.py): fence runs
@@ -422,15 +544,42 @@ func set_player_class(cid: String) -> void:
 ## this). Growing the world into open country = widen this and build the new ground; nothing else
 ## in the netcode assumes the camp's size.
 static func walk_bounds(p: Vector3) -> Vector3:
-	var q := WorldLayout.nearest_walkable(Vector2(p.x, p.z))   # camp, causeway, zones, farm, places, roads
-	return Vector3(q.x, clampf(p.y, 0.0, 6.0), q.y)
+	var q := WorldLayout.nearest_walkable(Vector2(p.x, p.z))   # the island's land, and the causeway and camp
+	var g := WorldTerrain.height(q.x, q.y) if q.y >= WorldLayout.LAND_Z else 0.0
+	return Vector3(q.x, clampf(p.y, g - 0.5, g + 6.0), q.y)
+
+
+## Ground height under a hub-local point: the terrain as built (its vertices, bilinear), so feet meet
+## the ground the player sees.
+func ground_y(x: float, z: float) -> float:
+	if terrain != null and terrain.terrain != null:
+		return maxf(terrain.cover_at(x, z).x, WorldLayout.SEA_Y - 0.3) if z >= WorldLayout.LAND_Z - 40.0 else 0.0
+	return 0.0
+
+
+## Blockers and tree trunks near a hub-local point (BLOCK_CELL buckets, rebuilt when blockers are added).
+func _blockers_near(p: Vector2) -> Array:
+	var n := _blockers.size() + _trunks.size()
+	if n != _bcells_n:
+		_bcells_n = n
+		_bcells.clear()
+		for list in [_blockers, _trunks]:
+			for b in list:
+				var bb := Rect2(b[0], Vector2.ZERO).expand(b[1]).grow(float(b[2]) + 1.0)
+				for cx in range(floori(bb.position.x / BLOCK_CELL), floori(bb.end.x / BLOCK_CELL) + 1):
+					for cz in range(floori(bb.position.y / BLOCK_CELL), floori(bb.end.y / BLOCK_CELL) + 1):
+						var k := Vector2i(cx, cz)
+						if not _bcells.has(k):
+							_bcells[k] = []
+						(_bcells[k] as Array).append(b)
+	return _bcells.get(Vector2i(floori(p.x / BLOCK_CELL), floori(p.y / BLOCK_CELL)), [])
 
 
 func clamp_to_arena(p: Vector3) -> Vector3:
 	var y := p.y
 	var b0 := walk_bounds(p)
 	var flat := Vector2(b0.x, b0.z)
-	for b in _blockers:
+	for b in _blockers_near(flat):
 		var a: Vector2 = b[0]
 		var ab: Vector2 = b[1] - a
 		var t := 0.0
@@ -473,13 +622,15 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	var d := minf(delta, 0.1)
-	controller.blocked = _entering or ui_blocked or dialog_open
+	controller.blocked = _entering or ui_blocked or dialog_open or map_open
 	tick(d)  # RaidWorld loop: the hero (via its controller), dummies, auras, projectiles, ground zones
 	_tick_dummies(d)
 	_tick_zone(d)
 	_tick_sky()
 	_tick_death(d)
 	var cam := get_viewport().get_camera_3d()
+	if atmos != null:
+		atmos.tick(cam, d)
 	if cover != null and cam != null:
 		var t0 := Time.get_ticks_usec()
 		cover.update(cam.global_position, player.global_position, _cover_first)
@@ -548,12 +699,10 @@ func _tick_dummies(d: float) -> void:
 			var secs := maxf(now - float(e["t0"]), 1.0)
 			txt += "\n%s DPS" % _num(float(e["dmg"]) / secs)
 		u.nameplate.text = txt
-	# The training HUD (action bar, frames) only shows near the yard
+	# Walking away from the yard drops a training dummy as target
 	var near := player.position.distance_to(YARD) < YARD_DIST
 	if not near and player.target != null and dummies.any(func(e): return e["unit"] == player.target):
 		player.target = null
-	if _hint:
-		_hint.visible = not near
 	var in_region := false
 	for r in regions:
 		if (r as WorldRegion).engaged():
@@ -564,7 +713,7 @@ func _tick_dummies(d: float) -> void:
 	training_near = near or in_region
 
 
-var training_near := false  # main shows the training HUD while this is true
+var training_near := false  # near the yard or in a region's area
 
 
 ## RaidWorld hook: a hit on a dummy feeds its DPS readout.
@@ -614,7 +763,7 @@ func _online_tick(d: float) -> void:
 		else:
 			u.position = from.lerp(to, float(r["t"]))
 		u.rotation.y = lerp_angle(float(r["rot_from"]), float(r["rot"]), float(r["t"]))
-		u.grounded = u.position.y < 0.05
+		u.grounded = u.air_height() < 0.05
 		var bubble: Label3D = r["bubble"]
 		if bubble.visible:
 			r["bubble_t"] = float(r["bubble_t"]) - d
@@ -1014,6 +1163,8 @@ func _zone_at(p: Vector3) -> String:
 			return (r as WorldRegion).zone_name
 	if Vector2(p.x, p.z).length() <= WALL_RADIUS + 1.0:
 		return "outpost"
+	if p.z >= WorldLayout.LAND_Z:   # (the island's open country, off every road and place)
+		return "shore" if WorldLayout.coast_d(p.x, p.z) < 30.0 else "wilds"
 	return "causeway"
 
 
@@ -1092,36 +1243,61 @@ func _tick_sky() -> void:
 			var rad := float(pr.spec.get("radius", float(pr.spec.get("size", [80.0])[0]) * 0.5))
 			var dd := Vector2(player.position.x - pr.position.x, player.position.z - pr.position.z).length()
 			w = lerpf(w, pr.daylight, 1.0 - smoothstep(rad, rad + 40.0, dd))
-	if absf(w - _day_w) < 0.002:
+	# Each part of the map's mood (Atmosphere) tints the light and fills the air on top of the day/night blend
+	var mw: Dictionary = atmos.weights(player.position, w) if atmos != null else {}
+	var sig := w
+	for m in mw:
+		sig += float(mw[m]) * float(hash(m) % 97 + 1)
+	if absf(sig - _day_w) < 0.002:
 		return
-	_day_w = w
+	_day_w = sig
 	var b := _base_env
 	var ns := _night_sky
-	_sky_m.set_shader_parameter("top_color", ns.sky_top_color.lerp(Color(0.2, 0.43, 0.84), w))
-	_sky_m.set_shader_parameter("horizon_color", ns.sky_horizon_color.lerp(Color(0.74, 0.85, 0.93), w))
-	_sky_m.set_shader_parameter("ground_color", ns.ground_bottom_color.lerp(Color(0.32, 0.4, 0.28), w))
+	var night: Dictionary = _night if not _night.is_empty() else \
+		{"color": Color(1.0, 0.95, 0.84), "energy": 1.35, "rot": Vector3(deg_to_rad(-50), deg_to_rad(-35), 0)}
+	var nr: Vector3 = night["rot"]
+	var v := {
+		"top": ns.sky_top_color.lerp(Color(0.2, 0.43, 0.84), w),
+		"horizon": ns.sky_horizon_color.lerp(Color(0.74, 0.85, 0.93), w),
+		"vol_c": b.volumetric_fog_albedo.lerp(Color(0.86, 0.9, 0.95), w),
+		"vol": lerpf(b.volumetric_fog_density, 0.0045, w),
+		"amb_c": b.ambient_light_color.lerp(Color(0.7, 0.76, 0.82), w),
+		"amb_e": lerpf(b.ambient_light_energy, 0.82, w),
+		"haze": b.fog_light_color.lerp(Color(0.74, 0.84, 0.9), w),
+		"fog": lerpf(b.fog_density, 0.0022, w),
+		"sat": lerpf(b.adjustment_saturation, 1.1, w),
+		"sun_c": (night["color"] as Color).lerp(Color(1.0, 0.95, 0.84), w),
+		"sun_e": lerpf(float(night["energy"]), 1.35, w),
+		"pitch": rad_to_deg(lerpf(nr.x, deg_to_rad(-50), w)),
+	}
+	v.merge(Atmosphere.fx_base())
+	v = Atmosphere.mix(v, mw)
+	if atmos != null:
+		atmos.apply(v, w)
+	_sky_m.set_shader_parameter("top_color", v["top"])
+	_sky_m.set_shader_parameter("horizon_color", v["horizon"])
+	_sky_m.set_shader_parameter("ground_color", ns.ground_bottom_color.lerp(Color(0.12, 0.38, 0.5), w))   # (the sea, out past the far plane)
 	_sky_m.set_shader_parameter("cloud_color", ns.sky_horizon_color.lerp(Color(1.0, 0.97, 0.92), w))
 	_sky_m.set_shader_parameter("cloud_shade", ns.sky_top_color.lerp(Color(0.62, 0.69, 0.83), w))
 	_sky_m.set_shader_parameter("cloud_cover", lerpf(0.55, 0.42, w))   # (ash smoke overhead at night)
 	_sky_m.set_shader_parameter("horizon_glow", lerpf(1.2, 0.5, w))
 	if Gfx.high:
-		_env.volumetric_fog_albedo = b.volumetric_fog_albedo.lerp(Color(0.86, 0.9, 0.95), w)
-		_env.volumetric_fog_density = lerpf(b.volumetric_fog_density, 0.0045, w)
-	_env.ambient_light_color = b.ambient_light_color.lerp(Color(0.7, 0.76, 0.82), w)
-	_env.ambient_light_energy = lerpf(b.ambient_light_energy, 0.82, w)
+		_env.volumetric_fog_albedo = v["vol_c"]
+		_env.volumetric_fog_density = v["vol"]
+	_env.ambient_light_color = v["amb_c"]
+	_env.ambient_light_energy = v["amb_e"]
 	_env.tonemap_exposure = lerpf(b.tonemap_exposure, 1.0, w)
 	_env.glow_intensity = lerpf(b.glow_intensity, 0.3, w)
 	_env.glow_bloom = lerpf(b.glow_bloom, 0.03, w)
-	_env.fog_light_color = b.fog_light_color.lerp(Color(0.74, 0.84, 0.9), w)
-	_env.fog_density = lerpf(b.fog_density, 0.0022, w)
+	_env.fog_light_color = v["haze"]
+	_env.fog_density = v["fog"]
 	_env.fog_sky_affect = lerpf(b.fog_sky_affect, 0.2, w)
 	_env.fog_height_density = lerpf(b.fog_height_density, 0.0, w)
-	_env.adjustment_saturation = lerpf(b.adjustment_saturation, 1.1, w)
+	_env.adjustment_saturation = v["sat"]
 	_env.adjustment_contrast = lerpf(b.adjustment_contrast, 1.0, w)
-	if not _night.is_empty():
-		_sun.light_color = (_night["color"] as Color).lerp(Color(1.0, 0.95, 0.84), w)
-		_sun.light_energy = lerpf(float(_night["energy"]), 1.35, w)
-		_sun.rotation = (_night["rot"] as Vector3).lerp(Vector3(deg_to_rad(-50), deg_to_rad(-35), 0), w)
+	_sun.light_color = v["sun_c"]
+	_sun.light_energy = v["sun_e"]
+	_sun.rotation = Vector3(deg_to_rad(float(v["pitch"])), lerpf(nr.y, deg_to_rad(-35), w), lerpf(nr.z, 0.0, w))
 
 
 ## How much daylight at a hub-local z: ash night up to the causeway's middle, then each zone's own
@@ -1709,12 +1885,6 @@ func _build_ui() -> void:
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt.modulate.a = 0.0
 	root.add_child(_prompt)
-	var hint := UITheme.title("WASD move  ·  Space jump  ·  Right-drag camera  ·  V view  ·  Training dummies east of the portal  ·  " +
-		("Enter chat  ·  Esc war party" if online else "Esc change hero"), 15, UITheme.GOLD_DIM)
-	_hint = hint
-	_bottom(hint, 36)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(hint)
 	if online:
 		_build_online_ui(root)
 	# Zone name flashing up when the hero walks into a new region

@@ -1,6 +1,6 @@
 """Painted, tileable terrain textures for Terrain3D.
 
-Run:  blender -b --python-exit-code 1 -P art/tex/terrain.py
+Run:  blender -b --python-exit-code 1 -P art/tex/terrain.py [-- sand ...]   (names: build only those)
 Writes assets/env/terrain/<name>_alb.png (RGB albedo + height in A) and <name>_nrm.png (RGB normal +
 roughness in A), plus art/out/terrain_preview.png (all albedos side by side).
 
@@ -114,16 +114,37 @@ def ash(rng):
     return P.finish(col, h, rough=0.95, light=0.5, cavity=0.5)
 
 
+def sand(rng):
+    # Warm beach sand: soft wind ripples, pale and dark grains, a few small shells and pebbles
+    base = P.noise(N, 60, rng)
+    mid = P.noise(N, 14, rng)
+    fine = P.noise(N, 1.5, rng)
+    y, x = np.mgrid[0:N, 0:N].astype(np.float32) / N
+    warp = P.noise(N, 50, rng) * 2.0
+    ripple = 0.5 + 0.5 * np.sin((y * 34.0 + x * 6.0 + warp * 1.6) * 2.0 * np.pi)
+    ripple = ripple ** 2.2
+    bits = P.pebbles(N, rng, count=160, size=(2, 5))
+    h = P.norm(base * 0.3 + mid * 0.2 + ripple * 0.12 + fine * 0.2 + bits * 0.4)
+    pal = P.ramp([(0.0, "#a88a5c"), (0.45, "#cdb07a"), (0.8, "#e2c993"), (1.0, "#efdcae")])
+    col = pal(np.clip(base * 0.45 + mid * 0.25 + ripple * 0.1 + fine * 0.2, 0, 1))
+    col = P.tint(col, "#f4ead0", np.clip(bits, 0, 1) * 0.6)      # shells and pale pebbles
+    col = P.tint(col, "#8c7350", P.smooth(fine, 0.75, 0.95) * 0.35)   # darker grains
+    return P.finish(col, h, rough=0.95, light=0.45, cavity=0.35, bump=2.0)
+
+
 TEXTURES = [  # (name, maker): the order is Terrain3D's texture ids (WorldTerrain.Tex)
     ("grass", grass), ("dirt", dirt), ("rock", rock), ("ash", ash),
-    ("moss", moss), ("forest", forest_floor), ("cobble", cobble),
+    ("moss", moss), ("forest", forest_floor), ("cobble", cobble), ("sand", sand),
 ]
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
     previews = []
+    only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []   # e.g. `-- sand`: build just these
     for i, (name, fn) in enumerate(TEXTURES):
+        if only and name not in only:
+            continue
         alb, nrm = fn(np.random.default_rng(100 + i))
         P.save_png(os.path.join(OUT, name + "_alb.png"), alb)
         P.save_png(os.path.join(OUT, name + "_nrm.png"), nrm)
@@ -132,7 +153,7 @@ def main():
             P.save_png(os.path.join(ROOT, "art", "out", "grass_crop.png"), alb[:512, :512, :3])
         print("wrote", name)
     sheet = np.concatenate(previews, axis=1)
-    P.save_png(os.path.join(ROOT, "art", "out", "terrain_preview.png"), sheet)
+    P.save_png(os.path.join(ROOT, "art", "out", "terrain_preview.png" if not only else "terrain_preview_part.png"), sheet)
 
 
 main()

@@ -224,6 +224,15 @@ func tank() -> Unit:
 	return null
 
 
+## Worlds with hills (the open world) set this: units on the ground follow ground_y() as they move.
+var terrain_ground := false
+
+
+## Ground height under a world point (the raid arena is flat).
+func ground_y(_x: float, _z: float) -> float:
+	return 0.0
+
+
 func clamp_to_arena(p: Vector3) -> Vector3:
 	var flat := Vector2(p.x, p.z)
 	if flat.length() > arena_radius:
@@ -318,7 +327,7 @@ func client_tick(delta: float) -> void:
 	if player != null and player.alive and not player.is_dashing() and player.brain != null:
 		player.brain.tick(delta)
 	if player != null:
-		if player.grounded and player.position.y > 0.01 and not player.net_dashing:
+		if player.grounded and player.air_height() > 0.01 and not player.net_dashing:
 			player.grounded = false  # safety net: never hover while "standing" (gravity takes over)
 		player.tick_jump(delta)
 		player.moved_this_tick = false

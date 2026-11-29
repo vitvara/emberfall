@@ -1,24 +1,24 @@
 class_name WorldTerrain
 extends Node3D
-## The open world's ground (Terrain3D): flat where heroes walk (the farm, the road), rolling hills
-## and ridges everywhere else, sinking under the lava sea north towards the Outpost's plateau.
-## Paths, yards and fields are painted into the terrain's control map; slopes turn to rock and the
-## shore to dark volcanic soil.
+## The open world's ground (Terrain3D): an island. Flat on the developed ground (the farm, the roads,
+## the places), rolling hills and ridges between and around them, falling to sandy beaches and under
+## the sea at the coast (WorldLayout.coast_d), and under the lava sea north towards the Outpost.
+## Paths, yards and fields are painted into the terrain's control map; slopes turn to rock, the coast
+## to sand and the lava shore to dark volcanic soil.
 ##
-## Gameplay stays on flat ground (y = 0): height() is 0 on every walkable spot, so units, hazards and
-## the netcode need no ground heights. Props off the walkable area use height() to sit on the hills.
+## height() is 0 on the developed ground; heroes walking the hills follow it (HubWorld.ground_y).
 ## All coordinates here are hub-local (the HubWorld node's space).
 
 const SPACING := 2.0                       # metres between terrain vertices
-const AREA_PAD := 160.0                    # hills modelled around the walkable land
+const AREA_PAD := 200.0                    # hills, coast and sea floor modelled around the developed land
 const SHORE_Z0 := 112.0                    # under the lava north of here...
 const SHORE_Z1 := 158.0                    # ...rising to farmland by here
 
-enum Tex { GRASS, DIRT, ROCK, ASH, MOSS, FOREST, COBBLE }   # (the order of art/tex/terrain.py)
+enum Tex { GRASS, DIRT, ROCK, ASH, MOSS, FOREST, COBBLE, SAND }   # (the order of art/tex/terrain.py)
 const TEX_DIR := "res://assets/env/terrain/"
 ## Per texture: file name, uv scale (tiles per metre), detiling rotation
 const TEX_SET := [["grass", 0.17, 0.3], ["dirt", 0.2, 0.3], ["rock", 0.06, 0.0], ["ash", 0.1, 0.3],
-	["moss", 0.12, 0.3], ["forest", 0.32, 0.4], ["cobble", 0.6, 0.0]]
+	["moss", 0.12, 0.3], ["forest", 0.32, 0.4], ["cobble", 0.6, 0.0], ["sand", 0.14, 0.3]]
 
 static var _n1: FastNoiseLite
 static var _n2: FastNoiseLite
@@ -71,15 +71,22 @@ static func area() -> Rect2:
 	return Rect2(r.position.snapped(Vector2.ONE * SPACING), r.size.snapped(Vector2.ONE * SPACING))
 
 
-## Ground height (hub-local) at x, z: 0 wherever heroes walk.
+## Ground height (hub-local) at x, z: 0 on the developed ground, hills around it, then the coast.
 static func height(x: float, z: float) -> float:
 	_noise()
 	var d := _walk_dist(x, z)
 	var n1 := _n1.get_noise_2d(x, z) * 0.5 + 0.5
 	var n2 := _n2.get_noise_2d(x, z) * 0.5 + 0.5
-	var h := smoothstep(0.0, 26.0, d) * (3.0 + 9.0 * n1) + smoothstep(30.0, 120.0, d) * (10.0 + 26.0 * n2)
+	var h := smoothstep(0.0, 26.0, d) * (3.0 + 9.0 * n1) + smoothstep(30.0, 120.0, d) * (8.0 + 18.0 * n2)
+	# The coast: the hills ease down to a sandy beach a little above the sea, then the sea floor drops away
+	var cd := WorldLayout.coast_d(x, z)
+	if cd < 70.0:
+		var beach := lerpf(WorldLayout.SEA_Y - 0.35, 0.25, smoothstep(0.0, 14.0, cd)) if cd >= 0.0 \
+			else maxf(WorldLayout.SEA_Y - 0.35 + cd * 0.2, -9.0)
+		h = lerpf(beach, h, smoothstep(10.0, 60.0, cd))
 	# North: the land dips under the lava sea that surrounds the Outpost
-	var shore := smoothstep(SHORE_Z0, SHORE_Z1, z)
+	var lz := WorldLayout.land_z(x)
+	var shore := smoothstep(SHORE_Z0 + lz - WorldLayout.LAND_Z, SHORE_Z1 + lz - WorldLayout.LAND_Z, z)
 	if Vector2(x, z).length() < HubWorld.WALL_RADIUS + 30.0:
 		shore = 0.0
 	return lerpf(-7.0, h, shore)
@@ -161,11 +168,23 @@ func _control(x: float, z: float, h: float) -> float:
 		if s > blend:
 			overlay = Tex.ASH
 			blend = s
-	if h < -0.5:
+	if h < -0.5 and z < WorldLayout.LAND_Z:
 		base = Tex.ASH
+	# Sandy beaches along the coast (and the sea floor under the water)
+	var cd := WorldLayout.coast_d(x, z)
+	if cd < 26.0 and z >= SHORE_Z1:
+		var sb := 1.0 - smoothstep(10.0, 26.0, cd + _n3.get_noise_2d(x * 0.6, z * 0.6) * 6.0)
+		if sb > 0.98:
+			base = Tex.SAND
+			if overlay != Tex.ROCK:
+				overlay = Tex.GRASS
+				blend = 0.0
+		elif sb > blend:
+			overlay = Tex.SAND
+			blend = sb
 	# Darker mossy patches break up the grass
 	var mp := _n3.get_noise_2d(x * 0.35, z * 0.35)
-	if mp > 0.18 and blend < 0.01:
+	if mp > 0.18 and blend < 0.01 and base != Tex.SAND:
 		overlay = Tex.MOSS
 		blend = clampf((mp - 0.18) * 2.5, 0.0, 0.7)
 	# A zone's own ground (ash, dirt...), fading out at its edges
@@ -300,7 +319,7 @@ func _set_textures() -> void:
 	var fallback := [[Color(0.24, 0.4, 0.11), Color(0.36, 0.54, 0.17)], [Color(0.42, 0.31, 0.18), Color(0.6, 0.47, 0.3)],
 		[Color(0.3, 0.29, 0.28), Color(0.5, 0.48, 0.45)], [Color(0.1, 0.08, 0.07), Color(0.24, 0.19, 0.16)],
 		[Color(0.18, 0.3, 0.1), Color(0.28, 0.42, 0.14)], [Color(0.16, 0.11, 0.07), Color(0.36, 0.25, 0.13)],
-		[Color(0.35, 0.33, 0.3), Color(0.55, 0.52, 0.46)]]
+		[Color(0.35, 0.33, 0.3), Color(0.55, 0.52, 0.46)], [Color(0.7, 0.6, 0.42), Color(0.88, 0.78, 0.56)]]
 	for i in TEX_SET.size():
 		var e: Array = TEX_SET[i]
 		var path := TEX_DIR + String(e[0]) + "_alb.png"

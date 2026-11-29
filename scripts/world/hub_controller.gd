@@ -10,6 +10,7 @@ signal leave_requested
 func setup(w, u: Unit, auto: bool) -> void:
 	super.setup(w, u, auto)
 	local_only = true
+	camera.far = 1200.0   # (the open sea and the far side of the island)
 
 
 func _unhandled_input(event: InputEvent) -> void:

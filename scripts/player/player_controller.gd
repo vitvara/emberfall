@@ -95,6 +95,24 @@ func _process(delta: float) -> void:
 	_cine = move_toward(_cine, 1.0 if arriving else 0.0, _delta_guard(delta) * 0.8)
 	_update_camera()
 	_update_ring()
+	_update_cursor()
+
+
+## The sword over an enemy, the rune ring while placing a ground skill, the arrow otherwise (and over the UI).
+func _update_cursor() -> void:
+	var kind := "point"
+	if not blocked and not _rmb and get_viewport().gui_get_hovered_control() == null:
+		if ground_aid != "":
+			kind = "aim"
+		else:
+			var u := _unit_at(get_viewport().get_mouse_position())
+			if u != null and u.team != unit.team:
+				kind = "attack"
+	Cursors.use(kind)
+
+
+func _exit_tree() -> void:
+	Cursors.use("point")
 
 
 func _delta_guard(d: float) -> float:
@@ -105,6 +123,10 @@ func _update_camera() -> void:
 	var focus := unit.position + Vector3(0, 1.6, 0)
 	var off := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
 	camera.position = focus + off
+	if world.terrain_ground:   # (on the hills: never down inside the slope behind the hero)
+		var g: float = world.ground_y(camera.position.x, camera.position.z) + 0.7
+		if camera.position.y < g:
+			camera.position.y = g
 	var look := global_transform * focus  # focus is local (the Outpost sits off-origin)
 	if _cine > 0.0:
 		# Vyrathax flying in: lean the view up toward him (eased), then hand it back for the fight
@@ -239,7 +261,27 @@ func _mouse_ground(screen_pos = null) -> Vector3:
 	var from := camera.project_ray_origin(mp)
 	var dir := camera.project_ray_normal(mp)
 	var p := unit.flat_pos()
-	if dir.y < -0.001:
+	if world.terrain_ground:
+		# March the ray down onto the hills (map space), then refine between the last two steps
+		var a := (world as Node3D).to_local(from)
+		var dl := (world as Node3D).global_basis.inverse() * dir
+		var t := 0.0
+		var prev := 0.0
+		while t < 260.0:
+			var q := a + dl * t
+			if q.y <= world.ground_y(q.x, q.z):
+				for i in 6:
+					var mid := (prev + t) * 0.5
+					var qm := a + dl * mid
+					if qm.y <= world.ground_y(qm.x, qm.z):
+						t = mid
+					else:
+						prev = mid
+				p = a + dl * t
+				break
+			prev = t
+			t += 1.5
+	elif dir.y < -0.001:
 		# The ray is in world space; skills work in the map's own space (the Outpost sits off-origin)
 		p = (world as Node3D).to_local(from + dir * (-from.y / dir.y))
 	p.y = 0.0
@@ -288,6 +330,13 @@ func _cycle_enemy() -> void:
 
 
 func _pick(screen_pos: Vector2) -> void:
+	var best := _unit_at(screen_pos)
+	if best != null:
+		set_target(best)
+
+
+## The unit drawn under a screen point (nearest to it within a click's reach), or null.
+func _unit_at(screen_pos: Vector2) -> Unit:
 	var best: Unit = null
 	var best_d := INF
 	for u in world.units:
@@ -301,5 +350,4 @@ func _pick(screen_pos: Vector2) -> void:
 		if d < thresh and d < best_d:
 			best = u
 			best_d = d
-	if best != null:
-		set_target(best)
+	return best

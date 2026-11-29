@@ -44,10 +44,12 @@ const PLACES := {
 }
 
 ## Roads between places: hub-local waypoints (the road curves through them). "from"/"to" name places,
-## the farm ("farm") or a fixed point.
+## the farm ("farm") or a fixed point. "surface": "cobble" or "dirt" (the default).
+## "woods": stretches of big oak forest, [from, to] as fractions of the road's length: rows of oaks lean
+## in over the road from both sides (a leafy tunnel), more oaks and undergrowth behind them.
 const ROADS := [
 	{"id": "farm_millbrook", "name": "The Millbrook Road", "from": "farm", "to": "millbrook",
-		"via": [[52.0, 368.0], [105.0, 352.0], [160.0, 392.0], [198.0, 402.0]]},
+		"via": [[52.0, 368.0], [105.0, 352.0], [160.0, 392.0], [198.0, 402.0]], "woods": [[0.26, 0.74]]},
 	{"id": "millbrook_thornwood", "name": "The Jungle Track", "from": "millbrook", "to": "thornwood",
 		"via": [[240.0, 444.0], [252.0, 482.0], [288.0, 505.0], [298.0, 528.0]]},
 ]

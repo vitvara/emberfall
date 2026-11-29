@@ -33,6 +33,9 @@ enabled=PackedStringArray("res://addons/terrain_3d/plugin.cfg", "res://addons/ro
 
 [rendering]
 
-renderer/rendering_method="mobile"
+renderer/rendering_method="forward_plus"
 textures/vram_compression/import_etc2_astc=true
-anti_aliasing/quality/msaa_3d=1
+anti_aliasing/quality/screen_space_aa=2
+environment/ssao/quality=1
+environment/volumetric_fog/volume_size=48
+environment/volumetric_fog/volume_depth=48

@@ -14,16 +14,33 @@ const AREA_PAD := 160.0                    # hills modelled around the walkable 
 const SHORE_Z0 := 112.0                    # under the lava north of here...
 const SHORE_Z1 := 158.0                    # ...rising to farmland by here
 
-enum Tex { GRASS, DIRT, ROCK, ASH }
+enum Tex { GRASS, DIRT, ROCK, ASH, MOSS, FOREST, COBBLE }   # (the order of art/tex/terrain.py)
+const TEX_DIR := "res://assets/env/terrain/"
+## Per texture: file name, uv scale (tiles per metre), detiling rotation
+const TEX_SET := [["grass", 0.17, 0.3], ["dirt", 0.2, 0.3], ["rock", 0.06, 0.0], ["ash", 0.1, 0.3],
+	["moss", 0.12, 0.3], ["forest", 0.32, 0.4], ["cobble", 0.6, 0.0]]
 
 static var _n1: FastNoiseLite
 static var _n2: FastNoiseLite
+static var _n3: FastNoiseLite   # small wobble on path edges, patches of moss in the grass
 
 var terrain: Terrain3D
 var hub: HubWorld
-var paint_paths: Array = []     # [Vector2 a, Vector2 b, half width]: dirt tracks (hub-local)
+var paint_paths: Array = []     # [Vector2 a, Vector2 b, half width, (surface Tex: DIRT or COBBLE)]: tracks (hub-local)
 var paint_yards: Array = []     # [Vector2 centre, radius, texture]: dirt yards, scorched ground
 var paint_areas: Array = []     # [Rect2 (x, z), texture, strength]: a zone's ground colour (fades at the edges)
+var paint_bands: Array = []     # [line, inner, outer, texture, strength, bounds]: a strip either side of a track (add_band)
+
+## Per terrain vertex, kept for GroundCover: height, how grassy (0..1) and how much a path's ragged edge
+## (0..1, partly dirt and partly grass). Row-major over area(), SPACING apart.
+var _map_rect: Rect2
+var _map_w := 0
+var _map_h := 0
+var _hgt := PackedFloat32Array()
+var _cover := PackedFloat32Array()
+var _edge := PackedFloat32Array()
+var _last := Vector3()           # base, overlay, blend of the last _control() call
+var _path_d := 0.0               # ...and its distance outside the nearest track's edge (< 0 on it)
 
 
 static func _noise() -> void:
@@ -37,6 +54,10 @@ static func _noise() -> void:
 	_n2.seed = 1234
 	_n2.frequency = 0.004
 	_n2.fractal_octaves = 2
+	_n3 = FastNoiseLite.new()
+	_n3.seed = 4242
+	_n3.frequency = 0.09
+	_n3.fractal_octaves = 2
 
 
 ## Distance from a hub-local point to the nearest walkable ground (0 inside it).
@@ -76,17 +97,18 @@ func build(world: HubWorld) -> void:
 	add_child(terrain)
 	terrain.material.world_background = Terrain3DMaterial.NONE
 	terrain.collision.mode = Terrain3DCollision.DISABLED
-	var greens := _texture(Color(0.24, 0.4, 0.11), Color(0.36, 0.54, 0.17), 0.03, 0.06)
-	var dirt := _texture(Color(0.42, 0.31, 0.18), Color(0.6, 0.47, 0.3), 0.07, 0.09)
-	var rock := _texture(Color(0.3, 0.29, 0.28), Color(0.5, 0.48, 0.45), 0.05, 0.05)
-	var ash := _texture(Color(0.1, 0.08, 0.07), Color(0.24, 0.19, 0.16), 0.06, 0.07)
-	for i in 4:
-		terrain.assets.set_texture_asset(i, [greens, dirt, rock, ash][i])
+	_set_textures()
 	var area_r := area()
 	var w := int(area_r.size.x / SPACING)
 	var hgt := int(area_r.size.y / SPACING)
 	var himg := Image.create_empty(w, hgt, false, Image.FORMAT_RF)
 	var cimg := Image.create_empty(w, hgt, false, Image.FORMAT_RF)
+	_map_rect = area_r
+	_map_w = w
+	_map_h = hgt
+	_hgt.resize(w * hgt)
+	_cover.resize(w * hgt)
+	_edge.resize(w * hgt)
 	for py in hgt:
 		var z := area_r.position.y + py * SPACING
 		for px in w:
@@ -94,8 +116,31 @@ func build(world: HubWorld) -> void:
 			var h := height(x, z)
 			himg.set_pixel(px, py, Color(h, 0, 0, 1))
 			cimg.set_pixel(px, py, Color(_control(x, z, h), 0, 0, 1))
+			var i := py * w + px
+			_hgt[i] = h
+			_cover[i] = _weight(Tex.GRASS) + 0.85 * _weight(Tex.MOSS) + 0.3 * _weight(Tex.FOREST)
+			var dirt := _weight(Tex.DIRT) + _weight(Tex.COBBLE)
+			if _path_d < 5.0:
+				# Along a track: a thick fringe just off its edge, nothing where feet wear it bare
+				var pd := _path_d + _n3.get_noise_2d(x, z) * 1.1
+				_cover[i] *= smoothstep(-1.4, -0.2, pd)
+				_edge[i] = smoothstep(-1.2, 0.2, pd) * (1.0 - smoothstep(1.6, 4.0, pd)) \
+					* smoothstep(0.02, 0.25, _weight(Tex.GRASS) + _weight(Tex.MOSS))   # (not on yards and squares)
+			else:
+				_edge[i] = clampf(4.0 * dirt * (1.0 - dirt), 0.0, 1.0)   # (round yards)
+			if _weight(Tex.ASH) > 0.2 or _weight(Tex.ROCK) > 0.5:
+				_edge[i] = 0.0
 	var origin := hub.global_position + Vector3(area_r.position.x, 0, area_r.position.y)
 	terrain.data.import_images([himg, cimg, null], origin, 0.0, 1.0)
+
+
+## Paint a ragged, patchy strip of texture from `inner` to `outer` metres either side of a line
+## (hub-local), e.g. leaf litter under the woods along a road.
+func add_band(line: PackedVector2Array, inner: float, outer: float, tex: int, strength: float) -> void:
+	var r := Rect2(line[0], Vector2.ZERO)
+	for q in line:
+		r = r.expand(q)
+	paint_bands.append([line, inner, outer, tex, strength, r.grow(outer + 4.0)])
 
 
 ## Which ground texture shows at x, z (Terrain3D control value).
@@ -118,6 +163,11 @@ func _control(x: float, z: float, h: float) -> float:
 			blend = s
 	if h < -0.5:
 		base = Tex.ASH
+	# Darker mossy patches break up the grass
+	var mp := _n3.get_noise_2d(x * 0.35, z * 0.35)
+	if mp > 0.18 and blend < 0.01:
+		overlay = Tex.MOSS
+		blend = clampf((mp - 0.18) * 2.5, 0.0, 0.7)
 	# A zone's own ground (ash, dirt...), fading out at its edges
 	var p := Vector2(x, z)
 	for a in paint_areas:
@@ -129,26 +179,161 @@ func _control(x: float, z: float, h: float) -> float:
 		if b > blend and overlay != Tex.ROCK or b > blend + 0.25:
 			overlay = int(a[1])
 			blend = b
+	for bd in paint_bands:
+		if not (bd[5] as Rect2).has_point(p):
+			continue
+		var line: PackedVector2Array = bd[0]
+		var dmin := 1e9
+		for i in line.size() - 1:
+			var ab: Vector2 = line[i + 1] - line[i]
+			var t := clampf((p - line[i]).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+			dmin = minf(dmin, p.distance_to(line[i] + ab * t))
+		var dd := dmin + _n3.get_noise_2d(x * 0.5, z * 0.5) * 3.0
+		var inner := float(bd[1])
+		var outer := float(bd[2])
+		var b := smoothstep(inner, inner + 4.0, dd) * (1.0 - smoothstep(outer - 10.0, outer, dd)) * float(bd[4])
+		b *= clampf(0.8 + _n1.get_noise_2d(x * 5.0, z * 5.0) * 0.9, 0.0, 1.0)   # (patchy: grass shows through)
+		if b > blend and overlay != Tex.ROCK:
+			overlay = int(bd[3])
+			blend = b
 	# Painted tracks and yards
 	for y in paint_yards:
 		var dd: float = p.distance_to(y[0]) - float(y[1])
 		if dd < 2.0:
 			var b := clampf(1.0 - dd / 2.0, 0.0, 1.0)
-			if b > blend or overlay == int(y[2]):
+			if b >= blend or overlay == int(y[2]):
+				if int(y[2]) == Tex.COBBLE:
+					base = Tex.DIRT   # (dirt between the stones)
 				overlay = int(y[2])
 				blend = maxf(blend, b)
+	# Tracks, from the centre out: cobble (or packed dirt), a worn dirt edge, trampled grass
+	var best := 1e9
+	var surface := Tex.DIRT
+	var half := 1.0
 	for r in paint_paths:
 		var a: Vector2 = r[0]
 		var ab: Vector2 = r[1] - a
 		var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
 		var dd := p.distance_to(a + ab * t) - float(r[2])
-		if dd < 1.5:
-			var b := clampf(1.0 - dd / 1.5, 0.0, 1.0)
-			if b > blend or overlay == Tex.DIRT:
+		if dd < best:
+			best = dd
+			surface = int(r[3]) if r.size() > 3 else Tex.DIRT
+			half = float(r[2])
+	if best < 5.0 and surface == Tex.DIRT:
+		# A natural track: packed dirt fading into grass over a few metres, with grass islands and
+		# ragged, patchy edges (height blending turns partial blends into tufts)
+		var dd := best + _n3.get_noise_2d(x, z) * 1.1
+		var patch := _n3.get_noise_2d(x * 2.3 + 91.0, z * 2.3)   # -1..1
+		var b := 1.0 - smoothstep(-1.2, 3.2, dd)
+		b *= clampf(0.8 + patch * 0.6, 0.0, 1.0)
+		if dd < -0.8:
+			b = 1.0 - 0.5 * smoothstep(0.35, 0.65, patch)   # grass islands in the middle
+		if overlay != Tex.DIRT:
+			if b > blend or overlay == Tex.MOSS or overlay == Tex.GRASS or (overlay == Tex.FOREST and b > 0.1):
 				overlay = Tex.DIRT
-				blend = maxf(blend, b)
+				base = Tex.GRASS
+				blend = b
+		else:
+			blend = maxf(blend, b)
+	elif best < 4.0:
+		var dd := best + _n3.get_noise_2d(x, z) * 0.7   # (ragged edges)
+		if dd < 0.0:
+			base = Tex.DIRT
+			overlay = surface
+			blend = smoothstep(0.0, half * 0.55, -dd) if surface == Tex.COBBLE else 1.0
+		elif dd < 1.4:
+			if overlay != Tex.DIRT:
+				blend = 0.0
+			if base == Tex.DIRT:   # (inside a cobbled yard: all dirt)
+				base = Tex.GRASS
+				blend = 1.0
+			overlay = Tex.DIRT
+			blend = maxf(blend, 1.0 - dd / 1.4)
+		elif overlay == Tex.GRASS or overlay == Tex.MOSS or blend < 0.3:
+			if overlay != Tex.MOSS:
+				blend = 0.0
+			overlay = Tex.MOSS
+			blend = maxf(blend, 0.55 * (1.0 - (dd - 1.4) / 2.6))
+	blend = clampf(blend, 0.0, 1.0)   # (out of range spills into the other bits)
+	if base == overlay and base != Tex.GRASS:
+		base = Tex.GRASS   # (the same texture in both slots draws black)
+		blend = 1.0
+	_last = Vector3(base, overlay, blend)
+	_path_d = best
 	var bits := Terrain3DUtil.enc_base(base) | Terrain3DUtil.enc_overlay(overlay) | Terrain3DUtil.enc_blend(int(blend * 255.0))
 	return Terrain3DUtil.as_float(bits)
+
+
+## How much of texture t shows in the last _control() result (0..1).
+func _weight(t: int) -> float:
+	var w := 0.0
+	if int(_last.x) == t:
+		w += 1.0 - _last.z
+	if int(_last.y) == t:
+		w += _last.z
+	return w
+
+
+## Ground cover at a hub-local point, bilinear between terrain vertices: (height, grassiness, path edge).
+func cover_at(x: float, z: float) -> Vector3:
+	if _map_w < 2:
+		return Vector3(0, 0, 0)
+	var fx := (x - _map_rect.position.x) / SPACING
+	var fz := (z - _map_rect.position.y) / SPACING
+	if fx < 0.0 or fz < 0.0 or fx >= _map_w - 1 or fz >= _map_h - 1:
+		return Vector3(0, 0, 0)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - ix
+	var tz := fz - iz
+	var i := iz * _map_w + ix
+	var j := i + _map_w
+	return Vector3(
+		lerpf(lerpf(_hgt[i], _hgt[i + 1], tx), lerpf(_hgt[j], _hgt[j + 1], tx), tz),
+		lerpf(lerpf(_cover[i], _cover[i + 1], tx), lerpf(_cover[j], _cover[j + 1], tx), tz),
+		lerpf(lerpf(_edge[i], _edge[i + 1], tx), lerpf(_edge[j], _edge[j + 1], tx), tz))
+
+
+## The painted ground textures (art/tex/terrain.py), height-blended, with large-scale colour variation
+## so the tiling doesn't show. Falls back to plain noise textures if they haven't been generated.
+func _set_textures() -> void:
+	var fallback := [[Color(0.24, 0.4, 0.11), Color(0.36, 0.54, 0.17)], [Color(0.42, 0.31, 0.18), Color(0.6, 0.47, 0.3)],
+		[Color(0.3, 0.29, 0.28), Color(0.5, 0.48, 0.45)], [Color(0.1, 0.08, 0.07), Color(0.24, 0.19, 0.16)],
+		[Color(0.18, 0.3, 0.1), Color(0.28, 0.42, 0.14)], [Color(0.16, 0.11, 0.07), Color(0.36, 0.25, 0.13)],
+		[Color(0.35, 0.33, 0.3), Color(0.55, 0.52, 0.46)]]
+	for i in TEX_SET.size():
+		var e: Array = TEX_SET[i]
+		var path := TEX_DIR + String(e[0]) + "_alb.png"
+		var ta: Terrain3DTextureAsset
+		if ResourceLoader.exists(path):
+			ta = Terrain3DTextureAsset.new()
+			ta.albedo_texture = _img_tex(path)
+			ta.normal_texture = _img_tex(TEX_DIR + String(e[0]) + "_nrm.png")
+			ta.uv_scale = float(e[1])
+			if i == Tex.GRASS:
+				ta.albedo_color = Color(0.5, 0.6, 0.47)   # (deeper, less lime: closer to the tufts on it)
+		else:
+			ta = _texture(fallback[i][0], fallback[i][1], 0.05, float(e[1]))
+		ta.name = String(e[0])
+		if "detiling_rotation" in ta:
+			ta.set("detiling_rotation", float(e[2]))
+		terrain.assets.set_texture_asset(i, ta)
+	var m := terrain.material
+	m.set_shader_param("blend_sharpness", 0.82)
+	m.set_shader_param("macro_variation1", Color(1.0, 0.96, 0.86))   # warm, sunny patches...
+	m.set_shader_param("macro_variation2", Color(0.86, 0.94, 0.92))  # ...and cooler, greener ones
+	m.set_shader_param("noise1_scale", 0.03)
+	m.set_shader_param("noise2_scale", 0.08)
+
+
+static func _img_tex(path: String) -> ImageTexture:
+	var img := (load(path) as Texture2D).get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	img.generate_mipmaps()
+	img.compress(Image.COMPRESS_S3TC)   # (4x less for the GPU to read: the terrain covers most of the screen)
+	return ImageTexture.create_from_image(img)
 
 
 ## A stylised, tileable ground texture: two-tone noise (height in alpha) and a matching normal map.
@@ -197,6 +382,13 @@ static func build_causeway_road(parent: Node3D, z0: float, z1: float) -> void:
 	stone.uv1_triplanar = true
 	stone.uv1_world_triplanar = true
 	stone.uv1_scale = Vector3.ONE * 0.35
+	if ResourceLoader.exists(TEX_DIR + "cobble_alb.png"):
+		# The painted cobbles, darkened by ash
+		stone.albedo_texture = load(TEX_DIR + "cobble_alb.png")
+		stone.albedo_color = Color(0.62, 0.56, 0.52)
+		stone.normal_enabled = true
+		stone.normal_texture = load(TEX_DIR + "cobble_nrm.png")
+		stone.uv1_scale = Vector3.ONE * 0.5
 	stone.roughness = 0.9
 	var under := StandardMaterial3D.new()
 	under.albedo_color = Color(0.13, 0.11, 0.1)

@@ -44,6 +44,7 @@ var quests: QuestLog           # the story after the farm
 var regions: Array = []        # every WorldRegion of the open world (generated zones and the farm)
 var _dead_t := 0.0
 var terrain: WorldTerrain
+var cover: GroundCover         # grass and flowers round the camera
 var dialog_open := false       # a quest dialog is open (the hero stands still)
 var _title: Label
 var _zone := ""
@@ -52,7 +53,7 @@ var _zone_flash_t := 0.0
 # Sky: the farm lies under a clear sky, the Outpost under the ash; blended along the causeway
 static var _base_env: Environment
 var _env: Environment
-var _sky_m: ProceduralSkyMaterial
+var _sky_m: ShaderMaterial   # painted_sky.gdshader
 var _night_sky: ProceduralSkyMaterial
 var _night_sun: DirectionalLight3D
 var _sun: DirectionalLight3D
@@ -67,6 +68,7 @@ var _entering := false
 var _armed_t := 0.6
 var _prev_z := SPAWN.z
 var _t := 0.0
+var _cover_first := true
 var _portal_lights: Array = []
 var _vortex_mats: Array = []
 var _prompt: Label
@@ -140,6 +142,10 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	var t0 := Time.get_ticks_msec()
 	terrain.build(self)
 	print("[world] terrain built in %d ms" % (Time.get_ticks_msec() - t0))
+	if GroundCover.available():
+		cover = GroundCover.new()
+		add_child(cover)
+		cover.setup(self, terrain)
 	_build_ui()
 	_setup_sky()
 	quests = QuestLog.new()
@@ -182,29 +188,151 @@ func _paint_roads() -> void:
 	deco._init_materials()
 	var stones: Array = []
 	var trees: Array = []
-	for line in WorldLayout.roads():
-		var pts: PackedVector2Array = line
+	var props: Array = []
+	var under: Array = []
+	for ri in WorldLayout.roads().size():
+		var pts: PackedVector2Array = WorldLayout.roads()[ri]
+		var surface := WorldTerrain.Tex.COBBLE if String(WorldData.ROADS[ri].get("surface", "dirt")) == "cobble" \
+			else WorldTerrain.Tex.DIRT
+		var lens := PackedFloat32Array([0.0])
+		for i in pts.size() - 1:
+			lens.append(lens[i] + pts[i].distance_to(pts[i + 1]))
+		var woods: Array = []   # [from, to] in metres
+		for w in WorldData.ROADS[ri].get("woods", []):
+			woods.append([float(w[0]) * lens[-1], float(w[1]) * lens[-1]])
+		if deco._day:
+			for w in woods:
+				_road_woods(deco, pts, lens, w[0], w[1], rng, trees, under)
 		for i in pts.size() - 1:
 			if terrain != null:
-				terrain.paint_paths.append([pts[i], pts[i + 1], 1.7])
+				terrain.paint_paths.append([pts[i], pts[i + 1], 2.2 if surface == WorldTerrain.Tex.COBBLE else 2.7, surface])
 			if not deco._day:
 				continue
 			var dir := (pts[i + 1] - pts[i]).normalized()
 			var side := Vector2(-dir.y, dir.x)
+			var half := 2.2 if surface == WorldTerrain.Tex.COBBLE else 2.7
 			for sg in [-1.0, 1.0]:
-				if rng.randf() < 0.4:
-					var q: Vector2 = pts[i] + side * float(sg) * rng.randf_range(2.1, 2.8)
-					stones.append(["RockPath_Round_Small_%d" % rng.randi_range(1, 3), Vector3(q.x, 0, q.y), rng.randf() * TAU,
-						rng.randf_range(0.35, 0.55)])
-				if rng.randf() < 0.18:
+				if surface == WorldTerrain.Tex.COBBLE and rng.randf() < 0.45:
+					var qb: Vector2 = pts[i] + side * float(sg) * (half + rng.randf_range(0.4, 0.8))
+					stones.append(["env/border_stone_%d" % rng.randi_range(1, 3), Vector3(qb.x, 0, qb.y), rng.randf() * TAU,
+						rng.randf_range(0.8, 1.2)])
+				if rng.randf() < 0.18 and not woods.any(func(w): return lens[i] > w[0] - 15.0 and lens[i] < w[1] + 15.0):
 					var q2: Vector2 = pts[i] + side * float(sg) * rng.randf_range(9.0, 24.0)
 					if WorldLayout.walk_dist(q2.x, q2.y) > 2.0:
-						trees.append([["CommonTree_1", "CommonTree_3", "CommonTree_5", "Pine_3", "Bush_Common_Flowers"].pick_random(),
-							Vector3(q2.x, 0, q2.y), rng.randf() * TAU, rng.randf_range(1.1, 1.7)])
+						var nm: String = ["tree/oak_1", "tree/oak_2", "tree/birch_1", "tree/pine_2", "Bush_Common_Flowers"].pick_random()
+						trees.append([nm, Vector3(q2.x, 0, q2.y), rng.randf() * TAU,
+							WorldRegion.tree_k(nm, rng, 0.85) if nm.begins_with("tree/") else rng.randf_range(1.1, 1.7)])
+		if deco._day:
+			var to_village := String(WorldData.PLACES.get(String(WorldData.ROADS[ri]["to"]), {}).get("type", "")) == "village"
+			_road_furniture(deco, pts, 2.2 if surface == WorldTerrain.Tex.COBBLE else 2.7, to_village, rng, props)
 	if not stones.is_empty():
 		deco._scatter(stones, 50.0, false)
 	if not trees.is_empty():
-		deco._scatter(trees, 90.0, true, true, 0.25)
+		# (the generated oaks at full detail, the nature kit's trees from their import LODs)
+		deco._scatter(trees.filter(func(e): return String(e[0]).begins_with("tree/")), 110.0, true, true)
+		deco._scatter(trees.filter(func(e): return not String(e[0]).begins_with("tree/")), 90.0, true, true, 0.25)
+	if not under.is_empty():
+		deco._scatter(under, 50.0, false)
+	if not props.is_empty():
+		deco._scatter(props, 80.0, true)
+
+
+## A stretch of big oak forest along a road, from d0 to d1 metres along it: a front row of lopsided
+## "edge" oaks on both sides, close to the verge and leaning their crowns in over the road (a leafy
+## tunnel), more oaks behind them, ferns and bushes at their feet, leaf litter painted under them.
+func _road_woods(deco: WorldRegion, pts: PackedVector2Array, lens: PackedFloat32Array, d0: float, d1: float,
+		rng: RandomNumberGenerator, trees: Array, under: Array) -> void:
+	var at := func(d: float) -> Array:   # [point, direction] at distance d along the road
+		var k := clampi(lens.bsearch(d) - 1, 0, pts.size() - 2)
+		var t := clampf((d - lens[k]) / maxf(lens[k + 1] - lens[k], 0.001), 0.0, 1.0)
+		return [pts[k].lerp(pts[k + 1], t), (pts[k + 1] - pts[k]).normalized()]
+	var plants := ["Fern_1"]
+	for sg in [-1.0, 1.0]:
+		var d := d0 + (0.0 if sg < 0.0 else 5.0) + rng.randf_range(0.0, 3.0)   # (sides staggered)
+		while d < d1:
+			var a: Array = at.call(d)
+			var side: Vector2 = Vector2(-(a[1] as Vector2).y, (a[1] as Vector2).x) * float(sg)
+			# Front row: just off the walkable verge, crown (+X) reaching back over the road
+			var off := WorldLayout.ROAD_WALK + rng.randf_range(1.0, 2.6)
+			var p: Vector2 = a[0] + side * off
+			while WorldLayout.walk_dist(p.x, p.y) < 0.8 and off < 16.0:
+				off += 1.0
+				p = a[0] + side * off
+			trees.append([["tree/oak_3", "tree/oak_4"][rng.randi() % 2], Vector3(p.x, 0, p.y),
+				atan2(side.y, -side.x) + rng.randf_range(-0.35, 0.35), rng.randf_range(0.95, 1.2)])
+			# Behind it: one or two more oaks deeper in the wood
+			for k in rng.randi_range(1, 2):
+				var q: Vector2 = a[0] + side * rng.randf_range(off + 9.0, off + 26.0) \
+					+ (a[1] as Vector2) * rng.randf_range(-5.0, 5.0)
+				if WorldLayout.walk_dist(q.x, q.y) > 2.0:
+					trees.append([["tree/oak_1", "tree/oak_2"][rng.randi() % 2], Vector3(q.x, 0, q.y), rng.randf() * TAU,
+						rng.randf_range(0.85, 1.25)])
+			# Undergrowth at the trunks' feet and along the wood's edge
+			for k in 3:
+				var u: Vector2 = a[0] + side * rng.randf_range(WorldLayout.ROAD_WALK + 0.5, off + 6.0) \
+					+ (a[1] as Vector2) * rng.randf_range(-4.0, 4.0)
+				if WorldLayout.walk_dist(u.x, u.y) > 0.3:
+					under.append([plants.pick_random(), Vector3(u.x, 0, u.y), rng.randf() * TAU, rng.randf_range(0.8, 1.4)])
+			d += rng.randf_range(9.0, 12.0)
+	# Leaf litter on the woodland floor either side of the road
+	if terrain != null:
+		var line := PackedVector2Array()
+		var d := d0 - 6.0
+		while d <= d1 + 6.0:
+			line.append(at.call(d)[0])
+			d += 6.0
+		terrain.add_band(line, WorldLayout.ROAD_WALK + 1.0, 40.0, WorldTerrain.Tex.FOREST, 0.8)
+
+
+## Fences, signposts and lamp posts along a road (generated models, art/models/props.py): fence runs
+## here and there off the verge, a signpost at each end, lamp posts on the last stretch into a village.
+func _road_furniture(deco: WorldRegion, pts: PackedVector2Array, half: float, lamps: bool,
+		rng: RandomNumberGenerator, out: Array) -> void:
+	var total := 0.0
+	var lens := PackedFloat32Array([0.0])
+	for i in pts.size() - 1:
+		total += pts[i].distance_to(pts[i + 1])
+		lens.append(total)
+	var at := func(d: float) -> Array:   # [point, direction] at distance d along the road
+		d = clampf(d, 0.0, total - 0.01)
+		var k := clampi(lens.bsearch(d) - 1, 0, pts.size() - 2)
+		var t := (d - lens[k]) / maxf(lens[k + 1] - lens[k], 0.001)
+		return [pts[k].lerp(pts[k + 1], t), (pts[k + 1] - pts[k]).normalized()]
+	var yaw_of := func(v: Vector2) -> float:   # model +X along v
+		return atan2(-v.y, v.x)
+	# Fence runs: 2-4 segments of 3 m every 30-50 m, on a random side, just off the walkable verge
+	var d := rng.randf_range(15.0, 30.0)
+	while d < total - 20.0:
+		var sg := 1.0 if rng.randf() < 0.5 else -1.0
+		for k in rng.randi_range(2, 4):
+			var a: Array = at.call(d + k * 3.0)
+			var b: Array = at.call(d + k * 3.0 + 3.0)
+			var off := half + 3.4
+			var p0: Vector2 = a[0] + Vector2(-(a[1] as Vector2).y, (a[1] as Vector2).x) * sg * off
+			var p1: Vector2 = b[0] + Vector2(-(b[1] as Vector2).y, (b[1] as Vector2).x) * sg * off
+			if WorldLayout.walk_dist((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5) < 0.3 or rng.randf() < 0.12:
+				continue   # (inside walkable ground, or a broken gap)
+			out.append(["env/fence", Vector3(p0.x, 0, p0.y), yaw_of.call(p1 - p0), 1.0])
+		d += rng.randf_range(30.0, 50.0)
+	# A signpost a few metres in from each end
+	for e in [[6.0, 1.0], [total - 6.0, -1.0]]:
+		var a: Array = at.call(e[0])
+		var side := Vector2(-(a[1] as Vector2).y, (a[1] as Vector2).x)
+		var p: Vector2 = a[0] + side * (half + 1.0)
+		out.append(["env/signpost", Vector3(p.x, 0, p.y), yaw_of.call(a[1] * float(e[1])), 1.0])
+		deco._block(p.x, p.y, 0.3)
+	# Lamp posts along the last stretch into a village, alternating sides, arms over the road
+	if lamps:
+		var sg := 1.0
+		var dl := total - 8.0
+		while dl > total - 60.0 and dl > 0.0:
+			var a: Array = at.call(dl)
+			var side := Vector2(-(a[1] as Vector2).y, (a[1] as Vector2).x) * sg
+			var p: Vector2 = a[0] + side * (half + 0.9)
+			out.append(["env/lamp_post", Vector3(p.x, 0, p.y), yaw_of.call(-side), 1.0])
+			deco._block(p.x, p.y, 0.3)
+			sg = -sg
+			dl -= 14.0
 
 
 ## Swap the hero model (the realm says our class changed), keeping where we stand.
@@ -303,6 +431,13 @@ func _process(delta: float) -> void:
 	_tick_zone(d)
 	_tick_sky()
 	_tick_death(d)
+	var cam := get_viewport().get_camera_3d()
+	if cover != null and cam != null:
+		var t0 := Time.get_ticks_usec()
+		cover.update(cam.global_position, player.global_position, _cover_first)
+		if _cover_first:
+			print("[world] ground cover built in %d ms" % ((Time.get_ticks_usec() - t0) / 1000))
+		_cover_first = false
 	if online:
 		_online_tick(d)
 	for i in _portal_lights.size():
@@ -868,7 +1003,18 @@ func _setup_sky() -> void:
 	_env = _base_env.duplicate()
 	_env.set_meta("open_world", true)
 	_night_sky = _base_env.sky.sky_material as ProceduralSkyMaterial
-	_sky_m = _night_sky.duplicate()
+	_sky_m = ShaderMaterial.new()
+	_sky_m.shader = load("res://shaders/painted_sky.gdshader")
+	var cn := FastNoiseLite.new()
+	cn.frequency = 0.006
+	cn.fractal_octaves = 4
+	var ct := NoiseTexture2D.new()
+	ct.noise = cn
+	ct.seamless = true
+	ct.width = 512
+	ct.height = 512
+	ct.normalize = true
+	_sky_m.set_shader_parameter("cloud_noise", ct)
 	var sky := Sky.new()
 	sky.sky_material = _sky_m
 	_env.sky = sky
@@ -882,7 +1028,8 @@ func _setup_sky() -> void:
 	_sun = DirectionalLight3D.new()
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS   # (4 splits redraws every caster 4x)
-	_sun.directional_shadow_max_distance = 60.0
+	_sun.directional_shadow_max_distance = 45.0
+	_sun.light_angular_distance = 1.2   # (soft penumbras: dappled light under the oaks, not hard pixel edges)
 	add_child(_sun)
 	_day_w = -1.0
 
@@ -902,11 +1049,17 @@ func _tick_sky() -> void:
 		return
 	_day_w = w
 	var b := _base_env
-	_sky_m.sky_top_color = _night_sky.sky_top_color.lerp(Color(0.26, 0.5, 0.9), w)
-	_sky_m.sky_horizon_color = _night_sky.sky_horizon_color.lerp(Color(0.72, 0.84, 0.95), w)
-	_sky_m.ground_horizon_color = _night_sky.ground_horizon_color.lerp(Color(0.62, 0.72, 0.56), w)
-	_sky_m.ground_bottom_color = _night_sky.ground_bottom_color.lerp(Color(0.28, 0.36, 0.2), w)
-	_sky_m.sky_curve = lerpf(_night_sky.sky_curve, 0.15, w)
+	var ns := _night_sky
+	_sky_m.set_shader_parameter("top_color", ns.sky_top_color.lerp(Color(0.2, 0.43, 0.84), w))
+	_sky_m.set_shader_parameter("horizon_color", ns.sky_horizon_color.lerp(Color(0.74, 0.85, 0.93), w))
+	_sky_m.set_shader_parameter("ground_color", ns.ground_bottom_color.lerp(Color(0.32, 0.4, 0.28), w))
+	_sky_m.set_shader_parameter("cloud_color", ns.sky_horizon_color.lerp(Color(1.0, 0.97, 0.92), w))
+	_sky_m.set_shader_parameter("cloud_shade", ns.sky_top_color.lerp(Color(0.62, 0.69, 0.83), w))
+	_sky_m.set_shader_parameter("cloud_cover", lerpf(0.55, 0.42, w))   # (ash smoke overhead at night)
+	_sky_m.set_shader_parameter("horizon_glow", lerpf(1.2, 0.5, w))
+	if Gfx.high:
+		_env.volumetric_fog_albedo = b.volumetric_fog_albedo.lerp(Color(0.86, 0.9, 0.95), w)
+		_env.volumetric_fog_density = lerpf(b.volumetric_fog_density, 0.0045, w)
 	_env.ambient_light_color = b.ambient_light_color.lerp(Color(0.7, 0.76, 0.82), w)
 	_env.ambient_light_energy = lerpf(b.ambient_light_energy, 0.95, w)
 	_env.tonemap_exposure = lerpf(b.tonemap_exposure, 1.15, w)

@@ -420,7 +420,7 @@ func _build_land() -> void:
 	# The road: south gate to north exit, with a branch to the yard
 	_dirt_road(Vector3(0, 0, 60), Vector3(0, 0, -60), 1.6)
 	_dirt_road(Vector3(0, 0, 4), Vector3(9, 0, -4), 1.2)
-	if ResourceLoader.exists(NAT + "CommonTree_1.gltf"):
+	if ResourceLoader.exists(NAT + "Bush_Common.gltf"):
 		_build_nature()
 		return
 	# Without the nature kit: simple tufts, stones, cone trees and dark hills
@@ -520,9 +520,9 @@ func _open(p: Vector3, margin := 0.0) -> bool:
 
 
 func _build_nature() -> void:
-	var trees := ["CommonTree_1", "CommonTree_2", "CommonTree_3", "CommonTree_4", "CommonTree_5"]
-	var pines := ["Pine_1", "Pine_2", "Pine_3", "Pine_4", "Pine_5"]
-	var twisted := ["TwistedTree_1", "TwistedTree_4", "TwistedTree_5"]
+	var trees := ["tree/oak_1", "tree/oak_2", "tree/birch_1", "tree/birch_2", "tree/oak_1"]
+	var pines := ["tree/pine_1", "tree/pine_2", "tree/pine_3"]
+	var twisted := ["tree/oak_3", "tree/oak_4"]   # (lopsided oaks)
 	var big: Array = []
 	# The wood around the clearing: dense and tall, leaving the road open north and south
 	for i in 150:
@@ -533,16 +533,15 @@ func _build_nature() -> void:
 			continue   # the road north and south stays open; to the north the land opens onto the causeway
 		var r := _rng.randf()
 		var nm: String = (trees if r < 0.55 else pines if r < 0.93 else twisted).pick_random()
-		var k := _rng.randf_range(1.2, 1.9) if not nm.begins_with("Twisted") else _rng.randf_range(0.55, 0.75)
-		big.append([nm, p, _rng.randf() * TAU, k])
+		big.append([nm, p, _rng.randf() * TAU, tree_k(nm, _rng)])
 	# A few trees inside the clearing, and dead ones scorched by the raid
-	for t in [[Vector3(-27, 0, 25), "CommonTree_2"], [Vector3(-37, 0, 4), "Pine_2"], [Vector3(-9, 0, -32), "CommonTree_4"],
-			[Vector3(31, 0, -30), "Pine_4"], [Vector3(35, 0, 21), "CommonTree_1"], [Vector3(-40, 0, -18), "CommonTree_5"],
-			[Vector3(22, 0, 39), "Pine_1"], [Vector3(-19, 0, 39), "CommonTree_3"], [Vector3(-34, 0, -30), "DeadTree_2"],
-			[Vector3(25, 0, -24), "DeadTree_1"], [Vector3(-24, 0, 13), "DeadTree_4"]]:
+	for t in [[Vector3(-27, 0, 25), "tree/oak_2"], [Vector3(-37, 0, 4), "tree/pine_2"], [Vector3(-9, 0, -32), "tree/birch_1"],
+			[Vector3(31, 0, -30), "tree/pine_3"], [Vector3(35, 0, 21), "tree/oak_1"], [Vector3(-40, 0, -18), "tree/birch_2"],
+			[Vector3(22, 0, 39), "tree/pine_1"], [Vector3(-19, 0, 39), "tree/oak_2"], [Vector3(-34, 0, -30), "tree/dead_2"],
+			[Vector3(25, 0, -24), "tree/dead_1"], [Vector3(-24, 0, 13), "tree/dead_3"]]:
 		var pos: Vector3 = t[0]
 		var nm2: String = t[1]
-		big.append([nm2, pos, _rng.randf() * TAU, 1.0 if nm2.begins_with("Dead") else _rng.randf_range(1.3, 1.6)])
+		big.append([nm2, pos, _rng.randf() * TAU, tree_k(nm2, _rng)])
 		_block(pos.x, pos.z, 0.8)
 	_scatter(big, 85.0, true, true, 0.25)
 	# Boulders

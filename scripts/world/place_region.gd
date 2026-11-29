@@ -143,6 +143,7 @@ func _build_village() -> void:
 	var hub_c := Vector2(position.x, position.z)
 	if world.terrain != null:
 		world.terrain.paint_yards.append([hub_c, r * 0.62, WorldTerrain.Tex.DIRT])
+		world.terrain.paint_yards.append([hub_c, r * 0.45, WorldTerrain.Tex.COBBLE])   # a cobbled square
 	# Where roads come in: keep those directions open
 	var gaps: Array = []
 	for line in WorldLayout.roads():
@@ -224,6 +225,7 @@ func _build_jungle() -> void:
 	var half := Vector2(float(spec["size"][0]), float(spec["size"][1])) * 0.5
 	var trail := WorldLayout.jungle_trail(spec)
 	if world.terrain != null:
+		world.terrain.paint_areas.append([Rect2(Vector2(position.x, position.z) - half, half * 2.0), WorldTerrain.Tex.FOREST, 0.9])
 		for i in trail.size() - 1:
 			world.terrain.paint_paths.append([trail[i], trail[i + 1], 1.4])
 		for b in spec.get("beasts", []):
@@ -233,8 +235,7 @@ func _build_jungle() -> void:
 		# A wall of big trees everywhere off the trail, undergrowth crowding its edges
 		var trees: Array = []
 		var under: Array = []
-		var big := ["CommonTree_1", "CommonTree_2", "CommonTree_3", "CommonTree_4", "CommonTree_5", "TwistedTree_1",
-			"TwistedTree_4", "Pine_2"]
+		var big := ["tree/jungle_1", "tree/jungle_2", "tree/jungle_1", "tree/jungle_2", "tree/oak_1", "tree/oak_2"]
 		var plants := ["Fern_1", "Plant_1_Big", "Plant_7_Big", "Bush_Common", "Bush_Common_Flowers", "Plant_1", "Clover_2"]
 		for i in 900:
 			var p := Vector3(_rng.randf_range(-half.x - 30.0, half.x + 30.0), 0, _rng.randf_range(-half.y - 20.0, half.y + 20.0))
@@ -243,10 +244,9 @@ func _build_jungle() -> void:
 				continue
 			if wd < 14.0 and i % 2 == 0:
 				under.append([plants.pick_random(), p, _rng.randf() * TAU, _rng.randf_range(0.7, 1.3)])
-			elif trees.size() < 300 and wd > 4.5:
+			elif trees.size() < 180 and wd > 4.5:
 				var nm: String = big.pick_random()
-				var k := _rng.randf_range(1.6, 2.4) if not nm.begins_with("Twisted") else _rng.randf_range(0.7, 0.95)
-				trees.append([nm, p, _rng.randf() * TAU, k])
+				trees.append([nm, p, _rng.randf() * TAU, tree_k(nm, _rng, 1.0 if nm.contains("jungle") else 1.3)])
 		_scatter(trees, 90.0, true, true, 0.25)
 		_scatter(under, 50.0, false)
 	# The beasts in their clearings

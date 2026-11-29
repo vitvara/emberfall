@@ -173,9 +173,9 @@ func _camp(f: Dictionary) -> void:
 func _forest(f: Dictionary) -> void:
 	if not _day:
 		return
-	var kinds := {"dead": ["DeadTree_1", "DeadTree_2", "DeadTree_3", "DeadTree_4", "DeadTree_5"],
-		"pine": ["Pine_1", "Pine_2", "Pine_3", "Pine_4", "Pine_5"],
-		"common": ["CommonTree_1", "CommonTree_2", "CommonTree_3", "CommonTree_4", "CommonTree_5"]}
+	var kinds := {"dead": ["tree/dead_1", "tree/dead_2", "tree/dead_3"],
+		"pine": ["tree/pine_1", "tree/pine_2", "tree/pine_3"],
+		"common": ["tree/oak_1", "tree/oak_2", "tree/birch_1", "tree/birch_2"]}
 	var pool: Array = kinds.get(String(f.get("trees", "mixed")), kinds["pine"] + kinds["common"] + kinds["dead"])
 	var sides: Array = {"west": [-1.0], "east": [1.0]}.get(String(f.get("edge", "both")), [-1.0, 1.0])
 	var band := 60.0   # from the walkable edge out onto the hills
@@ -188,8 +188,7 @@ func _forest(f: Dictionary) -> void:
 		if not _clear(p, 4.0):
 			continue
 		var nm: String = pool.pick_random()
-		var k := _rng.randf_range(0.8, 1.15) if nm.begins_with("Dead") else _rng.randf_range(1.2, 1.8)
-		trees.append([nm, p, _rng.randf() * TAU, k])
+		trees.append([nm, p, _rng.randf() * TAU, tree_k(nm, _rng)])
 		if _walkable(p):
 			_block(p.x, p.z, 0.7)
 	_scatter(trees, 85.0, true, true, 0.25)

@@ -53,7 +53,7 @@ var _red: StandardMaterial3D
 
 
 func _init_materials() -> void:
-	_day = ResourceLoader.exists(NAT + "CommonTree_1.gltf")
+	_day = ResourceLoader.exists(NAT + "Bush_Common.gltf")
 	_wood = Models.mat(Color(0.36, 0.23, 0.13), 0.0, 0.95)
 	_wood_dark = Models.mat(Color(0.2, 0.13, 0.08), 0.0, 1.0)
 	_char = Models.mat(Color(0.07, 0.06, 0.055), 0.0, 1.0)
@@ -267,9 +267,57 @@ static func _nat_lite(nm: String, ratio: float) -> Mesh:
 	return out
 
 
+## Nature-kit models by name, our generated props as "env/<name>" (assets/env/props, art/models/props.py)
+## and generated trees as "tree/<name>" (assets/env/trees, art/models/trees.py: oak_1..4, pine_1..3,
+## dead_1..3, jungle_1..2, birch_1..2; each with a _shadow caster and a _far stand-in).
+const ENV_PROPS := "res://assets/env/props/"
+const ENV_TREES := "res://assets/env/trees/"
+## Usual random size (scale) of each generated species, for an ordinary tree in the landscape.
+const TREE_SIZE := {"oak": [0.65, 1.0], "birch": [0.8, 1.15], "pine": [0.7, 1.05], "dead": [0.85, 1.1],
+	"jungle": [0.75, 1.05]}
+static var _leaf_mats := {}
+
+
+static var _env_mats := {}
+
+
+## A painted material for generated models (bark, wood, stone, iron): albedo with the light painted in,
+## and a normal map.
+static func _env_material(dir: String, mat_name: String) -> StandardMaterial3D:
+	var key := dir + mat_name
+	if not _env_mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load(dir + mat_name + "_alb.png")
+		m.normal_enabled = true
+		m.normal_texture = load(dir + mat_name + "_nrm.png")
+		m.roughness = 0.55 if mat_name == "iron" else 0.92
+		m.metallic = 0.5 if mat_name == "iron" else 0.0
+		_env_mats[key] = m
+	return _env_mats[key]
+
+
+## A random scale for a generated tree ("tree/<species>_<n>"), times `mult`.
+static func tree_k(nm: String, rng: RandomNumberGenerator, mult := 1.0) -> float:
+	var r: Array = TREE_SIZE.get(nm.get_file().get_slice("_", 0), [0.8, 1.1])
+	return rng.randf_range(float(r[0]), float(r[1])) * mult
+
+
+## The generated trees' leaf cards: a shared shader material per species (shaders/leaves.gdshader),
+## the texture named after the model's leaf material (assets/env/trees/tex/<species>_leaves.png).
+static func _tree_leaves(mat_name: String) -> ShaderMaterial:
+	if not _leaf_mats.has(mat_name):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/leaves.gdshader")
+		m.set_shader_parameter("leaves", load(ENV_TREES + "tex/" + mat_name + ".png"))
+		_leaf_mats[mat_name] = m
+	return _leaf_mats[mat_name]
+
+
 static func _nat_mesh(nm: String) -> Array:
 	if not _nat_meshes.has(nm):
-		var scene: Node = (load(NAT + nm + ".gltf") as PackedScene).instantiate()
+		var path := ENV_PROPS + nm.substr(4) + ".glb" if nm.begins_with("env/") else \
+			(ENV_TREES + nm.substr(5) + ".glb" if nm.begins_with("tree/") else NAT + nm + ".gltf")
+		var scene: Node = (load(path) as PackedScene).instantiate()
 		var mi := scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 		var inner := mi.transform
 		var n := mi.get_parent()
@@ -277,6 +325,18 @@ static func _nat_mesh(nm: String) -> Array:
 			if n is Node3D:
 				inner = (n as Node3D).transform * inner
 			n = n.get_parent()
+		if nm.begins_with("tree/") or nm.begins_with("env/"):
+			# Generated models are exported without images: their materials are rebuilt from the shared
+			# textures (tex/<material>_alb.png and _nrm.png); leaf cards get the swaying leaf shader
+			var dir := (ENV_TREES if nm.begins_with("tree/") else ENV_PROPS) + "tex/"
+			for si in mi.mesh.get_surface_count():
+				var sm := mi.mesh.surface_get_material(si)
+				if sm == null:
+					continue
+				if sm.resource_name.ends_with("_leaves"):
+					mi.mesh.surface_set_material(si, _tree_leaves(sm.resource_name))
+				elif ResourceLoader.exists(dir + sm.resource_name + "_alb.png"):
+					mi.mesh.surface_set_material(si, _env_material(dir, sm.resource_name))
 		_nat_meshes[nm] = [mi.mesh, inner]
 		scene.free()
 	return _nat_meshes[nm]
@@ -284,7 +344,7 @@ static func _nat_mesh(nm: String) -> Array:
 
 ## Scatter instances of nature models: entries are [model name, position, yaw, scale].
 ## Entries are grouped per model into 32 m patches, so the renderer can skip whole patches that are
-## off screen or too far (vis_end > 0). far_lod: trees beyond vis_end show as cheap stand-ins.
+## off screen or too far (vis_end > 0). far_lod: generated trees beyond vis_end show their _far stand-in.
 const CELL := 32.0
 
 
@@ -310,10 +370,16 @@ func _scatter(entries: Array, vis_end := 0.0, shadows := true, far_lod := false,
 		var centre: Vector3 = groups[key][1]
 		var xforms: Array = groups[key][2]
 		var info := _nat_mesh(nm)
-		var mesh: Mesh = info[0] if detail >= 0.99 else _nat_lite(nm, detail)
+		var tree := nm.begins_with("tree/")   # (generated trees: own shadow caster and far stand-in, no import LODs)
+		var mesh: Mesh = info[0] if detail >= 0.99 or tree else _nat_lite(nm, detail)
 		var mmi := _patch(mesh, info[1], centre, xforms)
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if shadows:
+		if shadows and tree:
+			# Generated trees come with a cheap opaque stand-in that only casts shadows (art/models/oak.py)
+			var sh := _patch(_nat_mesh(nm + "_shadow")[0], info[1], centre, xforms)
+			sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			sh.visibility_range_end = minf(vis_end, 60.0) if vis_end > 0.0 else 60.0
+		elif shadows:
 			# Shadows from a far coarser copy (shadow-only): the sun redraws casters for every cascade
 			var caster := _patch(_nat_lite(nm, 0.06), info[1], centre, xforms)
 			caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
@@ -322,14 +388,12 @@ func _scatter(entries: Array, vis_end := 0.0, shadows := true, far_lod := false,
 		if vis_end > 0.0:
 			mmi.visibility_range_end = vis_end
 			mmi.visibility_range_end_margin = 6.0
-		if far_lod and vis_end > 0.0:
-			var far := _far_tree(nm)
-			if far != null:
-				var lod := _patch(far, Transform3D(), centre, xforms)
-				lod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				lod.visibility_range_begin = vis_end
-				lod.visibility_range_begin_margin = 6.0
-				lod.visibility_range_end = FAR_END
+		if far_lod and vis_end > 0.0 and tree:
+			var lod := _patch(_nat_mesh(nm + "_far")[0], info[1], centre, xforms)
+			lod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lod.visibility_range_begin = vis_end
+			lod.visibility_range_begin_margin = 6.0
+			lod.visibility_range_end = FAR_END
 
 
 func _patch(mesh: Mesh, inner: Transform3D, centre: Vector3, xforms: Array) -> MultiMeshInstance3D:
@@ -345,69 +409,6 @@ func _patch(mesh: Mesh, inner: Transform3D, centre: Vector3, xforms: Array) -> M
 	mmi.position = centre
 	add_child(mmi)
 	return mmi
-
-
-static var _far_meshes := {}
-
-
-## A few-dozen-triangle stand-in for a distant tree: trunk plus a cone (pines) or a rough crown.
-static func _far_tree(nm: String) -> Mesh:
-	var kind := "pine" if nm.begins_with("Pine") else ("round" if nm.begins_with("Common") or nm.begins_with("Twisted") else
-		("dead" if nm.begins_with("Dead") else ""))
-	if kind == "":
-		return null
-	if _far_meshes.has(kind):
-		return _far_meshes[kind]
-	# Two surfaces with their own materials: a bark trunk and a leafy crown
-	var m := ArrayMesh.new()
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.18
-	trunk.bottom_radius = 0.3
-	trunk.height = 3.2
-	trunk.radial_segments = 5
-	trunk.rings = 1
-	var crown: PrimitiveMesh
-	var crown_y := 4.9
-	if kind == "dead":
-		trunk.height = 7.0
-		trunk.top_radius = 0.05
-		var br := CylinderMesh.new()
-		br.top_radius = 0.03
-		br.bottom_radius = 0.15
-		br.height = 3.0
-		br.radial_segments = 4
-		br.rings = 1
-		crown = br
-		crown_y = 4.5
-	elif kind == "pine":
-		var c := CylinderMesh.new()
-		c.top_radius = 0.0
-		c.bottom_radius = 2.2
-		c.height = 5.6
-		c.radial_segments = 7
-		c.rings = 1
-		crown = c
-		crown_y = 4.4
-	else:
-		var sp := SphereMesh.new()
-		sp.radius = 2.1
-		sp.height = 3.6
-		sp.radial_segments = 7
-		sp.rings = 4
-		crown = sp
-	var bark := Color(0.32, 0.29, 0.27) if kind == "dead" else Color(0.42, 0.29, 0.18)
-	var leaf: Color = {"pine": Color(0.24, 0.42, 0.15), "round": Color(0.34, 0.52, 0.18), "dead": bark}[kind]
-	for part in [[trunk, trunk.height * 0.5, bark], [crown, crown_y, leaf]]:
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		st.append_from(part[0], 0, Transform3D(Basis(), Vector3(0, float(part[1]), 0)))
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = part[2]
-		mat.roughness = 1.0
-		st.commit(m)
-		m.surface_set_material(m.get_surface_count() - 1, mat)
-	_far_meshes[kind] = m
-	return m
 
 
 func _fire(p: Vector3, extent: Vector3, light_e := 2.2, light_r := 11.0) -> void:

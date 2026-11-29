@@ -675,8 +675,19 @@ func _dev_flags() -> void:
 				hub._sun.shadow_enabled = false
 			if "terrain" in off and hub.terrain != null:
 				hub.terrain.visible = false
+			if "grass" in off and hub.cover != null:
+				hub.cover.visible = false
 			if "glow" in off and hub._env != null:
 				hub._env.glow_enabled = false
+			if hub._env != null:
+				hub._env.volumetric_fog_enabled = hub._env.volumetric_fog_enabled and not "fog" in off
+				hub._env.ssao_enabled = hub._env.ssao_enabled and not "ssao" in off
+				hub._env.ssil_enabled = hub._env.ssil_enabled and not "ssil" in off
+			if "msaa" in off:
+				get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+			if "trees" in off:
+				for m in get_tree().root.find_children("*", "MultiMeshInstance3D", true, false):
+					m.visible = false
 			if "lights" in off:
 				for l in get_tree().root.find_children("*", "OmniLight3D", true, false):
 					l.visible = false)
@@ -811,6 +822,11 @@ func _build_arena() -> void:
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.05
 	env.adjustment_contrast = 1.12
+	Gfx.setup(_args)
+	Gfx.apply(env)
+	if Gfx.high:
+		env.volumetric_fog_albedo = Color(0.55, 0.22, 0.12)   # ash smoke, lit red by the lava
+		env.volumetric_fog_density = 0.0025
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)

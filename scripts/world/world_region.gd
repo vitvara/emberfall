@@ -207,6 +207,9 @@ func _add_mob(u: Unit, stats: Dictionary, p: Vector3, yaw: float, group: int) ->
 	world._next_id += 1
 	u.position = position + p
 	u.rotation.y = yaw
+	if u.model != null:
+		# (each rig part is its own draw call: fade far ones out, small bits sooner; whelps fly with a blob shadow)
+		Lod.parts(u.model, 95.0, 28.0, 0.35, not (u.model is DragonRig and (u.model as DragonRig).is_whelp))
 	world.add_child(u)
 	world.units.append(u)
 	world.by_id[u.net_id] = u
@@ -353,7 +356,14 @@ const FAR_END := 420.0
 
 ## detail: fraction of the model's triangles to draw (its import LODs); shadows come from a much
 ## coarser copy that only casts shadows.
+## Generated trees ("tree/...") may carry a fifth element, {"special": true, "block": r}: they wait for
+## HubWorld to place every tree at once, clear of tracks, houses and each other (TreeSpots); special
+## ones (hand-placed landmarks) always stand; "block" makes the trunk solid once the tree is placed.
 func _scatter(entries: Array, vis_end := 0.0, shadows := true, far_lod := false, detail := 1.0) -> void:
+	var is_tree := func(e): return String(e[0]).begins_with("tree/")
+	var trees := entries.filter(is_tree)
+	if not trees.is_empty() and world != null and world.queue_trees(self, trees, [vis_end, shadows, far_lod, detail]):
+		entries = entries.filter(func(e): return not is_tree.call(e))
 	var groups := {}
 	for e in entries:
 		var nm: String = e[0]
@@ -385,15 +395,17 @@ func _scatter(entries: Array, vis_end := 0.0, shadows := true, far_lod := false,
 			caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 			if vis_end > 0.0:
 				caster.visibility_range_end = vis_end
+		var far := far_lod and vis_end > 0.0 and tree
 		if vis_end > 0.0:
-			mmi.visibility_range_end = vis_end
-			mmi.visibility_range_end_margin = 6.0
-		if far_lod and vis_end > 0.0 and tree:
+			Lod.fade(mmi, vis_end)   # (fades over vis_end ± Lod.FADE instead of popping)
+		if far:
+			# The far stand-in stays solid under the fading full tree and goes once that is fully drawn
+			# (vis_end - FADE); it fades itself out at the far end
 			var lod := _patch(_nat_mesh(nm + "_far")[0], info[1], centre, xforms)
 			lod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			lod.visibility_range_begin = vis_end
-			lod.visibility_range_begin_margin = 6.0
-			lod.visibility_range_end = FAR_END
+			Lod.fade(lod, FAR_END, 0.0, 25.0)
+			lod.visibility_range_begin = vis_end - Lod.FADE
+			lod.visibility_range_begin_margin = 0.5
 
 
 func _patch(mesh: Mesh, inner: Transform3D, centre: Vector3, xforms: Array) -> MultiMeshInstance3D:

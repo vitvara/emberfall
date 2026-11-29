@@ -188,9 +188,7 @@ func _forest(f: Dictionary) -> void:
 		if not _clear(p, 4.0):
 			continue
 		var nm: String = pool.pick_random()
-		trees.append([nm, p, _rng.randf() * TAU, tree_k(nm, _rng)])
-		if _walkable(p):
-			_block(p.x, p.z, 0.7)
+		trees.append([nm, p, _rng.randf() * TAU, tree_k(nm, _rng), {"block": 0.7} if _walkable(p) else {}])
 	_scatter(trees, 85.0, true, true, 0.25)
 
 

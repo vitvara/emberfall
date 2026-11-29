@@ -1,10 +1,10 @@
-"""Generated trees (Blender, low poly; the painted textures in art/tex/oak.py and art/tex/trees.py carry
-the detail). Five species, each with a cheap shadow caster and a distant stand-in:
+"""Generated trees (Blender, low poly, smooth and cartoony: big soft leaf clumps and broadly painted bark
+from art/tex/cartoon.py, via art/tex/oak.py and art/tex/trees.py). Five species, each with a cheap shadow caster and a distant stand-in:
 
   oak_1, oak_2      big round oaks (13-16 m, crowns 16-20 m wide)
   oak_3, oak_4      lopsided "edge" oaks whose crown reaches out along +X: beside a road with +X over it,
                     two rows arch into a leafy tunnel
-  pine_1..3         tall conifers (13-16 m): whorls of drooping needle sprays, narrowing to the tip
+  pine_1..3         tall conifers (13-16 m): whorls of drooping tiered fronds, narrowing to the tip
   dead_1..3         bare, gnarled, bleached dead trees (11-14 m) with broken branches
   jungle_1, _2      jungle giants (18-22 m): twisting trunk on buttress roots, a wide flat umbrella crown
                     of broad leaves, vines hanging from the limbs
@@ -35,7 +35,7 @@ import trees as TREE_TEX  # noqa: E402
 
 OUT = os.path.join(P.ROOT, "assets", "env", "trees")
 TEXDIR = os.path.join(OUT, "tex")
-BARK_METRES = 1.6   # one bark tile covers this many metres along a branch
+BARK_METRES = 3.0   # one bark tile covers this many metres along a branch (broad painted streaks)
 UP = Vector((0, 0, 1))
 
 
@@ -131,7 +131,7 @@ def oak(seed, edge):
 
 def tube(b, verts, faces, uvs, normals):
     """Rings along the branch (parallel-transported frames), a seam column duplicated for the UVs."""
-    sides = getattr(b, "sides", None) or {0: 12, 1: 8, 2: 6}.get(b.level, 5)
+    sides = getattr(b, "sides", None) or {0: 16, 1: 9, 2: 6}.get(b.level, 5)
     urep = max(1, round(2 * math.pi * b.radii[0] / BARK_METRES))
     flare = getattr(b, "flare", 0.0)
     lobes = getattr(b, "flare_lobes", 5)
@@ -186,10 +186,10 @@ def leaf_cards(rnd, clumps, verts, faces, uvs, normals, per=(8, 11), scale=1.0, 
         out = Vector(((p.x - centre.x) / radii.x, (p.y - centre.y) / radii.y, (p.z - centre.z) / radii.z))
         out = (out + d * 0.3).normalized()
         for _ in range(int(rnd.uniform(per[0], per[1]) * k + 0.5)):
-            size = rnd.uniform(2.6, 3.6) * (0.8 + 0.2 * k) * scale
+            size = rnd.uniform(3.3, 4.3) * (0.8 + 0.2 * k) * scale
             c = p + Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-0.6, 0.9))) * 1.1 + out * 0.6
-            # Card facing: outward with a lot of scatter, never edge-on to everything
-            fn = (out + Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-0.6, 1))) * 0.9).normalized()
+            # Card facing: outward with some scatter (calm, layered crowns), never edge-on to everything
+            fn = (out + Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-0.6, 1))) * 0.55).normalized()
             t1 = fn.orthogonal().normalized()
             t1 = Quaternion(fn, rnd.uniform(0, math.tau)) @ t1
             t2 = fn.cross(t1)
@@ -395,11 +395,11 @@ def birch(seed, twin):
 
 # Per species: skeleton, leaf cards (per clump, size), shadow disc size, which branch levels the far copy keeps
 SPECIES = {
-    "oak": {"per": (8, 11), "scale": 1.0, "cells": 4, "disc": 4.2, "far_level": 1},
+    "oak": {"per": (5, 7), "scale": 1.0, "cells": 4, "disc": 4.2, "far_level": 1},
     "pine": {"disc": 0.0, "far_level": 0},
     "dead": {"far_level": 2},
-    "jungle": {"per": (8, 11), "scale": 1.15, "cells": 3, "disc": 4.8, "far_level": 1},
-    "birch": {"per": (5, 7), "scale": 0.75, "cells": 4, "disc": 2.8, "far_level": 1},
+    "jungle": {"per": (5, 7), "scale": 1.2, "cells": 3, "disc": 4.8, "far_level": 1},
+    "birch": {"per": (3, 5), "scale": 0.85, "cells": 4, "disc": 2.8, "far_level": 1},
 }
 
 TREES = [("oak_1", "oak", lambda: oak(11, False)), ("oak_2", "oak", lambda: oak(23, False)),

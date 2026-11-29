@@ -64,6 +64,8 @@ var _combat_t := 0.0
 var _hint: Label
 
 var _blockers: Array = []    # [Vector2 a, Vector2 b, radius]: capsules on the ground plane
+var _tree_batches: Array = []   # [WorldRegion, tree entries, scatter args] waiting for _place_trees()
+var _trees_placed := false
 var _entering := false
 var _armed_t := 0.6
 var _prev_z := SPAWN.z
@@ -139,6 +141,7 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 		pr.build(self, pid)
 		regions.append(pr)
 	_paint_roads()
+	_place_trees()   # (last: every track, yard and house is known now)
 	var t0 := Time.get_ticks_msec()
 	terrain.build(self)
 	print("[world] terrain built in %d ms" % (Time.get_ticks_msec() - t0))
@@ -235,6 +238,51 @@ func _paint_roads() -> void:
 		deco._scatter(under, 50.0, false)
 	if not props.is_empty():
 		deco._scatter(props, 80.0, true)
+
+
+## Hold a region's generated trees until _place_trees() (false once trees are placed: scatter at once).
+func queue_trees(r: WorldRegion, entries: Array, args: Array) -> bool:
+	if _trees_placed:
+		return false
+	_tree_batches.append([r, entries, args])
+	return true
+
+
+## Place every generated tree at once, after the tracks, yards and buildings are all laid out: special
+## trees first (they always stand), then the rest in the order they came, each dropped if it would stand
+## on a track, in a yard, inside something solid or on another tree (TreeSpots).
+func _place_trees() -> void:
+	_trees_placed = true
+	var spots := TreeSpots.new(self)
+	var keep: Array = []
+	for b in _tree_batches:
+		keep.append([])
+	var dropped := 0
+	for special in [true, false]:
+		for i in _tree_batches.size():
+			var r: WorldRegion = _tree_batches[i][0]
+			for e in _tree_batches[i][1]:
+				var opt: Dictionary = e[4] if e.size() > 4 else {}
+				if bool(opt.get("special", false)) != special:
+					continue
+				var lp: Vector3 = e[1]
+				var q := Vector2(lp.x + r.position.x, lp.z + r.position.z)
+				var cr := TreeSpots.clearance(String(e[0]), float(e[3]))
+				if not special and not spots.free_at(q, cr):
+					dropped += 1
+					continue
+				spots.take(q, cr)
+				if opt.has("block"):
+					r._block(lp.x, lp.z, float(opt["block"]))
+				(keep[i] as Array).append(e)
+	var placed := 0
+	for i in _tree_batches.size():
+		if not (keep[i] as Array).is_empty():
+			var a: Array = _tree_batches[i][2]
+			(_tree_batches[i][0] as WorldRegion)._scatter(keep[i], a[0], a[1], a[2], a[3])
+			placed += (keep[i] as Array).size()
+	_tree_batches.clear()
+	print("[world] trees: %d placed, %d kept off tracks, houses and other trees" % [placed, dropped])
 
 
 ## A stretch of big oak forest along a road, from d0 to d1 metres along it: a front row of lopsided
@@ -947,8 +995,7 @@ func _cull_far(n: Node, dist: float) -> void:
 		if c is GeometryInstance3D:
 			var g := c as GeometryInstance3D
 			if g.get_aabb().get_longest_axis_size() < 60.0 and g.visibility_range_end == 0.0:
-				g.visibility_range_end = dist
-				g.visibility_range_end_margin = 10.0
+				Lod.fade(g, dist)
 		_cull_far(c, dist)
 
 
@@ -1061,8 +1108,8 @@ func _tick_sky() -> void:
 		_env.volumetric_fog_albedo = b.volumetric_fog_albedo.lerp(Color(0.86, 0.9, 0.95), w)
 		_env.volumetric_fog_density = lerpf(b.volumetric_fog_density, 0.0045, w)
 	_env.ambient_light_color = b.ambient_light_color.lerp(Color(0.7, 0.76, 0.82), w)
-	_env.ambient_light_energy = lerpf(b.ambient_light_energy, 0.95, w)
-	_env.tonemap_exposure = lerpf(b.tonemap_exposure, 1.15, w)
+	_env.ambient_light_energy = lerpf(b.ambient_light_energy, 0.82, w)
+	_env.tonemap_exposure = lerpf(b.tonemap_exposure, 1.0, w)
 	_env.glow_intensity = lerpf(b.glow_intensity, 0.3, w)
 	_env.glow_bloom = lerpf(b.glow_bloom, 0.03, w)
 	_env.fog_light_color = b.fog_light_color.lerp(Color(0.74, 0.84, 0.9), w)

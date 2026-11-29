@@ -396,10 +396,11 @@ func _process(delta: float) -> void:
 		_debug_t -= delta
 		if _debug_t <= 0.0:
 			_debug_t = 2.0
-			print("[perf] fps=%d draws=%d tris=%dk objects=%d" % [Engine.get_frames_per_second(),
+			print("[perf] fps=%d draws=%d tris=%dk objects=%d scale=%.2f %s" % [Engine.get_frames_per_second(),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000,
-				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)])
+				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
+				get_window().scaling_3d_scale, RenderingServer.get_current_rendering_driver_name()])
 	if _args.has("quit-at") and _clock >= float(_args["quit-at"]):
 		get_tree().quit()
 	if _hero_cam != null and hub != null:
@@ -688,6 +689,30 @@ func _dev_flags() -> void:
 			if "trees" in off:
 				for m in get_tree().root.find_children("*", "MultiMeshInstance3D", true, false):
 					m.visible = false
+			if "dump" in off:
+				var counts := {}
+				for g in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
+					if not (g as GeometryInstance3D).is_visible_in_tree():
+						continue
+					var gi := g as GeometryInstance3D
+					var cam := get_viewport().get_camera_3d().global_position
+					var dist := gi.global_transform * gi.get_aabb().get_center()
+					var d := cam.distance_to(dist)
+					if d < gi.visibility_range_begin or (gi.visibility_range_end > 0.0 and d > gi.visibility_range_end):
+						continue
+					var mesh: Mesh = (g as MeshInstance3D).mesh if g is MeshInstance3D else \
+						((g as MultiMeshInstance3D).multimesh.mesh if g is MultiMeshInstance3D else null)
+					var mn := "" if mesh == null else (mesh.resource_name if mesh.resource_name != "" else mesh.get_class())
+					var owner_n: Node = g.get_parent()
+					while owner_n != null and owner_n.get_script() == null:
+						owner_n = owner_n.get_parent()
+					var on := "?" if owner_n == null else String(owner_n.get_script().resource_path.get_file())
+					var key := "%s %s %s" % [g.get_class(), mn, on]
+					counts[key] = int(counts.get(key, 0)) + 1
+				var ks := counts.keys()
+				ks.sort_custom(func(a, b): return counts[a] > counts[b])
+				for k in ks.slice(0, 25):
+					print("[dump] %5d %s" % [counts[k], k])
 			if "lights" in off:
 				for l in get_tree().root.find_children("*", "OmniLight3D", true, false):
 					l.visible = false)
@@ -823,6 +848,7 @@ func _build_arena() -> void:
 	env.adjustment_saturation = 1.05
 	env.adjustment_contrast = 1.12
 	Gfx.setup(_args)
+	Gfx.attach(get_window())
 	Gfx.apply(env)
 	if Gfx.high:
 		env.volumetric_fog_albedo = Color(0.55, 0.22, 0.12)   # ash smoke, lit red by the lava

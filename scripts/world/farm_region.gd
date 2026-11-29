@@ -541,8 +541,7 @@ func _build_nature() -> void:
 			[Vector3(25, 0, -24), "tree/dead_1"], [Vector3(-24, 0, 13), "tree/dead_3"]]:
 		var pos: Vector3 = t[0]
 		var nm2: String = t[1]
-		big.append([nm2, pos, _rng.randf() * TAU, tree_k(nm2, _rng)])
-		_block(pos.x, pos.z, 0.8)
+		big.append([nm2, pos, _rng.randf() * TAU, tree_k(nm2, _rng), {"special": true, "block": 0.8}])   # (placed by hand)
 	_scatter(big, 85.0, true, true, 0.25)
 	# Boulders
 	var rocks: Array = []
@@ -816,7 +815,7 @@ func _build_fields() -> void:
 			for mm in [_multi(wheat, Models.mat(Color(0.86, 0.68, 0.3), 0.0, 1.0), gold.map(func(x): return Transform3D(x.basis * k, Vector3(x.origin.x, 0, x.origin.z)))),
 					_multi(wheat, _char, black.map(func(x): return Transform3D(x.basis * k, Vector3(x.origin.x, 0, x.origin.z))))]:
 				mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				mm.visibility_range_end = 110.0
+				Lod.fade(mm, 110.0)
 		else:
 			_multi(stalk, _straw, gold)
 			_multi(stalk, _char, black)

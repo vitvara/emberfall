@@ -6,16 +6,51 @@ extends RefCounted
 ## Chosen with --gfx=low|high, otherwise the "gfx" setting in user://client.cfg.
 
 static var high := true
+## 3D render resolution as a fraction of the window's (the UI always draws at full resolution).
+## 0 = automatic: the 3D scene renders at most PIXEL_BUDGET pixels and is upscaled (MetalFX on Macs,
+## FSR elsewhere), so full screen on a Retina/4K display costs about the same as a small window.
+## Chosen with --scale=0.5..1, otherwise "render_scale" in user://client.cfg.
+static var render_scale := 0.0
+const PIXEL_BUDGET := 0.85e6    # ~1230x690 upscaled: an M1 holds 60 fps in Thornwood at this (46 at full 1600x900)
+const MIN_SCALE := 0.5
+static var _window: Window
 
 
 static func setup(args: Dictionary) -> void:
 	var cfg := ConfigFile.new()
 	var saved := "high"
+	var saved_scale := 0.0
 	if cfg.load(MenuUI.CONFIG_PATH) == OK:
 		saved = String(cfg.get_value("client", "gfx", "high"))
+		saved_scale = float(cfg.get_value("client", "render_scale", 0.0))
 	high = String(args.get("gfx", saved)) != "low"
+	render_scale = clampf(float(args.get("scale", saved_scale)), 0.0, 1.0)
 	if RenderingServer.get_current_rendering_method() != "forward_plus":
 		high = false   # (SSAO, SSIL and volumetric fog need Forward+)
+
+
+## Keep the window's 3D render scale matched to its size (call once; follows resizes and full screen).
+static func attach(w: Window) -> void:
+	_window = w
+	w.size_changed.connect(func(): _rescale())
+	_rescale()
+
+
+static func _rescale() -> void:
+	if _window == null:
+		return
+	var px := float(_window.size.x) * float(_window.size.y)   # (physical pixels, Retina included)
+	var s := render_scale
+	if s <= 0.0:
+		s = sqrt(PIXEL_BUDGET / maxf(px, 1.0))
+	s = clampf(s, MIN_SCALE, 1.0)
+	if s > 0.97:
+		_window.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		_window.scaling_3d_scale = 1.0
+		return
+	var metal := RenderingServer.get_current_rendering_driver_name() == "metal"
+	_window.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_SPATIAL if metal else Viewport.SCALING_3D_MODE_FSR
+	_window.scaling_3d_scale = s
 
 
 ## Turn the high-quality effects on an environment on or off (scenes tune the fog's colour and density).

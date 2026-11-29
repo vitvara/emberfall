@@ -228,8 +228,7 @@ func _village_trees(r: float, gaps: Array, slots: int) -> void:
 			best_gap = gap
 			best = a
 	var op := Vector3(cos(best), 0, sin(best)) * r * 0.3
-	trees.append(["tree/oak_2", op, _rng.randf() * TAU, 0.85])
-	_block(op.x, op.z, 1.6)
+	trees.append(["tree/oak_2", op, _rng.randf() * TAU, 0.85, {"special": true, "block": 1.6}])   # (stands on the square)
 	# In the gaps between the houses (on the village ground: the trunks block the way)
 	for i in slots:
 		var a := TAU * (i + 0.5) / slots + 0.2
@@ -239,8 +238,7 @@ func _village_trees(r: float, gaps: Array, slots: int) -> void:
 			var p := Vector3(cos(a + _rng.randf_range(-0.08, 0.08)), 0, sin(a + _rng.randf_range(-0.08, 0.08))) \
 				* r * _rng.randf_range(0.86, 1.05)
 			var nm: String = ["tree/oak_1", "tree/birch_1", "tree/birch_2", "tree/oak_2"].pick_random()
-			trees.append([nm, p, _rng.randf() * TAU, tree_k(nm, _rng, 0.75)])
-			_block(p.x, p.z, 0.8)
+			trees.append([nm, p, _rng.randf() * TAU, tree_k(nm, _rng, 0.75), {"block": 0.8}])
 	# The grove round the village, thinning out with distance
 	var pool := ["tree/oak_1", "tree/oak_2", "tree/oak_1", "tree/birch_1", "tree/birch_2", "tree/birch_1", "tree/pine_2"]
 	for i in 75:

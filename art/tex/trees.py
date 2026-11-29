@@ -1,10 +1,10 @@
-"""Painted textures for the other generated trees (the oak's are in art/tex/oak.py): a tileable bark per
+"""Painted textures (smooth and cartoony, art/tex/cartoon.py) for the other generated trees (the oak's are in art/tex/oak.py): a tileable bark per
 species (grain along V) and leaf atlases of four 512 px cells (RGBA, straight alpha).
 
 Run:  blender -b --python-exit-code 1 -P art/tex/trees.py   (art/models/trees.py runs it too)
 Writes assets/env/trees/tex/<species>_bark_alb.png / _nrm.png for pine, dead, jungle, birch, and
-<species>_leaves.png for pine (needle sprays, stem along U), jungle (three clumps of broad leaves + a cell of
-hanging vines, stems along V) and birch (small round leaves, loose clumps). Preview: art/out/trees_leaves_preview.png.
+<species>_leaves.png for pine (serrated fronds, stem along U), jungle (three big-tipped clumps + a cell of
+hanging vines, stems along V) and birch (small-tipped airy clumps). Preview: art/out/trees_leaves_preview.png.
 """
 import os
 import sys
@@ -14,6 +14,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import painter as P  # noqa: E402
 import oak as O  # noqa: E402
+import cartoon as K  # noqa: E402
 
 N = 512
 C = 512
@@ -22,77 +23,25 @@ OUT = O.OUT
 
 # ------------------------------------------------------------------ barks
 
-def _stretched(rng, reach, sigma):
-    """Noise smeared along V (bark grain), periodic."""
-    g = rng.standard_normal((N, N)).astype(np.float32)
-    acc = np.zeros_like(g)
-    for k in range(-reach, reach + 1, 2):
-        acc += np.roll(g, k, axis=0)
-    return P.norm(P.blur(acc, sigma))
-
-
 def bark_pine(rng):
-    """Reddish-brown plates split by dark vertical fissures."""
-    f1, f2, ids, cell = P.voronoi(N, 40, rng, jitter=0.9)
-    edge = (f2 - f1) / cell
-    plates = P.smooth(edge, 0.02, 0.18)
-    # Squash the plates: taller than wide
-    plates = np.repeat(plates[::2, :], 2, axis=0)
-    ids = np.repeat(ids[::2, :], 2, axis=0)
-    flake = P.per_cell(ids, rng)
-    fine = P.noise(N, 2, rng)
-    h = P.norm(plates * 0.75 + fine * 0.15 + flake * 0.1)
-    pal = P.ramp([(0.0, "#1c120d"), (0.4, "#5a3322"), (0.75, "#8a5638"), (1.0, "#a8724c")])
-    col = pal(np.clip(h * 0.8 + flake * 0.2, 0, 1))
-    return P.finish(col, h, rough=0.95, light=0.8, cavity=0.8, bump=6.0)
+    """Warm reddish-brown, long soft streaks."""
+    return K.bark(rng, [(0.0, "#2a1810"), (0.35, "#5a3222"), (0.7, "#8a5538"), (1.0, "#b07a50")], grooves=0.45)
 
 
 def bark_dead(rng):
-    """Bleached silver-grey wood, bark peeled away: long splits, darker grain."""
-    grain = _stretched(rng, 60, 1.0)
-    splits = P.smooth(_stretched(rng, 90, 0.8), 0.78, 0.9)
-    fine = P.noise(N, 2, rng)
-    h = P.norm(grain * 0.6 + fine * 0.2 - splits * 0.5)
-    pal = P.ramp([(0.0, "#2a2622"), (0.35, "#5f5850"), (0.75, "#8f877b"), (1.0, "#b3ab9c")])
-    col = pal(np.clip(h, 0, 1))
-    col = P.tint(col, "#3a2a1e", P.smooth(P.noise(N, 30, rng), 0.62, 0.85) * 0.5)   # patches of old bark
-    return P.finish(col, h, rough=0.9, light=0.75, cavity=0.8, bump=5.0)
+    """Bleached silver-grey wood with a few long splits."""
+    return K.bark(rng, [(0.0, "#3a352f"), (0.35, "#686055"), (0.7, "#958c7e"), (1.0, "#c2b9a8")], grooves=0.6)
 
 
 def bark_jungle(rng):
-    """Smooth grey-green bark with vertical streaks, thick moss and lichen."""
-    streak = _stretched(rng, 50, 2.0)
-    big = P.noise(N, 40, rng)
-    fine = P.noise(N, 2.5, rng)
-    h = P.norm(streak * 0.5 + big * 0.3 + fine * 0.2)
-    pal = P.ramp([(0.0, "#252a20"), (0.4, "#4b5343"), (0.75, "#6f7662"), (1.0, "#8d9480")])
-    col = pal(np.clip(h, 0, 1))
-    moss = P.smooth(P.noise(N, 22, rng) * 0.8 + fine * 0.2, 0.5, 0.72)
-    col = P.tint(col, "#3f6a1e", moss * 0.75)
-    lichen = P.smooth(P.noise(N, 6, rng), 0.8, 0.88)
-    col = P.tint(col, "#a7b17a", lichen * 0.5)
-    return P.finish(col, P.norm(h + moss * 0.3), rough=0.9, light=0.75, cavity=0.7, bump=5.0)
+    """Smooth grey-green bark with soft moss."""
+    return K.bark(rng, [(0.0, "#2a3024"), (0.35, "#4f5847"), (0.7, "#717a63"), (1.0, "#949b84")],
+                  moss=("#3f6a1e", 0.6))
 
 
 def bark_birch(rng):
-    """Chalk-white bark with black horizontal lenticels and dark knots, greyer and rougher in places."""
-    base = P.noise(N, 30, rng)
-    fine = P.noise(N, 2, rng)
-    col = P.ramp([(0.0, "#bdb6a8"), (0.6, "#e3ddd0"), (1.0, "#f4efe4")])(np.clip(base * 0.6 + fine * 0.4, 0, 1))
-    dash = np.zeros((N, N), np.float32)
-    for _ in range(260):
-        cx, cy = rng.integers(0, N, 2)
-        ln = int(rng.uniform(8, 40))
-        th = int(rng.integers(1, 4))
-        xs = (np.arange(ln) + cx) % N
-        for t in range(th):
-            dash[(cy + t) % N, xs] = 1.0
-    dash = np.clip(P.blur(dash, 0.6) * 2.0, 0, 1)
-    knots = P.pebbles(N, rng, count=6, size=(10, 18))
-    dark = np.clip(dash + P.smooth(knots, 0.2, 0.6), 0, 1)
-    col = P.mix(col, P.hexc("#1b1714"), dark * 0.9)
-    h = P.norm(base * 0.3 + fine * 0.3 - dark * 0.4)
-    return P.finish(col, h, rough=0.8, light=0.6, cavity=0.5, bump=3.0)
+    """Chalk-white bark with a few soft dark bands."""
+    return K.bark(rng, [(0.0, "#b5ada0"), (0.5, "#dcd6c9"), (1.0, "#f3eee4")], grooves=0.15, marks=45, nbands=3)
 
 
 # ------------------------------------------------------------------ painting helpers
@@ -117,47 +66,6 @@ class Cell(O.Cell):
             self.disc(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, (w0 + (w1 - w0) * t) * 0.5, c0 + (c1 - c0) * t)
 
 
-# ------------------------------------------------------------------ needle sprays (pine)
-
-def spray(rng, dark, mid, light):
-    """A drooping conifer spray: a stem from the cell's left edge to its right, side twigs angled forward,
-    each thick with needles (dark at the base, light at the tips; the upper side catches the sun)."""
-    cell = Cell()
-    d, m, l = P.hexc(dark), P.hexc(mid), P.hexc(light)
-    cy = C * 0.5
-    stem = lambda x: cy + ((x / C) ** 2) * C * 0.12          # droops toward the tip
-    twigs = []
-    x = C * 0.04
-    while x < C * 0.92:
-        for side in (-1, 1):
-            if rng.random() < 0.9:
-                reach = (1.0 - x / C) * 0.55 + 0.25
-                ln = rng.uniform(0.3, 0.44) * C * reach
-                ang = np.radians(rng.uniform(30, 55)) * side
-                twigs.append((x, stem(x), ln, ang, side))
-        x += rng.uniform(16, 24)
-    twigs.sort(key=lambda t: -t[4])   # lower twigs (in shade) first, upper ones over them
-    for (x0, y0, ln, ang, side) in twigs:
-        tx, ty = x0 + np.cos(ang) * ln, y0 + np.sin(ang) * ln + ln * 0.15
-        up = side < 0                  # (image y grows down: the upper twigs face the sun)
-        for k in range(int(ln / 3.2)):
-            t = k / max(int(ln / 3.2) - 1, 1)
-            px, py = x0 + (tx - x0) * t, y0 + (ty - y0) * t
-            for s in (-1, 1):
-                na = ang + np.radians(rng.uniform(40, 70)) * s
-                nl = rng.uniform(20, 30) * (1.0 - 0.35 * t)
-                shade = 0.75 + 0.25 * (1.0 if up else 0.0) + rng.uniform(-0.08, 0.08)
-                c0 = d * shade
-                c1 = P.mix(m, l, 0.5 + 0.5 * (1.0 if (s < 0) == up else 0.0)) * shade
-                cell.stroke(px, py, px + np.cos(na) * nl, py + np.sin(na) * nl, 3.2, 1.2, c0, c1)
-        cell.stroke(x0, y0, tx, ty, 3.0, 1.5, P.hexc("#3b2617"), P.hexc("#4a3220"))
-    for i in range(40):
-        x0 = C * 0.02 + i * C * 0.024
-        cell.stroke(x0, stem(x0), x0 + C * 0.026, stem(x0 + C * 0.026), 7.0 - i * 0.12, 6.8 - i * 0.12,
-                    P.hexc("#3b2617"), P.hexc("#4e3522"))
-    return cell
-
-
 # ------------------------------------------------------------------ vines (jungle)
 
 def vines(rng):
@@ -179,7 +87,7 @@ def vines(rng):
 
 
 def atlas(cells):
-    f = [O.finish(c) for c in cells]
+    f = [c.finish() if isinstance(c, K.Canvas) else O.finish(c) for c in cells]
     return np.concatenate([np.concatenate(f[:2], axis=1), np.concatenate(f[2:], axis=1)], axis=0)
 
 
@@ -192,17 +100,16 @@ def build():
         P.save_png(os.path.join(OUT, name + "_bark_nrm.png"), nrm)
     rng = np.random.default_rng(611)
     leaves = {
-        "pine": atlas([spray(rng, "#0e2a1a", "#245a33", "#5f9a4a"), spray(rng, "#0f2c19", "#2a6334", "#6aa44c"),
-                       spray(rng, "#10301c", "#2e6a38", "#78ae52"), spray(rng, "#0b2516", "#1f5030", "#538c44")]),
-        "jungle": atlas([O.clump(rng, "#0c2f14", "#1d5a1f", "#3f8a2c", "#8cbf3c", count=150, size=(80, 120),
-                                 spread=0.32, width=(0.34, 0.42), leaf_lobes=0.0),
-                         O.clump(rng, "#0f3516", "#236524", "#4a9631", "#9cc844", count=150, size=(80, 120),
-                                 spread=0.32, width=(0.34, 0.42), leaf_lobes=0.0),
-                         O.clump(rng, "#0a2a12", "#18501c", "#357a28", "#78ac38", count=150, size=(80, 120),
-                                 spread=0.32, width=(0.34, 0.42), leaf_lobes=0.0),
+        "pine": atlas([K.frond(rng, "#0b2316", "#1b4a2b", "#3a7535", "#6f9e48"),
+                       K.frond(rng, "#0c2516", "#1f502c", "#407c38", "#78a64c"),
+                       K.frond(rng, "#0d2818", "#22562f", "#47843b", "#80ad50"),
+                       K.frond(rng, "#091f13", "#184228", "#356b31", "#628f42")]),
+        "jungle": atlas([K.leafy_clump(rng, "#0c2f16", "#1d5c22", "#3f8c2e", "#93c446", count=80, size=(95, 135)),
+                         K.leafy_clump(rng, "#0f3517", "#236626", "#4a9733", "#a0cc4c", count=80, size=(95, 135)),
+                         K.leafy_clump(rng, "#0a2a13", "#18521e", "#367c2a", "#7eb040", count=80, size=(95, 135)),
                          vines(rng)]),
-        "birch": atlas([O.clump(rng, "#2d5a1c", "#5c9a2e", "#9cca48", "#e0ea70", count=200, size=(24, 34),
-                                spread=0.3, width=(0.38, 0.46), leaf_lobes=0.05) for _ in range(4)]),
+        "birch": atlas([K.leafy_clump(rng, "#1f4218", "#3f7524", "#6ca335", "#adc954", count=260, size=(30, 46),
+                                      width=(0.4, 0.48), psize=(0.14, 0.2)) for _ in range(4)]),
     }
     prev = []
     for name, img in leaves.items():

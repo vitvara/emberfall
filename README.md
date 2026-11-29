@@ -61,9 +61,12 @@ autumn woods, mist and fireflies under the dreaming trees, warm light over the m
 
 ## The Prologue Isle
 
-![The world map of the Prologue Isle](docs/media/map.jpg)
+<p align="center"><img src="docs/media/map.png" width="560" alt="The map of the Prologue Isle"></p>
 
-*The whole island on the world map (**M** in game). New heroes start in Millbrook, in the south.*
+*The whole island as the generator bakes it: the biome zones (meadow, hills, autumn woods, the mystic
+glade), the four villages, the roads between them with their walking time in minutes, the rivers, the
+bridge and the fords, and the three mountains with their lookouts. New heroes start in Millbrook, in the
+south; the road ends at the Ashen Causeway in the north. Press **M** in game for the world map.*
 
 Every village is generated from the same rules, but each has its own **theme**: what its houses are built of,
 what its roofs are, what its streets are paved with, its lantern, its decorations and its gardens.

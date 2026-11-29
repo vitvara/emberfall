@@ -180,6 +180,8 @@ func _build_village() -> void:
 		else:
 			world._tent(p + position, face, placed % 2 == 0, 1.0)
 		placed += 1
+	if _day:
+		_village_trees(r, gaps, slots)
 	# Lanterns on posts around the square, crates and barrels by the houses
 	for i in 5:
 		var a := TAU * i / 5.0 + 0.55
@@ -206,6 +208,50 @@ func _build_village() -> void:
 		var v := _person(VILLAGER_NAMES[i % VILLAGER_NAMES.size()], _villager_look(i), p,
 			VILLAGER_CLIPS[i % VILLAGER_CLIPS.size()])
 		v.rotation.y = _rng.randf() * TAU
+
+
+## Trees for a village: a big old oak on the square, trees in the gaps between the houses, and a grove
+## all round just outside (mostly oaks and birches, a pine here and there), leaving the roads in open.
+func _village_trees(r: float, gaps: Array, slots: int) -> void:
+	var trees: Array = []
+	var near_road := func(a: float, width: float) -> bool:
+		return gaps.any(func(g): return absf(wrapf(a - float(g), -PI, PI)) < width)
+	# The village oak: on the square, on the side furthest from the roads
+	var best := 0.0
+	var best_gap := -1.0
+	for k in 16:
+		var a := TAU * k / 16.0
+		var gap := 99.0
+		for g in gaps:
+			gap = minf(gap, absf(wrapf(a - float(g), -PI, PI)))
+		if gap > best_gap:
+			best_gap = gap
+			best = a
+	var op := Vector3(cos(best), 0, sin(best)) * r * 0.3
+	trees.append(["tree/oak_2", op, _rng.randf() * TAU, 0.85])
+	_block(op.x, op.z, 1.6)
+	# In the gaps between the houses (on the village ground: the trunks block the way)
+	for i in slots:
+		var a := TAU * (i + 0.5) / slots + 0.2
+		if near_road.call(a, 0.45):
+			continue
+		for k in 1:
+			var p := Vector3(cos(a + _rng.randf_range(-0.08, 0.08)), 0, sin(a + _rng.randf_range(-0.08, 0.08))) \
+				* r * _rng.randf_range(0.86, 1.05)
+			var nm: String = ["tree/oak_1", "tree/birch_1", "tree/birch_2", "tree/oak_2"].pick_random()
+			trees.append([nm, p, _rng.randf() * TAU, tree_k(nm, _rng, 0.75)])
+			_block(p.x, p.z, 0.8)
+	# The grove round the village, thinning out with distance
+	var pool := ["tree/oak_1", "tree/oak_2", "tree/oak_1", "tree/birch_1", "tree/birch_2", "tree/birch_1", "tree/pine_2"]
+	for i in 75:
+		var a := _rng.randf() * TAU
+		var d := r * (1.05 + 1.0 * pow(_rng.randf(), 1.6))
+		var p := Vector3(cos(a), 0, sin(a)) * d
+		if near_road.call(a, 0.22) or WorldLayout.walk_dist(p.x + position.x, p.z + position.z) < 1.0:
+			continue
+		var nm: String = pool.pick_random()
+		trees.append([nm, p, _rng.randf() * TAU, tree_k(nm, _rng, 0.9)])
+	_scatter(trees, 110.0, true, true)
 
 
 func _well(p: Vector3) -> void:

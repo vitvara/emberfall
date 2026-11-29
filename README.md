@@ -1,8 +1,8 @@
 # Emberfall
 
 A small co-op fantasy RPG for macOS and Windows, made with Godot 4.7 and GDScript.
-Start on a burning farm, walk the Ashen Causeway north to the Emberfall Outpost, gather a war party, then face
-**Vyrathax, the Cinder Tyrant**, a giant three-phase fire dragon. Play solo with bots or with friends on a realm.
+Explore a painted island of farms, forests and jungle. Start on a burning farm, walk the Ashen Causeway north to
+the Emberfall Outpost, gather a war party, then face **Vyrathax, the Cinder Tyrant**, a giant three-phase fire dragon. Play solo with bots or with friends on a realm.
 
 ![The raid: the party fights the giant dragon Vyrathax](docs/media/raid.gif)
 
@@ -12,12 +12,25 @@ Start on a burning farm, walk the Ashen Causeway north to the Emberfall Outpost,
 | *Brannoc's farm: drive off the Cinderbound raiders* | *The Ashen Causeway: from the farm's daylight to the Outpost's ash* |
 | ![Skill effects](docs/media/skills.gif) | ![Realm select screen](docs/media/title.jpg) |
 | *Skills: Frost Storm, Mortal Blow, Steel Cyclone, Sundering Blow* | *Realm select* |
+| ![Sunbeams through the oak woods](docs/media/sunbeam.jpg) | ![Sunbeam in the Thornwood jungle](docs/media/jungle.jpg) |
+| *Sunbeams pour through the oak canopy and light the ground* | *Thornwood: misty jungle shade* |
+| ![The shore of the island](docs/media/shore.jpg) | ![Walking up a hill](docs/media/hills.jpg) |
+| *The island's shore* | *Feet planted on the hills* |
+
+![Cursors: arrow, sword over enemies, rune ring for ground skills](docs/media/cursors.png)
 
 - **Design doc:** [DESIGN.md](DESIGN.md) covers stats, every skill, boss phases and bot AI.
 - **All numbers:** `scripts/data/game_data.gd`. Balancing means editing that file.
 
 ## What's in the game
 
+- **A painted island.** Hand-painted ground, grass and flowers, dirt roads, oak and pine forests, the village of
+  Millbrook and the Thornwood jungle, with beaches and sea all round. Walk anywhere on land; press **M** for the
+  world map (there's a minimap too).
+- **Living air.** Each area has its own mood: golden light over the farms, green-gold under the oaks, mist and
+  fireflies in the jungle. Seeds drift, leaves fall, and sunbeams break through the forest canopy.
+- **Heroes walk the hills** with their feet planted on the slope, and the cursor matches the game: a gilded arrow,
+  a sword over enemies and a rune ring for ground skills.
 - **One open world.** Brannoc's farm, the Ashen Causeway across the lava sea and the Emberfall Outpost form one
   continuous map: no loading between them. The sky changes from a clear day over the farm to ash and fire over the
   Outpost as you walk, and each zone's name appears as you enter it.
@@ -81,9 +94,12 @@ After `--`:
 | `--hub=<class>` | Start in the Outpost |
 | `--farm=<class> [--farmbot] [--farmstage=leader\|saved]` | Start the farm quest fresh; `--farmbot` plays it by itself |
 | `--hubtrain[=<skill>]` | Stand at the training dummies and repeat a skill |
+| `--at=x,z` | Put the hero at that spot of the open world |
+| `--walkup[=<speed>] [--walkcam=<radians> --walkdist=<m>]` | Walk the hero up the nearest hill (negative speed: down) with a side camera |
+| `--map` | Open the world map |
 | `--herocam=x,y,z`, `--cam=x,y,z,lx,ly,lz` | Fixed camera following the hero, or at a world position |
 | `--screenshot=<file.png> --shot-at=<sec> [--shots=N --shot-every=<sec>]` | Screenshots (and frame series) |
-| `--perf [--perfoff=fx,shadow,terrain,glow,lights]` | Print FPS, draw calls and triangles; switch parts off to compare |
+| `--perf [--perfoff=fx,shadow,terrain,glow,lights,grass,atmos,rays]` | Print FPS, draw calls and triangles; switch parts off to compare |
 | `--fxtest=<skill_id>`, `--speed=4`, `--zoom=6` | Loop a skill's visuals, speed up time, camera distance |
 
 ## Playing together
@@ -121,7 +137,7 @@ then log in or register. Ask the host for access.
 ## Controls
 
 WASD to move · Space to jump · 7 = ground skill (click to place) · right-drag to turn the camera · V to switch camera view · mouse wheel to zoom · left-click or Tab to target ·
-F1–F5 to target party members · 1–7 for skills · C for the character sheet · F to answer a quest dialog ·
+F1–F5 to target party members · 1–7 for skills · C for the character sheet · M for the world map · F to answer a quest dialog ·
 Esc for the game menu (or to cancel ground targeting). Hover over a skill button to see its tooltip.
 
 ## Code map
@@ -158,9 +174,15 @@ Esc for the game menu (or to cancel ground targeting). Hover over a skill button
 | `scripts/world/farm_region.gd` | Brannoc's farm: scenery, raiders, the quest and its dialog |
 | `scripts/world/world_terrain.gd` | Terrain3D hills and painted paths; the causeway road |
 | `scripts/world/hub_controller.gd` | Walking the Outpost (movement and camera) |
+| `scripts/world/world_layout.gd` | The island's coastline and where you can walk |
+| `scripts/world/world_map.gd` | World map (M) and minimap |
+| `scripts/world/atmosphere.gd` | Moods by area (haze, fog, light), drifting seeds, leaves, fireflies and sunbeams |
+| `scripts/world/ground_cover.gd` | Grass and flower tufts streamed round the camera |
+| `scripts/ui/cursors.gd` | The painted mouse cursors |
+| `art/tex/`, `art/models/` | Scripts that paint the textures and build the trees and props (run with Blender) |
 | `scripts/world/env_kit.gd` | Shared scenery pieces (stone, rocks, lava sea, volcanoes, braziers) |
 | `scripts/ui/ui_theme.gd` | Medieval UI kit generated in code (iron frames, crimson buttons, parchment, bars) |
-| `shaders/` | Shield bubble, lava, portal vortex, dragon skin |
+| `shaders/` | Shield bubble, lava, portal vortex, dragon skin, grass, leaves, sea, sunbeams, sky |
 | `addons/terrain_3d/` | [Terrain3D](https://github.com/TokisanGames/Terrain3D) 1.1, MIT |
 | `addons/road-generator/` | [Godot Road Generator](https://github.com/TheDuckCow/godot-road-generator) 0.9.5, MIT |
 | `assets/models/weapons/` | Medieval Weapons Pack by Quaternius, CC0 |

@@ -5,7 +5,8 @@ extends RefCounted
 ## target dies. Optional special: a fire nova (a ground hazard the hero can step out of).
 
 var unit: Unit
-var world   # FarmWorld (any RaidWorld with player + pull_group)
+var world   # the HubWorld (any RaidWorld with a player)
+var region   # the WorldRegion that owns this monster (its group pulls and novas), or null
 var home := Vector3.ZERO
 var home_yaw := 0.0
 var group := 0
@@ -48,7 +49,7 @@ func tick(delta: float) -> void:
 	if tgt == null or not tgt.alive:
 		var p: Unit = world.player
 		if p != null and p.alive and unit.flat_pos().distance_to(p.flat_pos()) < aggro_radius:
-			world.pull_group(group, p)
+			(region if region != null else world).pull_group(group, p)
 			tgt = p
 		elif unit.in_combat:
 			_go_home()
@@ -73,7 +74,7 @@ func tick(delta: float) -> void:
 		_nova -= delta
 		if _nova <= 0.0:
 			_nova = nova_every
-			world.mob_nova(unit, nova_damage)
+			(region if region != null else world).mob_nova(unit, nova_damage)
 
 
 ## Walk toward a point; if a building or cart blocks the way (barely moving), sidestep around it for a moment.

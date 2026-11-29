@@ -1,4 +1,10 @@
 ; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
 
 config_version=5
 
@@ -7,8 +13,8 @@ config_version=5
 config/name="Emberfall"
 config/description="Raid boss game: you and four bots versus Vyrathax, the Cinder Tyrant."
 run/main_scene="res://scenes/main.tscn"
-config/icon="res://assets/icon/icon.png"
 config/features=PackedStringArray("4.7", "Mobile")
+config/icon="res://assets/icon/icon.png"
 
 [autoload]
 
@@ -21,12 +27,12 @@ window/size/viewport_height=900
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
-[rendering]
-
-renderer/rendering_method="mobile"
-anti_aliasing/quality/msaa_3d=1
-textures/vram_compression/import_etc2_astc=true
-
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/terrain_3d/plugin.cfg", "res://addons/road-generator/plugin.cfg")
+
+[rendering]
+
+renderer/rendering_method="mobile"
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=1

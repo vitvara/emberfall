@@ -71,11 +71,22 @@ func _farm_done() -> bool:
 	return bool(menu.cfg_value("farm_done", false))
 
 
-## Hook the farm's quest to the player's saved progress (dev runs never mark it).
+## Hook the farm's quest and the story after it to the player's saved progress (dev runs never save).
 func _watch_farm() -> void:
+	var dev := _args.has("farm") or _args.has("farmbot") or _args.has("story")
 	hub.farm.completed.connect(func():
-		if not _args.has("farm") and not _args.has("farmbot"):
-			menu.remember("farm_done", true))
+		if not dev:
+			menu.remember("farm_done", true)
+		hub.quests.start(0))
+	hub.quests.progressed.connect(func(st: int):
+		if not dev:
+			menu.remember("story_step", st))
+	if _args.has("story"):
+		hub.quests.start(int(_args["story"]))
+	elif hub.farm.stage == FarmRegion.Stage.DONE:
+		hub.quests.start(int(menu.cfg_value("story_step", 0)))
+		if hub.quests.current() != {} and not hub.online:
+			hub.player.position = hub.farm.position + FarmRegion.FARM_SPAWN   # the journey goes on from the farm
 
 
 ## Offline: the open world; walking through the Outpost's portal starts the raid.
@@ -89,7 +100,7 @@ func _enter_hub(class_id: String, autoplay: bool, start_farm := false) -> void:
 		preview.visible = false
 	hub = HubWorld.new()
 	add_child(hub)
-	hub.setup(class_id, false, "You", start_farm, _farm_done() and not start_farm)
+	hub.setup(class_id, false, "You", start_farm, (_farm_done() or _args.has("story")) and not start_farm)
 	_watch_farm()
 	hub.portal_entered.connect(func(): _start_solo(last_class, last_auto))
 	hub.leave_requested.connect(_back_to_menu)
@@ -470,6 +481,10 @@ func _hub_dev() -> void:
 		get_tree().create_timer(float(parts[0])).timeout.connect(func():
 			if is_instance_valid(h3):
 				h3.set_player_class(parts[1] if parts.size() > 1 else "warden"))
+	if _args.has("at"):
+		# Dev: --at=x,z puts the hero at that spot of the open world (hub-local metres)
+		var xz: PackedStringArray = String(_args["at"]).split(",")
+		hub.player.position = Vector3(float(xz[0]), 0, float(xz[1]))
 	if _args.has("hubcircle"):
 		var h := hub
 		h.create_tween().tween_method(func(ang: float):
@@ -490,23 +505,62 @@ func _farm_dev() -> void:
 	if not _args.has("farmbot"):
 		return
 	# A crude autopilot: talk to the farmer, fight the nearest raider with every skill, walk to the Outpost
-	var slot := [0, 0.0]
+	var slot := [0, 0.0, PackedVector2Array(), 0.0]   # skill rotation, cooldown, route, route age
 	get_tree().process_frame.connect(func():
-		if hub != h or not is_instance_valid(h) or farm.stage == FarmRegion.Stage.DONE:
+		if hub != h or not is_instance_valid(h) or (farm.stage == FarmRegion.Stage.DONE and h.quests.current() == {}):
 			return
 		var d := get_process_delta_time()
 		var pl := h.player
+		var q := h.quests
+		if _args.has("botlog") and fmod(_clock, 10.0) < d:
+			print("[bot] t=%.0f stage=%d story=%d pos=%s hp=%d alive=%s" % [_clock, farm.stage, q.step,
+				pl.position.snapped(Vector3.ONE), pl.hp, pl.alive])
 		if farm._dialog.visible:
 			farm._close_dialog()
+		if q._dialog_open:
+			q.next_page()
+			return
 		if not pl.alive:
+			slot[2] = PackedVector2Array()
 			return
 		var goal := Vector3.INF
 		var foe: Unit = null
 		match farm.stage:
 			FarmRegion.Stage.ARRIVE, FarmRegion.Stage.SAVED:
 				goal = farm.farmer.position
-			FarmRegion.Stage.LEAVING:
-				goal = Vector3(0, 0, HubWorld.WALL_RADIUS - 6.0)   # up the causeway, through the south gate
+			FarmRegion.Stage.DONE:
+				# The story: walk the roads to whoever or wherever the quest wants, talk, fight
+				var tgt := q.target_position()
+				if String(q.current().get("type", "")) == "kill":
+					for t in q.current()["targets"]:
+						var b := q._beast(String(t))
+						if b != null and b.alive:
+							foe = b
+							break
+				elif String(q.current().get("type", "")) == "talk" and tgt != Vector3.INF and pl.position.distance_to(tgt) < 4.5:
+					q.talk()
+					return
+				for r in h.regions:   # fight back if anything on the way attacks
+					for m in (r as WorldRegion).mobs:
+						if m.alive and m.in_combat and m.target == pl and pl.position.distance_to(m.position) < 25.0:
+							foe = m
+				if foe != null and pl.position.distance_to(foe.position) < 20.0:
+					goal = foe.position
+				elif tgt != Vector3.INF:
+					# Follow a route over walkable ground (recomputed when the goal moves or we drift)
+					var route: PackedVector2Array = slot[2]
+					if route.is_empty() or (route[route.size() - 1] - Vector2(tgt.x, tgt.z)).length() > 8.0 or slot[3] <= 0.0:
+						route = WorldLayout.path(Vector2(pl.position.x, pl.position.z), Vector2(tgt.x, tgt.z))
+						slot[3] = 6.0
+					slot[3] -= d
+					while route.size() > 1 and (route[0] - Vector2(pl.position.x, pl.position.z)).length() < 3.0:
+						route.remove_at(0)
+					slot[2] = route
+					foe = null
+					if route.size() > 1:
+						goal = Vector3(route[0].x, 0, route[0].y)
+					else:
+						goal = tgt
 			_:
 				var best := 1e9
 				for m in farm.mobs:
@@ -604,8 +658,12 @@ func _dev_flags() -> void:
 		_hub_dev()
 	if args.has("farm"):
 		# Dev: --farm=<class> [--farmbot] [--farmstage=leader|saved]: play the starting farm (--farmbot fights it alone)
-		_enter_hub(args["farm"], false, true)
+		#   [--story=N]: skip the farm and start the story at step N (--farmbot plays it)
+		_enter_hub(args["farm"], false, not args.has("story"))
+		if args.has("story"):
+			hub.player.position = hub.farm.position + FarmRegion.FARM_SPAWN
 		_farm_dev()
+		_hub_dev()
 	if args.has("perfoff") and hub != null:
 		# Dev: --perfoff=fx,shadow,terrain,glow switches parts off to see what costs frame time
 		var off: PackedStringArray = String(args["perfoff"]).split(",")

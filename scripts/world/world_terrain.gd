@@ -10,7 +10,7 @@ extends Node3D
 ## All coordinates here are hub-local (the HubWorld node's space).
 
 const SPACING := 2.0                       # metres between terrain vertices
-const AREA := Rect2(-320, -120, 640, 680)  # hub-local x/z extent that gets heights and paint
+const AREA_PAD := 160.0                    # hills modelled around the walkable land
 const SHORE_Z0 := 112.0                    # under the lava north of here...
 const SHORE_Z1 := 158.0                    # ...rising to farmland by here
 
@@ -23,6 +23,7 @@ var terrain: Terrain3D
 var hub: HubWorld
 var paint_paths: Array = []     # [Vector2 a, Vector2 b, half width]: dirt tracks (hub-local)
 var paint_yards: Array = []     # [Vector2 centre, radius, texture]: dirt yards, scorched ground
+var paint_areas: Array = []     # [Rect2 (x, z), texture, strength]: a zone's ground colour (fades at the edges)
 
 
 static func _noise() -> void:
@@ -40,11 +41,13 @@ static func _noise() -> void:
 
 ## Distance from a hub-local point to the nearest walkable ground (0 inside it).
 static func _walk_dist(x: float, z: float) -> float:
-	var farm := Vector2(x - HubWorld.FARM_C.x, z - HubWorld.FARM_C.z).length() - (FarmRegion.FARM_RADIUS + 7.0)
-	var road := 1e9
-	if z > HubWorld.WALL_RADIUS - 5.0 and z < HubWorld.FARM_C.z:
-		road = absf(x) - (HubWorld.ROAD_HALF + 5.0)
-	return maxf(minf(farm, road), 0.0)
+	return maxf(WorldLayout.walk_dist(x, z) - 5.0, 0.0)   # (a flat margin around walkable ground)
+
+
+## The hub-local x/z extent that gets heights and paint.
+static func area() -> Rect2:
+	var r := WorldLayout.bounds(AREA_PAD).intersection(Rect2(-320, -120, 1e6, 1e6))   # (nothing needed north of the lava)
+	return Rect2(r.position.snapped(Vector2.ONE * SPACING), r.size.snapped(Vector2.ONE * SPACING))
 
 
 ## Ground height (hub-local) at x, z: 0 wherever heroes walk.
@@ -79,18 +82,19 @@ func build(world: HubWorld) -> void:
 	var ash := _texture(Color(0.1, 0.08, 0.07), Color(0.24, 0.19, 0.16), 0.06, 0.07)
 	for i in 4:
 		terrain.assets.set_texture_asset(i, [greens, dirt, rock, ash][i])
-	var w := int(AREA.size.x / SPACING)
-	var hgt := int(AREA.size.y / SPACING)
+	var area_r := area()
+	var w := int(area_r.size.x / SPACING)
+	var hgt := int(area_r.size.y / SPACING)
 	var himg := Image.create_empty(w, hgt, false, Image.FORMAT_RF)
 	var cimg := Image.create_empty(w, hgt, false, Image.FORMAT_RF)
 	for py in hgt:
-		var z := AREA.position.y + py * SPACING
+		var z := area_r.position.y + py * SPACING
 		for px in w:
-			var x := AREA.position.x + px * SPACING
+			var x := area_r.position.x + px * SPACING
 			var h := height(x, z)
 			himg.set_pixel(px, py, Color(h, 0, 0, 1))
 			cimg.set_pixel(px, py, Color(_control(x, z, h), 0, 0, 1))
-	var origin := hub.global_position + Vector3(AREA.position.x, 0, AREA.position.y)
+	var origin := hub.global_position + Vector3(area_r.position.x, 0, area_r.position.y)
 	terrain.data.import_images([himg, cimg, null], origin, 0.0, 1.0)
 
 
@@ -114,8 +118,18 @@ func _control(x: float, z: float, h: float) -> float:
 			blend = s
 	if h < -0.5:
 		base = Tex.ASH
-	# Painted tracks and yards
+	# A zone's own ground (ash, dirt...), fading out at its edges
 	var p := Vector2(x, z)
+	for a in paint_areas:
+		var rr: Rect2 = a[0]
+		var q := Vector2(clampf(x, rr.position.x, rr.end.x), clampf(z, rr.position.y, rr.end.y))
+		var inside := rr.has_point(p)
+		var edge := minf(minf(x - rr.position.x, rr.end.x - x), minf(z - rr.position.y, rr.end.y - z)) if inside else -p.distance_to(q)
+		var b := clampf((edge + 12.0) / 30.0, 0.0, 1.0) * float(a[2])
+		if b > blend and overlay != Tex.ROCK or b > blend + 0.25:
+			overlay = int(a[1])
+			blend = b
+	# Painted tracks and yards
 	for y in paint_yards:
 		var dd: float = p.distance_to(y[0]) - float(y[1])
 		if dd < 2.0:

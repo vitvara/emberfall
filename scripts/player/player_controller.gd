@@ -55,6 +55,9 @@ func tick(delta: float) -> void:
 		return
 	if get_viewport().gui_get_focus_owner() is LineEdit:
 		return  # typing in chat
+	if unit.flying:
+		_tick_orb(delta)
+		return
 	var input := Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_W):
 		input.y -= 1.0
@@ -68,9 +71,103 @@ func tick(delta: float) -> void:
 		var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
 		var rgt := Vector3(cos(yaw), 0, -sin(yaw))
 		var dir := (fwd * -input.y + rgt * input.x).normalized()
-		unit.move_toward_point(unit.flat_pos() + dir * 5.0, delta, GameData.MOVE_SPEED)
+		unit.move_toward_point(unit.flat_pos() + dir * 5.0, delta, GameData.MOVE_SPEED * speed_boost)
 	elif unit.target != null and unit.target != unit:
 		unit.face_toward(unit.target)
+
+
+# ------------------------------------------------------------------ dev: the debug orb (debug builds only)
+
+const ORB_SPEED := 16.0
+var speed_boost := 1.0              # Speed ×3 toggles this between 1 and 3
+var _orb: Node3D
+
+
+## Turn the hero into a glowing orb that flies where the camera looks (W/A/S/D, Space up, Shift down),
+## through anything and anywhere; off again drops them back onto walkable ground.
+func set_orb(on: bool) -> void:
+	if unit == null or on == unit.flying:
+		return
+	unit.flying = on
+	if unit.model != null:
+		unit.model.visible = not on
+	if on:
+		_orb = _make_orb()
+		unit.add_child(_orb)
+		unit.position.y += 1.2
+	else:
+		if _orb != null:
+			_orb.queue_free()
+			_orb = null
+		unit.position = world.clamp_to_arena(unit.position)
+		unit.grounded = false   # (falls back to the ground)
+		unit.vy = 0.0
+
+
+func set_speed_boost(on: bool) -> void:
+	speed_boost = 3.0 if on else 1.0
+
+
+func _tick_orb(delta: float) -> void:
+	var fwd := -Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))   # (where the camera looks)
+	var rgt := Vector3(cos(yaw), 0, -sin(yaw))
+	var v := Vector3.ZERO
+	if Input.is_physical_key_pressed(KEY_W):
+		v += fwd
+	if Input.is_physical_key_pressed(KEY_S):
+		v -= fwd
+	if Input.is_physical_key_pressed(KEY_A):
+		v -= rgt
+	if Input.is_physical_key_pressed(KEY_D):
+		v += rgt
+	if Input.is_physical_key_pressed(KEY_SPACE):
+		v += Vector3.UP
+	if Input.is_physical_key_pressed(KEY_SHIFT):
+		v -= Vector3.UP
+	if v != Vector3.ZERO:
+		unit.position += v.normalized() * ORB_SPEED * speed_boost * delta
+		unit.moved_this_tick = true
+	if _orb != null:
+		_orb.rotation.y += delta * 1.5
+		_orb.position.y = 0.9 + sin(Time.get_ticks_msec() * 0.003) * 0.12
+
+
+static func _make_orb() -> Node3D:
+	var root := Node3D.new()
+	root.name = "DebugOrb"
+	var core := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.35
+	sm.height = 0.7
+	core.mesh = sm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.75, 0.95, 1.0)
+	m.emission_enabled = true
+	m.emission = Color(0.45, 0.85, 1.0)
+	m.emission_energy_multiplier = 3.0
+	core.material_override = m
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+	var halo := MeshInstance3D.new()
+	var hm := SphereMesh.new()
+	hm.radius = 0.6
+	hm.height = 1.2
+	halo.mesh = hm
+	var hmat := StandardMaterial3D.new()
+	hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hmat.albedo_color = Color(0.5, 0.9, 1.0, 0.18)
+	hmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	halo.material_override = hmat
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(halo)
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.55, 0.9, 1.0)
+	l.light_energy = 1.5
+	l.omni_range = 6.0
+	root.add_child(l)
+	root.position.y = 0.9
+	return root
 
 
 func _process(delta: float) -> void:
@@ -119,9 +216,18 @@ func _delta_guard(d: float) -> float:
 	return clampf(d, 0.0, 0.1)
 
 
+var _clip_d := 1e9   # (camera distance after occlusion, smoothed)
+
+
 func _update_camera() -> void:
 	var focus := unit.position + Vector3(0, 1.6, 0)
 	var off := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
+	if world.has_method("camera_clip"):
+		# Buildings and hillsides block the view: come in in front of them at once, ease back out after
+		var f: float = world.camera_clip(focus, focus + off * (1.0 + 0.6 / dist))
+		var want := maxf(dist * f - 0.6, minf(1.2, dist))
+		_clip_d = want if want < _clip_d else lerpf(_clip_d, want, 1.0 - exp(-3.0 * get_process_delta_time()))
+		off *= _clip_d / dist
 	camera.position = focus + off
 	if world.terrain_ground:   # (on the hills: never down inside the slope behind the hero)
 		var g: float = world.ground_y(camera.position.x, camera.position.z) + 0.7

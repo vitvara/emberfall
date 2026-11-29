@@ -2,9 +2,12 @@ class_name Accounts
 extends RefCounted
 ## Realm accounts, stored on the server only (user://accounts.json).
 ## Passwords are never stored: each account keeps a random salt and a PBKDF2-HMAC-SHA256 hash.
+## Each account keeps up to MAX_CHARS heroes ("chars": [{name, class, created}]); hero names are unique
+## across the realm, as in an MMO.
 
 const PATH := "user://accounts.json"
 const ITERATIONS := 12000
+const MAX_CHARS := 6
 
 var _db := {}
 var _crypto := Crypto.new()
@@ -29,6 +32,85 @@ static func valid_name(n: String) -> String:
 	if re.search(n) == null:
 		return "Name may use letters, numbers and _ only."
 	return ""
+
+
+## A hero's name: 3-12 letters, a capital first (it reads as a name above the hero's head).
+static func valid_hero_name(n: String) -> String:
+	if n.length() < 3 or n.length() > 12:
+		return "Hero names are 3-12 letters."
+	if RegEx.create_from_string("^[A-Za-z]+$").search(n) == null:
+		return "Hero names use letters only."
+	return ""
+
+
+## "aeLwyn" -> "Aelwyn"
+static func hero_case(n: String) -> String:
+	n = n.strip_edges()
+	return n.substr(0, 1).to_upper() + n.substr(1).to_lower() if n != "" else n
+
+
+## The heroes of an account (a copy).
+func chars(user: String) -> Array:
+	return (_db.get(user.to_lower(), {}).get("chars", []) as Array).duplicate(true)
+
+
+func find_char(user: String, hero: String) -> Dictionary:
+	for c in chars(user):
+		if String(c["name"]).to_lower() == hero.to_lower():
+			return c
+	return {}
+
+
+func char_taken(hero: String) -> bool:
+	for k in _db:
+		for c in _db[k].get("chars", []):
+			if String(c["name"]).to_lower() == hero.to_lower():
+				return true
+	return false
+
+
+## Returns "" on success, otherwise the reason.
+func add_char(user: String, hero: String, cid: String) -> String:
+	var rec: Dictionary = _db.get(user.to_lower(), {})
+	if rec.is_empty():
+		return "No such account."
+	hero = hero_case(hero)
+	var err := valid_hero_name(hero)
+	if err != "":
+		return err
+	if not GameData.CLASSES.has(cid):
+		return "Unknown class."
+	var list: Array = rec.get("chars", [])
+	if list.size() >= MAX_CHARS:
+		return "You have %d heroes already. Delete one first." % MAX_CHARS
+	if char_taken(hero):
+		return "That name is already taken."
+	list.append({"name": hero, "class": cid, "created": Time.get_datetime_string_from_system(true)})
+	rec["chars"] = list
+	_save()
+	return ""
+
+
+## Where a hero last stood in the open world: [x, y, z, facing] (hub-local). Written when they leave
+## the world, when a raid starts (so they come back to where they joined it) and now and then.
+func set_char_pos(user: String, hero: String, pos: Array) -> void:
+	for c in _db.get(user.to_lower(), {}).get("chars", []):
+		if String(c["name"]).to_lower() == hero.to_lower():
+			c["pos"] = pos
+			_save()
+			return
+
+
+func delete_char(user: String, hero: String) -> String:
+	var rec: Dictionary = _db.get(user.to_lower(), {})
+	var list: Array = rec.get("chars", [])
+	for i in list.size():
+		if String(list[i]["name"]).to_lower() == hero.to_lower():
+			list.remove_at(i)
+			rec["chars"] = list
+			_save()
+			return ""
+	return "No such hero."
 
 
 static func valid_password(p: String) -> String:

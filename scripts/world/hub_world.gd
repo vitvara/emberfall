@@ -38,10 +38,13 @@ const ZONES := {
 	"causeway": ["The Ashen Causeway", "The old road north to Emberfall"],
 	"wilds": ["The Open Country", "Hills and woods between the roads"],
 	"shore": ["The Shore", "Where the island meets the sea"],
+	"lookout": ["The Lookout", "The whole island at your feet"],
 }
 
 var controller: HubController
 var farm: FarmRegion
+var prologue: PrologueWorld    # the prologue's island (when baked: PrologueData), instead of the farm and zones
+var camp := true               # the Outpost war camp, its portal, the lava and the causeway (not with the prologue's island)
 var quests: QuestLog           # the story after the farm
 var regions: Array = []        # every WorldRegion of the open world (generated zones and the farm)
 var _dead_t := 0.0
@@ -92,6 +95,8 @@ var _fade: ColorRect
 # Online
 var online := false
 var ui_blocked := false      # main: a menu is open over the Outpost
+var loading: LoadingScreen   # main: the loading screen setup() reports to (and lifts when all is built)
+var loaded := false          # setup() has finished (every village standing)
 var remotes := {}            # peer -> {unit, pos, rot}
 var _side := 1.0             # which side of the gate the hero came from
 var _send_t := 0.0
@@ -129,38 +134,56 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	_gold = Models.mat(Color(0.72, 0.53, 0.22), 0.0, 0.4)
 	_rune = Models.mat(Color(1.0, 0.38, 0.08), 2.2)
 	_carved = Models.mat(Color(0.36, 0.31, 0.29), 0.0, 0.85)
-	_build_ground()
-	_build_portal()
-	_build_plaza()
-	_build_palisade()
-	_build_camp()
-	_build_npcs()
-	_cull_far(self, 170.0)   # the camp's many small parts vanish into the haze from the farm
+	await _step("Reading the map", 0.02)
+	camp = not PrologueData.active()
+	if not camp:   # the island's ground textures in its palettes, one a frame (cached for terrain.build)
+		var jobs := WorldTerrain.ground_jobs()
+		for k in jobs.size():
+			SettlementGround._ramp_texture(jobs[k][0], jobs[k][1])
+			await _step("Painting the ground", 0.03 + 0.4 * float(k + 1) / jobs.size())
+	if camp:
+		_build_ground()
+		_build_portal()
+		_build_plaza()
+		_build_palisade()
+		_build_camp()
+		_build_npcs()
+		_cull_far(self, 170.0)   # the camp's many small parts vanish into the haze from the farm
 	terrain = WorldTerrain.new()
 	add_child(terrain)
-	_build_causeway()
-	for zspec in WorldLayout.zones():
-		var zr := ZoneRegion.new()
-		add_child(zr)
-		zr.build(self, zspec)
-		regions.append(zr)
-	farm = FarmRegion.new()
-	add_child(farm)
-	farm.build(self, farm_done and not start_farm)
-	regions.append(farm)
-	for pid in WorldData.PLACES:   # Millbrook, Thornwood, ...
-		var pr := PlaceRegion.new()
-		add_child(pr)
-		pr.build(self, pid)
-		regions.append(pr)
+	if camp:
+		_build_causeway()
+	if PrologueData.active():   # the prologue's island: four villages, rivers, mountains (scripts/procgen)
+		prologue = PrologueWorld.new()
+		add_child(prologue)
+		prologue.build(self)
+		regions.append(prologue)
+		await _step("Planting the woods", 0.47)
+	else:
+		for zspec in WorldLayout.zones():
+			var zr := ZoneRegion.new()
+			add_child(zr)
+			zr.build(self, zspec)
+			regions.append(zr)
+		farm = FarmRegion.new()
+		add_child(farm)
+		farm.build(self, farm_done and not start_farm)
+		regions.append(farm)
+		for pid in WorldData.PLACES:   # Millbrook, Thornwood, ...
+			var pr := PlaceRegion.new()
+			add_child(pr)
+			pr.build(self, pid)
+			regions.append(pr)
 	terrain_ground = true   # (heroes walk the island's hills: Unit follows ground_y)
 	_paint_roads()
 	_wild_trees()
 	_place_trees()   # (last: every track, yard and house is known now)
+	await _step("Raising the hills", 0.5)
 	var t0 := Time.get_ticks_msec()
 	terrain.build(self)
 	print("[world] terrain built in %d ms" % (Time.get_ticks_msec() - t0))
 	_build_sea()
+	await _step("Growing the grass", 0.62)
 	if GroundCover.available():
 		cover = GroundCover.new()
 		add_child(cover)
@@ -170,13 +193,17 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	atmos.setup(self)
 	for l in _woods_lines:
 		atmos.add_line("woods", l, 20.0, 20.0)
-	atmos.build_rays(_canopy)
+	if prologue != null:   # (the island's trees are the prologue's own, not the placed oaks)
+		atmos.build_prologue_rays(prologue.layout)
+	else:
+		atmos.build_rays(_canopy)
 	_build_ui()
 	_setup_sky()
 	quests = QuestLog.new()
 	add_child(quests)
 	quests.setup(self)
-	if terrain != null and farm != null and farm._day:
+	if terrain != null and (farm != null and farm._day or prologue != null):
+		await _step("Drawing the map", 0.68)
 		var t1 := Time.get_ticks_msec()
 		world_map = WorldMap.new()
 		add_child(world_map)
@@ -187,16 +214,29 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	player.is_player = true
 	add_child(player)
 	player.setup_class(class_id, display_name)
-	player.position = SPAWN if not start_farm else WorldLayout.farm_c() + FarmRegion.FARM_SPAWN
+	player.position = SPAWN
 	player.rotation.y = 0.0
+	if start_farm or not camp:   # (no Outpost: every hero starts in the first village)
+		player.position = PrologueData.spawn() if prologue != null else WorldLayout.farm_c() + FarmRegion.FARM_SPAWN
+	if prologue != null:
+		prologue.start_near(player.position)
+		if start_farm or not camp:
+			player.rotation.y = PrologueData.spawn_yaw()
 	player.net_id = 1
 	units.append(player)
 	by_id[1] = player
 	controller = HubController.new()
 	add_child(controller)
 	controller.setup(self, player, false)
+	# Terrain3D keeps full detail round ONE camera (coarser meshes further out): make it the hero's, not
+	# whichever camera was current when the terrain was made (the menu's, during the loading screen), or
+	# far hills draw metres off the ground heroes walk on (sunk heroes, floating trees)
+	if terrain != null and terrain.terrain != null:
+		terrain.terrain.set_camera(controller.camera)
 	controller.dist = 11.0
 	controller.pitch = 0.32
+	if prologue != null and (start_farm or not camp):
+		controller.yaw = player.rotation.y
 	controller.leave_requested.connect(func():
 		if not _entering:
 			leave_requested.emit())
@@ -206,6 +246,25 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 		Net.lobby_changed.connect(_on_lobby)
 		Net.chat_received.connect(_on_chat)
 		_on_lobby()
+	# Every village built before the hero is seen (they build on worker threads, nearest first)
+	if prologue != null:
+		var was := ui_blocked
+		ui_blocked = true
+		var total := maxi(prologue.pending(), 1)
+		while prologue.pending() > 0:
+			await _step("Building %s" % prologue.building_name(), 0.72 + 0.28 * (1.0 - float(prologue.pending()) / total))
+		ui_blocked = was
+	loaded = true
+	if loading != null:
+		loading.finish()
+		loading = null
+
+
+## (setup) Report a loading step and let a frame draw, so the window stays alive while the world builds.
+func _step(text: String, f: float) -> void:
+	if loading != null:
+		loading.set_step(text, f)
+	await get_tree().process_frame
 
 
 ## The roads between places: dirt tracks painted into the terrain, edged with stones, with trees and
@@ -386,16 +445,17 @@ func _wild_trees() -> void:
 ## The sea round the island (shaders/sea.gdshader): clear turquoise over the sand, deep blue further
 ## out, foam where it meets the beach. Kept out of the lava sea north of the island.
 func _build_sea() -> void:
-	if farm == null or not farm._day:
+	if (farm == null or not farm._day) and prologue == null:
 		return
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(4000, 4000)
+	pm.size = Vector2(4000, 4000) if camp else Vector2(9000, 9000)   # (open sea to the horizon all round)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/sea.gdshader")
 	m.set_shader_parameter("noise_tex", Vfx.noise_tex())
 	# (world-space rectangle with no sea in it: the lava round the Outpost; hub-local z < LAND_Z - 12)
 	var o := global_position
-	m.set_shader_parameter("hole", Vector4(o.x - 460.0, o.z - 2000.0, o.x + 460.0, o.z + WorldLayout.LAND_Z - 12.0))
+	m.set_shader_parameter("hole", Vector4(o.x - 460.0, o.z - 2000.0, o.x + 460.0, o.z + WorldLayout.LAND_Z - 12.0) if camp
+		else Vector4(1e7, 1e7, 1e7 + 1.0, 1e7 + 1.0))   # (no Outpost: open sea all round the island)
 	var mi := MeshInstance3D.new()
 	mi.name = "Sea"
 	mi.mesh = pm
@@ -546,6 +606,8 @@ func set_player_class(cid: String) -> void:
 static func walk_bounds(p: Vector3) -> Vector3:
 	var q := WorldLayout.nearest_walkable(Vector2(p.x, p.z))   # the island's land, and the causeway and camp
 	var g := WorldTerrain.height(q.x, q.y) if q.y >= WorldLayout.LAND_Z else 0.0
+	if PrologueData.inside(q.x, q.y):
+		g = PrologueData.walk_y(q.x, q.y)   # (bridge decks too)
 	return Vector3(q.x, clampf(p.y, g - 0.5, g + 6.0), q.y)
 
 
@@ -607,6 +669,79 @@ func _check_end() -> void:
 	pass
 
 
+# ------------------------------------------------------------------ camera occlusion
+
+const SOLID_CELL := 32.0
+var _solids: Array = []          # [Vector2 centre, Vector2 local +X, half x, half z, y0, y1]: buildings
+var _solid_cells := {}           # Vector2i → [solid]
+
+
+## A building the camera can't see through: an oriented box (yaw as Node3D rotation.y), from y0 to y1.
+func add_solid(c: Vector2, yaw: float, w: float, d: float, y0: float, y1: float) -> void:
+	var s := [c, Vector2(cos(yaw), -sin(yaw)), w * 0.5, d * 0.5, y0, y1]
+	_solids.append(s)
+	var r := maxf(w, d) * 0.75
+	for cx in range(floori((c.x - r) / SOLID_CELL), floori((c.x + r) / SOLID_CELL) + 1):
+		for cz in range(floori((c.y - r) / SOLID_CELL), floori((c.y + r) / SOLID_CELL) + 1):
+			var k := Vector2i(cx, cz)
+			if not _solid_cells.has(k):
+				_solid_cells[k] = []
+			(_solid_cells[k] as Array).append(s)
+
+
+## How far (0..1) along a → b (hub-local) the view gets before a building or the hillside is in the way.
+func camera_clip(a: Vector3, b: Vector3) -> float:
+	var best := 1.0
+	var lo := Vector2(minf(a.x, b.x), minf(a.z, b.z))
+	var hi := Vector2(maxf(a.x, b.x), maxf(a.z, b.z))
+	var seen := {}
+	for cx in range(floori(lo.x / SOLID_CELL), floori(hi.x / SOLID_CELL) + 1):
+		for cz in range(floori(lo.y / SOLID_CELL), floori(hi.y / SOLID_CELL) + 1):
+			for s in _solid_cells.get(Vector2i(cx, cz), []):
+				if seen.has(s):
+					continue
+				seen[s] = true
+				best = minf(best, _ray_box(a, b, s))
+	if terrain_ground:   # the hillside between the hero and the camera
+		for k in range(1, 13):
+			var f := float(k) / 12.0
+			if f >= best:
+				break
+			var p := a.lerp(b, f)
+			if p.y < ground_y(p.x, p.z) + 0.3:
+				best = maxf(f - 1.0 / 12.0, 0.0)
+				break
+	return best
+
+
+## Where segment a → b first enters an oriented box (0..1), or 1.0 if it misses (slab test in box space).
+static func _ray_box(a: Vector3, b: Vector3, s: Array) -> float:
+	var c: Vector2 = s[0]
+	var ax: Vector2 = s[1]
+	var az := Vector2(-ax.y, ax.x)
+	var ra := Vector2(a.x, a.z) - c
+	var rb := Vector2(b.x, b.z) - c
+	var p0 := Vector3(ra.dot(ax), a.y, ra.dot(az))
+	var p1 := Vector3(rb.dot(ax), b.y, rb.dot(az))
+	var dd := p1 - p0
+	var mn := Vector3(-float(s[2]), float(s[4]), -float(s[3]))
+	var mx := Vector3(float(s[2]), float(s[5]), float(s[3]))
+	var t0 := 0.0
+	var t1 := 1.0
+	for i in 3:
+		if absf(dd[i]) < 1e-6:
+			if p0[i] < mn[i] or p0[i] > mx[i]:
+				return 1.0
+			continue
+		var ta := (mn[i] - p0[i]) / dd[i]
+		var tb := (mx[i] - p0[i]) / dd[i]
+		t0 = maxf(t0, minf(ta, tb))
+		t1 = minf(t1, maxf(ta, tb))
+		if t0 > t1:
+			return 1.0
+	return t0
+
+
 func _block(x: float, z: float, r: float) -> void:
 	_blockers.append([Vector2(x, z), Vector2(x, z), r])
 
@@ -650,7 +785,7 @@ func _process(delta: float) -> void:
 		_prompt.modulate.a = lerpf(_prompt.modulate.a, a, clampf(d * 6.0, 0.0, 1.0))
 	# Crossing the gate plane inside the opening sends the hero through.
 	var crossed := signf(p.z) != signf(_prev_z) or absf(p.z) < 0.5
-	if not _entering and _armed_t <= 0.0 and crossed and absf(p.x) < GATE_HALF and p.y < 3.0:
+	if camp and not _entering and _armed_t <= 0.0 and crossed and absf(p.x) < GATE_HALF and p.y < 3.0:
 		_enter_portal()
 	_prev_z = p.z
 
@@ -922,7 +1057,7 @@ func _on_lobby() -> void:
 			row.add_child(wl)
 			_party_box.add_child(row)
 	var hint := Label.new()
-	hint.text = "Esc — war party window"
+	hint.text = "Esc — game menu"
 	hint.add_theme_font_size_override("font_size", 13)
 	hint.add_theme_color_override("font_color", UITheme.GOLD_DIM)
 	_party_box.add_child(hint)
@@ -1151,6 +1286,10 @@ func _cull_far(n: Node, dist: float) -> void:
 func _zone_title(z: String) -> Array:
 	if ZONES.has(z):
 		return ZONES[z]
+	if prologue != null:
+		for v in PrologueData.layout["villages"]:
+			if String(v["id"]) == z:
+				return [String(v["name"]), String(v.get("sub", ""))]
 	for r in regions:
 		if (r as WorldRegion).zone_name == z:
 			return [z, (r as WorldRegion).zone_sub]
@@ -1158,6 +1297,15 @@ func _zone_title(z: String) -> Array:
 
 
 func _zone_at(p: Vector3) -> String:
+	if prologue != null and (not camp or p.z >= WorldLayout.CAUSEWAY_END + 10.0):
+		var q := Vector2(p.x, p.z)
+		for lk in PrologueData.layout.get("lookouts", []):
+			if q.distance_to(lk["at"]) < 18.0:
+				return "lookout"
+		var v := PrologueData.village_at(q, 15.0)
+		if not v.is_empty():
+			return String(v["id"])
+		return "shore" if WorldLayout.coast_d(p.x, p.z) < 30.0 else "wilds"
 	for r in regions:
 		if (r as WorldRegion).in_area(p):
 			return (r as WorldRegion).zone_name
@@ -1187,7 +1335,7 @@ func _tick_zone(d: float) -> void:
 
 ## Take over the scene's sky and sun: the volcanic night is kept as the "night" end of the blend.
 func _setup_sky() -> void:
-	if farm == null or not farm._day:
+	if (farm == null or not farm._day) and prologue == null:
 		return
 	var we: WorldEnvironment = null
 	for n in get_tree().root.find_children("*", "WorldEnvironment", true, false):
@@ -1232,6 +1380,10 @@ func _setup_sky() -> void:
 	_day_w = -1.0
 
 
+const GLOOM := 1.0   # how overcast and gloomy the open world's day is (0 = the clear painted day; Atmosphere.gloom)
+const GLARE := 0.7   # bloom/glow and the sun's disc and halo in the sky (1 = as before)
+
+
 ## Clear sky over the farm, ash and fire over the Outpost; blended by how far down the causeway the hero is.
 func _tick_sky() -> void:
 	if _env == null:
@@ -1272,23 +1424,29 @@ func _tick_sky() -> void:
 	}
 	v.merge(Atmosphere.fx_base())
 	v = Atmosphere.mix(v, mw)
+	var gk := GLOOM * w * float(v["gloom"])   # (overcast by day; the Outpost's ash night is gloomy enough)
+	var nk := float(v["night"]) * w   # (Glimmerwood's moonlit night: dark clouds, a dim horizon)
+	v = Atmosphere.gloom(v, gk)
 	if atmos != null:
 		atmos.apply(v, w)
 	_sky_m.set_shader_parameter("top_color", v["top"])
 	_sky_m.set_shader_parameter("horizon_color", v["horizon"])
 	_sky_m.set_shader_parameter("ground_color", ns.ground_bottom_color.lerp(Color(0.12, 0.38, 0.5), w))   # (the sea, out past the far plane)
-	_sky_m.set_shader_parameter("cloud_color", ns.sky_horizon_color.lerp(Color(1.0, 0.97, 0.92), w))
-	_sky_m.set_shader_parameter("cloud_shade", ns.sky_top_color.lerp(Color(0.62, 0.69, 0.83), w))
-	_sky_m.set_shader_parameter("cloud_cover", lerpf(0.55, 0.42, w))   # (ash smoke overhead at night)
-	_sky_m.set_shader_parameter("horizon_glow", lerpf(1.2, 0.5, w))
+	_sky_m.set_shader_parameter("cloud_color", ns.sky_horizon_color.lerp(Color(1.0, 0.97, 0.92), w)
+		.lerp(Color(0.74, 0.76, 0.78), 0.6 * gk).lerp(Color(0.3, 0.28, 0.5), nk))
+	_sky_m.set_shader_parameter("cloud_shade", ns.sky_top_color.lerp(Color(0.62, 0.69, 0.83), w)
+		.lerp(Color(0.42, 0.46, 0.52), 0.6 * gk).lerp(Color(0.07, 0.07, 0.17), nk))
+	_sky_m.set_shader_parameter("cloud_cover", lerpf(0.55, 0.42, w) + 0.28 * gk - 0.12 * nk)   # (ash smoke overhead at night)
+	_sky_m.set_shader_parameter("horizon_glow", lerpf(1.2, 0.5, w) * GLARE * (1.0 - 0.5 * nk))
+	_sky_m.set_shader_parameter("sun_strength", GLARE)
 	if Gfx.high:
 		_env.volumetric_fog_albedo = v["vol_c"]
 		_env.volumetric_fog_density = v["vol"]
 	_env.ambient_light_color = v["amb_c"]
 	_env.ambient_light_energy = v["amb_e"]
 	_env.tonemap_exposure = lerpf(b.tonemap_exposure, 1.0, w)
-	_env.glow_intensity = lerpf(b.glow_intensity, 0.3, w)
-	_env.glow_bloom = lerpf(b.glow_bloom, 0.03, w)
+	_env.glow_intensity = lerpf(b.glow_intensity, 0.3, w) * GLARE
+	_env.glow_bloom = lerpf(b.glow_bloom, 0.03, w) * GLARE
 	_env.fog_light_color = v["haze"]
 	_env.fog_density = v["fog"]
 	_env.fog_sky_affect = lerpf(b.fog_sky_affect, 0.2, w)
@@ -1304,11 +1462,20 @@ func _tick_sky() -> void:
 ## daylight at its centre, clear day over the farm; smoothly blended in between.
 func _daylight_at(z: float) -> float:
 	var keys: Array = [[WALL_RADIUS + 25.0, 0.0], [WorldLayout.CAUSEWAY_END - 20.0, 0.08]]
+	if not camp:   # (no Outpost and its ash night: day all over the island)
+		return 1.0
+	if prologue != null:   # clear day over the whole island, from the causeway's foot
+		keys.append([WorldLayout.CAUSEWAY_END + 70.0, 1.0])
+		return _blend_keys(keys, z)
 	for r in regions:
 		var wr := r as WorldRegion
 		if wr is ZoneRegion:
 			keys.append([wr.position.z, wr.daylight])
 	keys.append([WorldLayout.farm_c().z - FarmRegion.FARM_RADIUS, 1.0])
+	return _blend_keys(keys, z)
+
+
+static func _blend_keys(keys: Array, z: float) -> float:
 	if z <= float(keys[0][0]):
 		return float(keys[0][1])
 	for i in range(1, keys.size()):
@@ -1329,7 +1496,7 @@ func _tick_death(d: float) -> void:
 	_dead_t += d
 	if _dead_t < 4.0:
 		return
-	var at := SPAWN
+	var at := SPAWN if camp else PrologueData.spawn()
 	for r in regions:
 		if (r as WorldRegion).in_area(player.position):
 			at = (r as WorldRegion).respawn_point()
@@ -1858,6 +2025,45 @@ func _build_npcs() -> void:
 
 # ------------------------------------------------------------------ UI
 
+# ------------------------------------------------------------------ dev: debug panel (debug builds only)
+
+var _dbg_buttons := {}
+
+
+## Two toggles under the hero's frame: fly as the debug orb (F7), move three times as fast (F8).
+func _build_debug_panel(root: Control) -> void:
+	var box := VBoxContainer.new()
+	box.position = Vector2(18, 118)
+	box.add_theme_constant_override("separation", 6)
+	root.add_child(box)
+	for e in [["orb", "Orb (F7)"], ["speed", "Speed ×3 (F8)"]]:
+		var b := Button.new()
+		b.text = e[1]
+		b.toggle_mode = true
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(150, 34)
+		var key: String = e[0]
+		b.toggled.connect(func(on: bool): _debug_set(key, on))
+		box.add_child(b)
+		_dbg_buttons[key] = b
+
+
+func debug_toggle(key: String) -> void:
+	var b: Button = _dbg_buttons.get(key)
+	if b != null:
+		b.button_pressed = not b.button_pressed   # (emits toggled → _debug_set)
+
+
+func _debug_set(key: String, on: bool) -> void:
+	if controller == null:
+		return
+	match key:
+		"orb":
+			controller.set_orb(on)
+		"speed":
+			controller.set_speed_boost(on)
+
+
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -1880,6 +2086,8 @@ func _build_ui() -> void:
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(sub)
 	_sub = sub
+	if OS.is_debug_build():
+		_build_debug_panel(root)
 	_prompt = UITheme.title(_prompt_text(), 22)
 	_bottom(_prompt, 92)
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

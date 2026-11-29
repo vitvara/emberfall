@@ -1,19 +1,27 @@
 class_name MenuUI
 extends CanvasLayer
-## Player journey: Realm (type the server address) -> Login / Register -> Choose your hero -> the Outpost.
-## In the Outpost the raid portal (or Esc) opens the War Party window: create or join a party; the
-## leader starts the raid. Offline practice (solo vs. bots) is reachable from the realm screen.
-## If the game crashed or the link dropped mid-raid, logging back in shows the Rejoin screen.
+## The front end, laid out like an MMO's:
+##   login    the 3D backdrop, the logo, and a small login box (account, password; the realm address lives
+##            behind "Change Realm"); Play Offline and Exit in the corners
+##   chars    character select: your heroes on the right, the chosen one standing in 3D, Enter World
+##   create   character create: a class on the left, it in 3D, its details on the right, then a name
+##   game_menu  Esc in the open world: Return to Game, War Party, Character Select, Log Out, Exit Game
+##   party / rejoin  the War Party window and the Rejoin screen (online)
+## Offline plays the same flow: its heroes are kept in client.cfg instead of on the realm (Net.my_chars).
+## main.gd stands the chosen hero in front of the menu camera (preview_changed) and frames it (view_changed).
 
 signal connect_requested(address: String, port: int)
 signal login_requested(user: String, password: String)
 signal register_requested(user: String, password: String)
-signal solo_start(class_id: String, autoplay: bool)
+signal play_requested(hero: Dictionary, autoplay: bool)   # {name, class}: Enter World
+signal char_select_requested   # game menu: leave the world for character select
+signal solo_raid_requested     # game menu, offline: face the dragon with bots
 signal logout_requested
 signal quit_requested
 signal rejoin_requested
-signal hub_requested  # close the War Party window and walk the Outpost again
-signal hero_chosen(class_id: String)
+signal hub_requested  # close the overlay and walk the open world again
+signal preview_changed(class_id: String)   # the hero to stand in 3D ("" = none)
+signal view_changed(view: String)          # "login" | "hero" | "" (main frames the menu camera)
 
 const CONFIG_PATH := "user://client.cfg"
 const CLASS_ICONS := {
@@ -24,24 +32,60 @@ const CLASS_ICONS := {
 	"arcanist": "res://assets/icons/frost_shard.svg",
 }
 const ROLE_NAMES := {"tank": "Tank", "healer": "Healer", "melee": "Melee DPS", "ranged": "Ranged DPS"}
+const RESOURCE_NAMES := {"rage": "Rage", "mana": "Mana", "energy": "Energy"}
+const HOME := "Millbrook, the Prologue Isle"   # (where every hero starts; levels and zones come later)
+const MAX_CHARS := 6
+const RED := Color(1, 0.6, 0.5)
 
 var root: Control
 var screens := {}
-var realm_edit: LineEdit
-var port_edit: LineEdit
-var realm_status: Label
+var offline := false          # character select / create work on the offline roster (client.cfg)
+var chars: Array = []         # the roster shown: [{name, class}]
+var sel := 0                  # the chosen hero in chars
+var registering := false
+var _pending: Array = []      # [user, password, register?]: log in as soon as the realm answers
+var _cfg := ConfigFile.new()
+var _lat_t := 0.0
+# login
 var user_edit: LineEdit
 var pass_edit: LineEdit
 var pass2_edit: LineEdit
-var pass2_row: Control
+var pass2_label: Label
 var auth_title: Label
 var auth_btn: Button
 var auth_switch: Button
 var auth_status: Label
-var auth_realm: Label
-var registering := false
+var login_realm: Label
+# realm dialog
+var realm_edit: LineEdit
+var port_edit: LineEdit
+var realm_status: Label
+# character select
+var chars_list: VBoxContainer
+var chars_where: Label
+var chars_status: Label
+var sel_name: Label
+var sel_sub: Label
+var enter_btn: Button
+var delete_btn: Button
+var create_btn: Button
 var auto_check: CheckBox
-var hero_back: Button
+var confirm_box: PanelContainer
+var confirm_label: Label
+# character create
+var create_class := "warden"
+var class_list: VBoxContainer
+var info_name: Label
+var info_role: Label
+var info_desc: Label
+var info_skills: Label
+var name_edit: LineEdit
+var create_status: Label
+var create_back: Button
+# game menu
+var gm_hero: Label
+var gm_party: Button
+# war party + rejoin (built below)
 var party_title: Label
 var party_info: Label
 var party_body: VBoxContainer
@@ -52,31 +96,28 @@ var rejoin_body: Label
 var rejoin_stats: Label
 var rejoin_icon: TextureRect
 var rejoin_hub_btn: Button
-var _lat_t := 0.0
-var _cfg := ConfigFile.new()
 
 
 func _ready() -> void:
-	layer = 5  # above the Outpost's chat and party box
+	layer = 5  # above the open world's chat and party box
 	_cfg.load(CONFIG_PATH)
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.theme = UITheme.theme()
 	add_child(root)
-	var shade := ColorRect.new()
-	shade.color = Color(0, 0, 0, 0.35)
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(shade)
+	_build_login()
 	_build_realm()
-	_build_auth()
-	_build_solo()
-	_build_hero()
+	_build_chars()
+	_build_create()
+	_build_game_menu()
 	_build_party()
 	_build_rejoin()
 	Net.lobby_changed.connect(_refresh_party)
-	Net.status_changed.connect(func(t: String): realm_status.text = t)
-	show_screen("realm")
+	Net.status_changed.connect(func(t: String):
+		if screens["login"].visible and _pending.size() > 0:
+			auth_status.text = t)
+	Net.chars_received.connect(_on_chars)
+	show_screen("login")
 
 
 func show_screen(n: String, status := "") -> void:
@@ -84,11 +125,11 @@ func show_screen(n: String, status := "") -> void:
 	for k in screens:
 		screens[k].visible = k == n
 	match n:
-		"realm":
-			realm_status.text = status
-		"auth":
+		"login":
 			auth_status.text = status
-			auth_realm.text = "Realm: " + Net.realm_address
+			auth_status.add_theme_color_override("font_color", RED)
+			login_realm.text = "Realm   %s:%s" % [_cfg.get_value("client", "realm", "10.10.10.30"),
+				_cfg.get_value("client", "port", Net.DEFAULT_PORT)]
 			pass_edit.text = ""
 			pass2_edit.text = ""
 			_set_registering(registering)
@@ -96,10 +137,29 @@ func show_screen(n: String, status := "") -> void:
 				user_edit.grab_focus()
 			else:
 				pass_edit.grab_focus()
+		"realm":
+			realm_status.text = status
+		"chars":
+			chars_status.text = status
+			confirm_box.visible = false
+			_refresh_chars()
+		"create":
+			create_status.text = status
+			create_back.visible = not chars.is_empty()
+			_pick_class(create_class)
+			name_edit.text = ""
+			name_edit.grab_focus()
+		"game_menu":
+			_refresh_game_menu()
 		"party":
 			_refresh_party()
-		"hero":
-			hero_back.visible = _in_hub()
+	view_changed.emit("login" if n in ["login", "realm"] else ("hero" if n in ["chars", "create"] else ""))
+	if n == "chars":
+		preview_changed.emit(String(chars[sel]["class"]) if sel < chars.size() else "")
+	elif n == "create":
+		preview_changed.emit(create_class)
+	elif n in ["login", "realm"]:
+		preview_changed.emit("")
 
 
 func hide_all() -> void:
@@ -112,48 +172,92 @@ func cfg_value(key: String, default = null):
 	return _cfg.get_value("client", key, default)
 
 
+func remember(key: String, value) -> void:
+	_cfg.set_value("client", key, value)
+	_cfg.save(CONFIG_PATH)
+
+
 func _in_hub() -> bool:
 	return Net.main != null and Net.main.hub != null
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
-	if not visible or not k.pressed or k.echo or k.keycode != KEY_ESCAPE or not _in_hub():
+	if not visible or not k.pressed or k.echo or k.keycode != KEY_ESCAPE:
 		return
 	if get_viewport().gui_get_focus_owner() is LineEdit:
 		get_viewport().gui_release_focus()
-	elif screens["party"].visible or screens["rejoin"].visible or (screens["hero"].visible and hero_back.visible):
+	elif _in_hub() and (screens["game_menu"].visible or screens["party"].visible or screens["rejoin"].visible):
 		hub_requested.emit()
+	elif screens["realm"].visible:
+		show_screen("login")
+	elif screens["create"].visible and not chars.is_empty():
+		show_screen("chars")
+	elif screens["chars"].visible and confirm_box.visible:
+		confirm_box.visible = false
+	else:
+		return
 	get_viewport().set_input_as_handled()
-
-
-func remember(key: String, value) -> void:
-	_cfg.set_value("client", key, value)
-	_cfg.save(CONFIG_PATH)
 
 
 # ------------------------------------------------------------------ helpers
 
 func _center_panel(w: float, h: float) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.anchor_left = 0.5
-	p.anchor_right = 0.5
-	p.anchor_top = 0.5
-	p.anchor_bottom = 0.5
-	p.offset_left = -w / 2
-	p.offset_right = w / 2
-	p.offset_top = -h / 2
-	p.offset_bottom = h / 2
+	_anchor(p, 0.5, 0.5, 0.5, 0.5, -w / 2, -h / 2, w / 2, h / 2)
 	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	p.grow_vertical = Control.GROW_DIRECTION_BOTH
 	root.add_child(p)
 	return p
 
 
-func _button(text: String, cb: Callable, w := 280.0) -> Button:
+## A full-screen layer for a screen whose parts sit at the edges.
+func _layer(n: String) -> Control:
+	var c := Control.new()
+	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(c)
+	screens[n] = c
+	return c
+
+
+static func _anchor(c: Control, l: float, t: float, r: float, b: float, ol: float, ot: float, orr: float, ob: float) -> void:
+	c.anchor_left = l
+	c.anchor_top = t
+	c.anchor_right = r
+	c.anchor_bottom = b
+	c.offset_left = ol
+	c.offset_top = ot
+	c.offset_right = orr
+	c.offset_bottom = ob
+
+
+## Dark gradient bands at the top and bottom of the screen so the panels read over the 3D scene.
+func _shade(parent: Control, top: float, bottom: float) -> void:
+	for edge in [[0.0, top, true], [1.0, bottom, false]]:
+		var g := Gradient.new()
+		g.set_color(0, Color(0, 0, 0, 0.78) if edge[2] else Color(0, 0, 0, 0))
+		g.set_color(1, Color(0, 0, 0, 0) if edge[2] else Color(0, 0, 0, 0.82))
+		var gt := GradientTexture2D.new()
+		gt.gradient = g
+		gt.fill_from = Vector2(0, 0)
+		gt.fill_to = Vector2(0, 1)
+		var tr := TextureRect.new()
+		tr.texture = gt
+		tr.stretch_mode = TextureRect.STRETCH_SCALE
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var h := float(edge[1])
+		if edge[2]:
+			_anchor(tr, 0, 0, 1, 0, 0, 0, 0, h)
+		else:
+			_anchor(tr, 0, 1, 1, 1, 0, -h, 0, 0)
+		parent.add_child(tr)
+
+
+func _button(text: String, cb: Callable, w := 280.0, h := 42.0) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(w, 42)
+	b.custom_minimum_size = Vector2(w, h)
 	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
 	return b
@@ -182,11 +286,16 @@ func _centered(c: Control) -> Control:
 	return h
 
 
-func _field(grid: GridContainer, label: String, edit: LineEdit) -> void:
-	grid.add_child(_text(label, 18, UITheme.GOLD, false))
-	edit.custom_minimum_size = Vector2(300, 38)
-	edit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	grid.add_child(edit)
+func _caption(v: Control, t: String) -> void:
+	v.add_child(_text(t, 15, UITheme.GOLD_DIM, false))
+
+
+func _edit(secret := false, max_len := 16) -> LineEdit:
+	var e := LineEdit.new()
+	e.secret = secret
+	e.max_length = max_len
+	e.custom_minimum_size = Vector2(0, 40)
+	return e
 
 
 func _header(v: VBoxContainer, title: String, sub := "") -> void:
@@ -200,202 +309,6 @@ func _header(v: VBoxContainer, title: String, sub := "") -> void:
 	v.add_child(UITheme.divider())
 
 
-# ------------------------------------------------------------------ realm
-
-func _build_realm() -> void:
-	var p := _center_panel(600, 520)
-	screens["realm"] = p
-	var v := _vbox(p, 14)
-	var t := UITheme.title("EMBERFALL", 60)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(t)
-	var s := UITheme.title("Choose your realm", 20, UITheme.GOLD_DIM)
-	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(s)
-	v.add_child(UITheme.divider())
-	var g := GridContainer.new()
-	g.columns = 2
-	g.add_theme_constant_override("h_separation", 12)
-	g.add_theme_constant_override("v_separation", 10)
-	v.add_child(_centered(g))
-	realm_edit = LineEdit.new()
-	realm_edit.text = str(_cfg.get_value("client", "realm", "10.10.10.30"))
-	realm_edit.placeholder_text = "e.g. 10.10.10.30"
-	realm_edit.text_submitted.connect(func(_t): _connect())
-	_field(g, "Realm address", realm_edit)
-	port_edit = LineEdit.new()
-	port_edit.text = str(_cfg.get_value("client", "port", Net.DEFAULT_PORT))
-	_field(g, "Port", port_edit)
-	v.add_child(_centered(_button("Connect", _connect)))
-	realm_status = _text("", 16, Color(1, 0.6, 0.5))
-	realm_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(realm_status)
-	v.add_child(UITheme.divider())
-	var h := HBoxContainer.new()
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.add_theme_constant_override("separation", 12)
-	h.add_child(_button("Offline Practice", func(): show_screen("solo"), 220))
-	h.add_child(_button("Quit", func(): quit_requested.emit(), 140))
-	v.add_child(h)
-
-
-func _connect() -> void:
-	var addr := realm_edit.text.strip_edges()
-	if addr == "":
-		realm_status.text = "Type the realm address first."
-		return
-	remember("realm", addr)
-	remember("port", int(port_edit.text))
-	realm_status.text = "Connecting to %s ..." % addr
-	connect_requested.emit(addr, int(port_edit.text))
-
-
-# ------------------------------------------------------------------ login / register
-
-func _build_auth() -> void:
-	var p := _center_panel(600, 520)
-	screens["auth"] = p
-	var v := _vbox(p, 14)
-	auth_title = UITheme.title("Enter the Realm", 34)
-	auth_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(auth_title)
-	auth_realm = _text("", 15, UITheme.GOLD_DIM)
-	auth_realm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(auth_realm)
-	v.add_child(UITheme.divider())
-	var g := GridContainer.new()
-	g.columns = 2
-	g.add_theme_constant_override("h_separation", 12)
-	g.add_theme_constant_override("v_separation", 10)
-	v.add_child(_centered(g))
-	user_edit = LineEdit.new()
-	user_edit.max_length = 16
-	user_edit.text = str(_cfg.get_value("client", "user", ""))
-	_field(g, "Name", user_edit)
-	pass_edit = LineEdit.new()
-	pass_edit.secret = true
-	pass_edit.text_submitted.connect(func(_t): _submit_auth())
-	_field(g, "Password", pass_edit)
-	pass2_edit = LineEdit.new()
-	pass2_edit.secret = true
-	pass2_edit.text_submitted.connect(func(_t): _submit_auth())
-	var l2 := _text("Confirm", 18, UITheme.GOLD, false)
-	g.add_child(l2)
-	pass2_edit.custom_minimum_size = Vector2(300, 38)
-	g.add_child(pass2_edit)
-	pass2_row = l2
-	auth_btn = _button("Log In", _submit_auth)
-	v.add_child(_centered(auth_btn))
-	auth_status = _text("", 16, Color(1, 0.6, 0.5))
-	auth_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(auth_status)
-	var h := HBoxContainer.new()
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.add_theme_constant_override("separation", 12)
-	auth_switch = _button("Create an account", func(): _set_registering(not registering), 240)
-	h.add_child(auth_switch)
-	h.add_child(_button("Change realm", func(): logout_requested.emit(), 200))
-	v.add_child(h)
-	var hint := _text("Names: 3-16 letters, numbers or _.  Passwords: at least 6 characters.", 14, UITheme.GOLD_DIM)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(hint)
-
-
-func _set_registering(on: bool) -> void:
-	registering = on
-	auth_title.text = "Create an Account" if on else "Enter the Realm"
-	auth_btn.text = "Register" if on else "Log In"
-	auth_switch.text = "I have an account" if on else "Create an account"
-	pass2_edit.visible = on
-	pass2_row.visible = on
-	auth_status.text = ""
-
-
-func _submit_auth() -> void:
-	var u := user_edit.text.strip_edges()
-	var pw := pass_edit.text
-	if u == "" or pw == "":
-		auth_status.text = "Enter your name and password."
-		return
-	if registering:
-		var err := Accounts.valid_name(u)
-		if err == "":
-			err = Accounts.valid_password(pw)
-		if err == "" and pw != pass2_edit.text:
-			err = "Passwords do not match."
-		if err != "":
-			auth_status.text = err
-			return
-	remember("user", u)
-	auth_status.text = "Please wait..."
-	if registering:
-		register_requested.emit(u, pw)
-	else:
-		login_requested.emit(u, pw)
-
-
-func auth_failed(message: String) -> void:
-	auth_status.text = message
-	pass_edit.text = ""
-	pass2_edit.text = ""
-
-
-# ------------------------------------------------------------------ offline practice
-
-func _build_solo() -> void:
-	var p := _center_panel(860, 720)
-	screens["solo"] = p
-	var v := _vbox(p, 12)
-	_header(v, "Offline Practice", "Pick a hero, then walk through the Outpost portal to face the dragon")
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	v.add_child(grid)
-	for cid in GameData.CLASS_ORDER:
-		grid.add_child(_class_card(cid, func(): solo_start.emit(cid, auto_check.button_pressed)))
-	auto_check = CheckBox.new()
-	auto_check.text = "Autopilot — let a bot play your class too"
-	auto_check.focus_mode = Control.FOCUS_NONE
-	v.add_child(_centered(auto_check))
-	var help := _text("WASD move · Space jump · 1-7 skills (7 = ground: click to place) · Right-drag camera · V view · " +
-		"Tab / click target · F1-F5 party · C stats · Enter chat", 14, UITheme.GOLD_DIM)
-	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(help)
-	v.add_child(_centered(_button("Back", func(): show_screen("realm"), 200)))
-
-
-func _class_card(cid: String, on_pick: Callable) -> Button:
-	var c: Dictionary = GameData.CLASSES[cid]
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(400, 110)
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_stylebox_override("normal", UITheme.slot())
-	b.add_theme_stylebox_override("hover", UITheme.slot(Color(0.85, 0.7, 0.35)))
-	b.add_theme_stylebox_override("pressed", UITheme.slot(Color(1, 0.9, 0.6)))
-	b.pressed.connect(on_pick)
-	var h := HBoxContainer.new()
-	h.set_anchors_preset(Control.PRESET_FULL_RECT)
-	h.offset_left = 12
-	h.offset_right = -12
-	h.offset_top = 10
-	h.offset_bottom = -10
-	h.add_theme_constant_override("separation", 12)
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(h)
-	h.add_child(_icon(cid, 80))
-	var v := VBoxContainer.new()
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(v)
-	v.add_child(UITheme.title(c["name"], 22, c["color"]))
-	for line in [[ROLE_NAMES.get(c["role"], ""), UITheme.GOLD_DIM], [c["desc"], UITheme.TEXT]]:
-		var l := _text(line[0], 15, line[1])
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_child(l)
-	return b
-
-
 func _icon(cid: String, size: float) -> TextureRect:
 	var icon := TextureRect.new()
 	if CLASS_ICONS.has(cid):
@@ -407,27 +320,598 @@ func _icon(cid: String, size: float) -> TextureRect:
 	return icon
 
 
-# ------------------------------------------------------------------ choose your hero (online)
+## A framed, clickable row: class icon, a title and up to two lines under it.
+func _slot_button(cid: String, title: String, title_c: Color, lines: Array, selected: bool, cb: Callable) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(0, 78)
+	b.focus_mode = Control.FOCUS_NONE
+	var hi := Color(1, 0.85, 0.45) if selected else Color(0, 0, 0, 0)
+	b.add_theme_stylebox_override("normal", UITheme.slot(hi))
+	b.add_theme_stylebox_override("hover", UITheme.slot(Color(0.85, 0.7, 0.35) if not selected else hi))
+	b.add_theme_stylebox_override("pressed", UITheme.slot(Color(1, 0.9, 0.6)))
+	b.pressed.connect(cb)
+	var h := HBoxContainer.new()
+	_anchor(h, 0, 0, 1, 1, 10, 6, -10, -6)
+	h.add_theme_constant_override("separation", 12)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(h)
+	h.add_child(_icon(cid, 56))
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 0)
+	h.add_child(v)
+	var t := UITheme.title(title, 21, title_c)
+	v.add_child(t)
+	for ln in lines:
+		var l := _text(String(ln[0]), 14, ln[1], false)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(l)
+	return b
 
-func _build_hero() -> void:
-	var p := _center_panel(860, 590)
-	screens["hero"] = p
-	var v := _vbox(p, 12)
-	_header(v, "Choose Your Hero", "The hero you walk the Outpost as and take into the raid")
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	v.add_child(grid)
-	for cid in GameData.CLASS_ORDER:
-		grid.add_child(_class_card(cid, func(): hero_chosen.emit(cid)))
+
+func _corner(parent: Control, c: Control, right: bool) -> void:
+	if right:
+		_anchor(c, 1, 1, 1, 1, -c.custom_minimum_size.x - 40, -c.custom_minimum_size.y - 36, -40, -36)
+	else:
+		_anchor(c, 0, 1, 0, 1, 40, -c.custom_minimum_size.y - 36, 40 + c.custom_minimum_size.x, -36)
+	parent.add_child(c)
+
+
+# ------------------------------------------------------------------ login
+
+func _build_login() -> void:
+	var L := _layer("login")
+	_shade(L, 300, 420)
+	var logo := UITheme.title("EMBERFALL", 104)
+	logo.add_theme_constant_override("outline_size", 12)
+	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_anchor(logo, 0, 0, 1, 0, 0, 46, 0, 170)
+	L.add_child(logo)
+	var tag := UITheme.title("Vyrathax stirs beneath the Ashen Causeway", 22, UITheme.GOLD_DIM)
+	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_anchor(tag, 0, 0, 1, 0, 0, 168, 0, 200)
+	L.add_child(tag)
+	# The login box, low and centred
+	var p := PanelContainer.new()
+	_anchor(p, 0.5, 1, 0.5, 1, -210, -470, 210, -96)
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	L.add_child(p)
+	var v := _vbox(p, 6)
+	auth_title = UITheme.title("Log In", 28)
+	auth_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(auth_title)
+	_caption(v, "Account Name")
+	user_edit = _edit()
+	user_edit.text = str(_cfg.get_value("client", "user", ""))
+	user_edit.text_submitted.connect(func(_t): pass_edit.grab_focus())
+	v.add_child(user_edit)
+	_caption(v, "Password")
+	pass_edit = _edit(true, 128)
+	pass_edit.text_submitted.connect(func(_t): _submit_auth())
+	v.add_child(pass_edit)
+	pass2_label = _text("Confirm Password", 15, UITheme.GOLD_DIM, false)
+	v.add_child(pass2_label)
+	pass2_edit = _edit(true, 128)
+	pass2_edit.text_submitted.connect(func(_t): _submit_auth())
+	v.add_child(pass2_edit)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 6)
+	v.add_child(gap)
+	auth_btn = _button("Log In", _submit_auth, 0, 48)
+	v.add_child(auth_btn)
+	auth_status = _text("", 15, RED)
+	auth_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(auth_status)
+	auth_switch = _button("Create Account", func(): _set_registering(not registering), 0, 34)
+	v.add_child(auth_switch)
+	# The realm, under the box
+	var rh := HBoxContainer.new()
+	rh.alignment = BoxContainer.ALIGNMENT_CENTER
+	rh.add_theme_constant_override("separation", 12)
+	_anchor(rh, 0.5, 1, 0.5, 1, -300, -84, 300, -46)
+	rh.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	L.add_child(rh)
+	login_realm = UITheme.title("", 17, UITheme.GOLD_DIM)
+	rh.add_child(login_realm)
+	rh.add_child(_button("Change Realm", func(): show_screen("realm"), 160, 34))
+	_corner(L, _button("Play Offline", _go_offline, 220, 46), false)
+	_corner(L, _button("Exit Game", func(): quit_requested.emit(), 180, 46), true)
+	var ver := _text("Emberfall  ·  the Prologue Isle", 13, UITheme.GOLD_DIM, false)
+	_anchor(ver, 0, 1, 0, 1, 42, -30, 400, -10)
+	L.add_child(ver)
+
+
+func _set_registering(on: bool) -> void:
+	registering = on
+	auth_title.text = "Create Account" if on else "Log In"
+	auth_btn.text = "Create Account" if on else "Log In"
+	auth_switch.text = "Back to Log In" if on else "Create Account"
+	pass2_edit.visible = on
+	pass2_label.visible = on
+	auth_status.text = ""
+
+
+## Log In: connect to the realm first if we aren't, then send the name and password.
+func _submit_auth() -> void:
+	var u := user_edit.text.strip_edges()
+	var pw := pass_edit.text
+	if u == "" or pw == "":
+		auth_status.text = "Enter your account name and password."
+		return
+	if registering:
+		var err := Accounts.valid_name(u)
+		if err == "":
+			err = Accounts.valid_password(pw)
+		if err == "" and pw != pass2_edit.text:
+			err = "Passwords do not match."
+		if err != "":
+			auth_status.text = err
+			return
+	remember("user", u)
+	_pending = [u, pw, registering]
+	auth_status.add_theme_color_override("font_color", UITheme.GOLD)
+	if Net.is_client() and Net.realm_address != "":
+		_send_pending()
+		return
+	auth_status.text = "Connecting to the realm..."
+	connect_requested.emit(str(_cfg.get_value("client", "realm", "10.10.10.30")),
+		int(_cfg.get_value("client", "port", Net.DEFAULT_PORT)))
+
+
+## (main: the realm answered the connection)
+func on_connected() -> void:
+	if _pending.size() > 0:
+		_send_pending()
+	else:
+		show_screen("login")
+
+
+func _send_pending() -> void:
+	var p := _pending
+	_pending = []
+	auth_status.text = "Logging in..."
+	if p[2]:
+		register_requested.emit(p[0], p[1])
+	else:
+		login_requested.emit(p[0], p[1])
+
+
+func auth_failed(message: String) -> void:
+	_pending = []
+	show_screen("login", message)
+
+
+func _go_offline() -> void:
+	offline = true
+	chars = _offline_chars()
+	sel = clampi(int(cfg_value("offline_sel", 0)), 0, maxi(chars.size() - 1, 0))
+	show_screen("chars" if not chars.is_empty() else "create")
+
+
+## (main: logged in) Character select on the realm's roster (it arrives right after login).
+func show_online_chars() -> void:
+	offline = false
+	chars = Net.my_chars.duplicate(true)
+	_select_last()
+	show_screen("chars" if not chars.is_empty() else "create")
+
+
+func _select_last() -> void:
+	sel = 0
+	var last := String(cfg_value("last_hero", ""))
+	for i in chars.size():
+		if String(chars[i]["name"]) == last:
+			sel = i
+
+
+# ------------------------------------------------------------------ change realm
+
+func _build_realm() -> void:
+	var p := _center_panel(520, 340)
+	screens["realm"] = p
+	var v := _vbox(p, 10)
+	_header(v, "Change Realm")
+	_caption(v, "Realm address")
+	realm_edit = _edit(false, 64)
+	realm_edit.text = str(_cfg.get_value("client", "realm", "10.10.10.30"))
+	realm_edit.placeholder_text = "e.g. 10.10.10.30"
+	v.add_child(realm_edit)
+	_caption(v, "Port")
+	port_edit = _edit(false, 6)
+	port_edit.text = str(_cfg.get_value("client", "port", Net.DEFAULT_PORT))
+	v.add_child(port_edit)
+	realm_status = _text("", 15, RED)
+	v.add_child(realm_status)
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 12)
-	hero_back = _button("Back to Outpost", func(): hub_requested.emit(), 220)
-	h.add_child(hero_back)
-	h.add_child(_button("Log Out", func(): logout_requested.emit(), 160))
+	h.add_child(_button("Save", _save_realm, 160))
+	h.add_child(_button("Cancel", func(): show_screen("login"), 160))
 	v.add_child(h)
+
+
+func _save_realm() -> void:
+	var addr := realm_edit.text.strip_edges()
+	if addr == "" or int(port_edit.text) <= 0:
+		realm_status.text = "Type the realm address and port."
+		return
+	remember("realm", addr)
+	remember("port", int(port_edit.text))
+	if Net.is_client():
+		Net.leave()   # (the next Log In connects to the new realm)
+	show_screen("login")
+
+
+# ------------------------------------------------------------------ character select
+
+func _build_chars() -> void:
+	var L := _layer("chars")
+	_shade(L, 130, 230)
+	chars_where = UITheme.title("", 20, UITheme.GOLD_DIM)
+	chars_where.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_anchor(chars_where, 0, 0, 1, 0, 0, 22, 0, 52)
+	L.add_child(chars_where)
+	# The roster, right
+	var p := PanelContainer.new()
+	_anchor(p, 1, 0, 1, 1, -440, 80, -40, -110)
+	L.add_child(p)
+	var v := _vbox(p, 8)
+	var t := UITheme.title("Your Heroes", 30)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	v.add_child(UITheme.divider())
+	var sc := ScrollContainer.new()
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(sc)
+	chars_list = VBoxContainer.new()
+	chars_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chars_list.add_theme_constant_override("separation", 6)
+	sc.add_child(chars_list)
+	v.add_child(UITheme.divider())
+	create_btn = _button("Create New Hero", func(): show_screen("create"), 0)
+	v.add_child(create_btn)
+	delete_btn = _button("Delete Hero", _ask_delete, 0, 34)
+	v.add_child(delete_btn)
+	# The chosen hero's name and Enter World, bottom centre
+	var c := VBoxContainer.new()
+	c.alignment = BoxContainer.ALIGNMENT_END
+	c.add_theme_constant_override("separation", 4)
+	_anchor(c, 0.5, 1, 0.5, 1, -240, -230, 240, -36)
+	c.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	L.add_child(c)
+	sel_name = UITheme.title("", 40)
+	sel_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	c.add_child(sel_name)
+	sel_sub = UITheme.title("", 18, UITheme.GOLD_DIM)
+	sel_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	c.add_child(sel_sub)
+	enter_btn = _button("Enter World", _enter_world, 360, 58)
+	enter_btn.add_theme_font_size_override("font_size", 24)
+	c.add_child(_centered(enter_btn))
+	auto_check = CheckBox.new()
+	auto_check.text = "Autopilot (a bot plays your hero)"
+	auto_check.focus_mode = Control.FOCUS_NONE
+	c.add_child(_centered(auto_check))
+	chars_status = _text("", 15, RED)
+	chars_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	c.add_child(chars_status)
+	_corner(L, _button("Back", _chars_back, 180, 46), false)
+	# Delete confirmation, over everything
+	confirm_box = PanelContainer.new()
+	_anchor(confirm_box, 0.5, 0.5, 0.5, 0.5, -230, -110, 230, 110)
+	confirm_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	confirm_box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	confirm_box.visible = false
+	L.add_child(confirm_box)
+	var cv := _vbox(confirm_box, 14)
+	confirm_label = _text("", 18)
+	confirm_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cv.add_child(confirm_label)
+	var ch := HBoxContainer.new()
+	ch.alignment = BoxContainer.ALIGNMENT_CENTER
+	ch.add_theme_constant_override("separation", 12)
+	ch.add_child(_button("Delete", _delete_hero, 160))
+	ch.add_child(_button("Keep", func(): confirm_box.visible = false, 160))
+	cv.add_child(ch)
+
+
+func _refresh_chars() -> void:
+	chars_where.text = "Offline  ·  your heroes on this computer" if offline else \
+		"Realm %s  ·  %s" % [Net.realm_address, Net.my_name]
+	for c in chars_list.get_children():
+		c.queue_free()
+	sel = clampi(sel, 0, maxi(chars.size() - 1, 0))
+	for i in chars.size():
+		var h: Dictionary = chars[i]
+		var cls: Dictionary = GameData.CLASSES.get(String(h["class"]), GameData.CLASSES["warden"])
+		var idx := i
+		chars_list.add_child(_slot_button(String(h["class"]), String(h["name"]), cls["color"],
+			[["%s  ·  %s" % [cls["name"], ROLE_NAMES.get(cls["role"], "")], UITheme.TEXT], [HOME.get_slice(",", 0), UITheme.GOLD_DIM]],
+			i == sel, func(): _select(idx)))
+	var any := not chars.is_empty()
+	create_btn.disabled = chars.size() >= MAX_CHARS
+	create_btn.text = "Create New Hero" if chars.size() < MAX_CHARS else "Roster Full (%d)" % MAX_CHARS
+	delete_btn.disabled = not any
+	enter_btn.disabled = not any
+	auto_check.visible = offline
+	if any:
+		var h: Dictionary = chars[sel]
+		var cls: Dictionary = GameData.CLASSES.get(String(h["class"]), {})
+		sel_name.text = String(h["name"])
+		sel_name.add_theme_color_override("font_color", cls.get("color", UITheme.GOLD))
+		sel_sub.text = "%s  ·  %s  ·  %s" % [cls.get("name", ""), ROLE_NAMES.get(cls.get("role", ""), ""), HOME]
+	else:
+		sel_name.text = ""
+		sel_sub.text = "Create a hero to begin."
+
+
+func _select(i: int) -> void:
+	sel = i
+	_refresh_chars()
+	preview_changed.emit(String(chars[sel]["class"]))
+
+
+func _enter_world() -> void:
+	if sel >= chars.size():
+		return
+	var h: Dictionary = chars[sel]
+	remember("last_hero", String(h["name"]))
+	if offline:
+		remember("offline_sel", sel)
+	chars_status.text = ""
+	play_requested.emit(h.duplicate(), offline and auto_check.button_pressed)
+
+
+func _chars_back() -> void:
+	if offline:
+		offline = false
+		show_screen("login")
+	else:
+		logout_requested.emit()
+
+
+func _ask_delete() -> void:
+	if sel >= chars.size():
+		return
+	var h: Dictionary = chars[sel]
+	confirm_label.text = "Delete %s the %s?\nThis cannot be undone." % [h["name"],
+		GameData.CLASSES.get(String(h["class"]), {}).get("name", "hero")]
+	confirm_box.visible = true
+
+
+func _delete_hero() -> void:
+	confirm_box.visible = false
+	var nm := String(chars[sel]["name"])
+	if offline:
+		var list := _offline_chars().filter(func(c): return String(c["name"]) != nm)
+		remember("offline_chars", list)
+		chars = list
+		sel = maxi(sel - 1, 0)
+		if chars.is_empty():
+			show_screen("create")
+		else:
+			_refresh_chars()
+			preview_changed.emit(String(chars[sel]["class"]))
+	else:
+		chars_status.text = "Deleting..."
+		Net.request("delete_char", [nm])
+
+
+## The realm's answer to a roster change (or the roster right after login).
+func _on_chars(list: Array, err: String) -> void:
+	if offline:
+		return
+	var had := chars.map(func(c): return String(c["name"]))
+	chars = list.duplicate(true)
+	if screens["create"].visible:
+		if err != "":
+			create_status.text = err
+			return
+		# The new hero: select it and go back to the roster
+		for i in chars.size():
+			if not had.has(String(chars[i]["name"])):
+				sel = i
+		show_screen("chars")
+		return
+	if screens["chars"].visible:
+		if had.is_empty() and chars.size() > 0:
+			_select_last()
+		show_screen("chars" if not chars.is_empty() else "create", err)
+
+
+## Offline: keep where this hero stands ([x, y, z, facing]) with it in client.cfg.
+func set_offline_pos(hero: String, pos: Array) -> void:
+	var list := _offline_chars()
+	for h in list:
+		if String(h["name"]) == hero:
+			h["pos"] = pos
+	remember("offline_chars", list)
+	for h in chars:
+		if String(h["name"]) == hero:
+			h["pos"] = pos
+
+
+func _offline_chars() -> Array:
+	var v = cfg_value("offline_chars", [])
+	return (v as Array).duplicate(true) if v is Array else []
+
+
+# ------------------------------------------------------------------ character create
+
+func _build_create() -> void:
+	var L := _layer("create")
+	_shade(L, 130, 230)
+	var t := UITheme.title("Create a Hero", 40)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_anchor(t, 0, 0, 1, 0, 0, 20, 0, 70)
+	L.add_child(t)
+	# Classes, left
+	var lp := PanelContainer.new()
+	_anchor(lp, 0, 0, 0, 1, 40, 80, 420, -110)
+	L.add_child(lp)
+	var lv := _vbox(lp, 8)
+	var lt := UITheme.title("Class", 28)
+	lt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lv.add_child(lt)
+	lv.add_child(UITheme.divider())
+	class_list = VBoxContainer.new()
+	class_list.add_theme_constant_override("separation", 6)
+	lv.add_child(class_list)
+	# The class's story and skills, right
+	var rp := PanelContainer.new()
+	_anchor(rp, 1, 0, 1, 1, -440, 80, -40, -110)
+	L.add_child(rp)
+	var rv := _vbox(rp, 8)
+	info_name = UITheme.title("", 34)
+	info_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rv.add_child(info_name)
+	info_role = UITheme.title("", 18, UITheme.GOLD_DIM)
+	info_role.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rv.add_child(info_role)
+	rv.add_child(UITheme.divider())
+	info_desc = _text("", 17)
+	rv.add_child(info_desc)
+	var sk := UITheme.title("Skills", 22)
+	rv.add_child(sk)
+	info_skills = _text("", 16, UITheme.TEXT)
+	rv.add_child(info_skills)
+	# Name and Create, bottom centre
+	var c := VBoxContainer.new()
+	c.alignment = BoxContainer.ALIGNMENT_END
+	c.add_theme_constant_override("separation", 6)
+	_anchor(c, 0.5, 1, 0.5, 1, -230, -190, 230, -36)
+	c.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	L.add_child(c)
+	var nh := HBoxContainer.new()
+	nh.add_theme_constant_override("separation", 8)
+	c.add_child(nh)
+	name_edit = _edit(false, 12)
+	name_edit.placeholder_text = "Name your hero"
+	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_edit.text_submitted.connect(func(_t): _create_hero())
+	nh.add_child(name_edit)
+	var dice := _button("Random", func(): name_edit.text = random_name(), 110, 40)
+	dice.tooltip_text = "Pick a random name"
+	nh.add_child(dice)
+	var cb := _button("Create Hero", _create_hero, 360, 54)
+	cb.add_theme_font_size_override("font_size", 22)
+	c.add_child(_centered(cb))
+	create_status = _text("", 15, RED)
+	create_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	c.add_child(create_status)
+	create_back = _button("Back", func(): show_screen("chars"), 180, 46)
+	_corner(L, create_back, false)
+	var lo := _button("Log In Screen", func():
+		if offline:
+			offline = false
+			show_screen("login")
+		else:
+			logout_requested.emit(), 200, 46)
+	_corner(L, lo, true)
+
+
+func _pick_class(cid: String) -> void:
+	create_class = cid
+	for ch in class_list.get_children():
+		ch.queue_free()
+	for k in GameData.CLASS_ORDER:
+		var cls: Dictionary = GameData.CLASSES[k]
+		var key: String = k
+		class_list.add_child(_slot_button(k, cls["name"], cls["color"], [[ROLE_NAMES.get(cls["role"], ""), UITheme.GOLD_DIM]],
+			k == cid, func(): _pick_class(key)))
+	var c: Dictionary = GameData.CLASSES[cid]
+	info_name.text = c["name"]
+	info_name.add_theme_color_override("font_color", c["color"])
+	info_role.text = "%s  ·  %s" % [ROLE_NAMES.get(c["role"], ""), RESOURCE_NAMES.get(c["resource"], "")]
+	info_desc.text = String(c["desc"])
+	var names: Array = []
+	for aid in c["abilities"]:
+		names.append("•  " + String(GameData.ABILITIES.get(aid, {}).get("name", aid)))
+	info_skills.text = "\n".join(names)
+	if screens.has("create") and screens["create"].visible:
+		preview_changed.emit(cid)
+
+
+func _create_hero() -> void:
+	var nm := Accounts.hero_case(name_edit.text)
+	var err := Accounts.valid_hero_name(nm)
+	if err != "":
+		create_status.text = err
+		return
+	if offline:
+		var list := _offline_chars()
+		if list.size() >= MAX_CHARS:
+			create_status.text = "You have %d heroes already. Delete one first." % MAX_CHARS
+			return
+		for h in list:
+			if String(h["name"]).to_lower() == nm.to_lower():
+				create_status.text = "You already have a hero called %s." % nm
+				return
+		list.append({"name": nm, "class": create_class})
+		remember("offline_chars", list)
+		chars = list
+		sel = list.size() - 1
+		show_screen("chars")
+	else:
+		create_status.add_theme_color_override("font_color", UITheme.GOLD)
+		create_status.text = "Asking the realm..."
+		Net.request("create_char", [nm, create_class])
+
+
+## A fantasy name from two syllables (Aelwyn, Brannoc, Ysolde...).
+static func random_name() -> String:
+	var a := ["Ael", "Bran", "Cael", "Dor", "Ely", "Fen", "Gar", "Hal", "Isol", "Jor", "Kael", "Lor", "Mira", "Nor",
+		"Ory", "Per", "Quel", "Ros", "Syl", "Tor", "Ul", "Vael", "Wyn", "Yso", "Zan"]
+	var b := ["wyn", "noc", "dris", "ith", "ra", "vyn", "eth", "ande", "ric", "wen", "dor", "lin", "mar", "is", "ael",
+		"orn", "ia", "ek", "ryn", "da"]
+	return a[randi() % a.size()] + b[randi() % b.size()]
+
+
+# ------------------------------------------------------------------ game menu (Esc in the open world)
+
+func _build_game_menu() -> void:
+	var p := _center_panel(400, 520)
+	screens["game_menu"] = p
+	var v := _vbox(p, 10)
+	var t := UITheme.title("Game Menu", 32)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	gm_hero = UITheme.title("", 17, UITheme.GOLD_DIM)
+	gm_hero.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(gm_hero)
+	v.add_child(UITheme.divider())
+	v.add_child(_button("Return to Game", func(): hub_requested.emit(), 0, 46))
+	gm_party = _button("War Party", func():
+		if Net.logged_in:
+			show_screen("party")
+		else:
+			solo_raid_requested.emit(), 0, 46)
+	v.add_child(gm_party)
+	var settings := _button("Settings", func(): pass, 0, 46)
+	settings.disabled = true
+	settings.tooltip_text = "Coming soon"
+	v.add_child(settings)
+	v.add_child(UITheme.divider())
+	v.add_child(_button("Character Select", func(): char_select_requested.emit(), 0, 46))
+	v.add_child(_button("Log Out", func(): logout_requested.emit(), 0, 46))
+	v.add_child(_button("Exit Game", func(): quit_requested.emit(), 0, 46))
+
+
+func _refresh_game_menu() -> void:
+	var nm := String(cfg_value("last_hero", ""))
+	var cid := ""
+	if Net.main != null and Net.main.hub != null and Net.main.hub.player != null:
+		nm = Net.main.hub.player.unit_name
+		cid = Net.main.hub.player.class_id
+	var cls: Dictionary = GameData.CLASSES.get(cid, {})
+	gm_hero.text = "%s  ·  %s" % [nm, cls.get("name", "")] if cid != "" else nm
+	gm_party.text = "War Party" if Net.logged_in else "Face the Dragon (with bots)"
+	gm_party.tooltip_text = "Form or join a party for the raid." if Net.logged_in else \
+		"Practice the raid against Vyrathax with four bots. You come back here afterwards."
 
 
 # ------------------------------------------------------------------ war party window (online)
@@ -492,16 +976,15 @@ func _refresh_party() -> void:
 		_show_my_party()
 	else:
 		_show_party_list()
-	party_foot.add_child(_button("Change Hero", func(): show_screen("hero"), 180))
-	party_foot.add_child(_button("Back to Outpost", func(): hub_requested.emit(), 200))
-	party_foot.add_child(_button("Log Out", func(): logout_requested.emit(), 140))
+	party_foot.add_child(_button("Game Menu", func(): show_screen("game_menu"), 180))
+	party_foot.add_child(_button("Return to Game", func(): hub_requested.emit(), 200))
 	if visible and screens.has("rejoin") and screens["rejoin"].visible and not Net.can_rejoin() \
 			and (Net.main == null or Net.main.world == null):
 		# Still on the rejoin screen but the raid ended meanwhile
 		if _in_hub():
 			hub_requested.emit()
 		else:
-			show_screen("hero")
+			show_online_chars()
 
 
 func _show_party_list() -> void:
@@ -644,11 +1127,11 @@ func _build_rejoin() -> void:
 	var bh := HBoxContainer.new()
 	bh.alignment = BoxContainer.ALIGNMENT_CENTER
 	bh.add_theme_constant_override("separation", 12)
-	rejoin_hub_btn = _button("Go to the Outpost", func(): hub_requested.emit(), 240)
+	rejoin_hub_btn = _button("Not Now", func(): hub_requested.emit(), 240)
 	bh.add_child(rejoin_hub_btn)
 	bh.add_child(_button("Log Out", func(): logout_requested.emit(), 160))
 	v.add_child(bh)
-	var hint := _text("You can also rejoin later through the Outpost portal while the raid lasts.", 14, UITheme.GOLD_DIM)
+	var hint := _text("You can also rejoin later from the War Party window (Esc) while the raid lasts.", 14, UITheme.GOLD_DIM)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(hint)
 

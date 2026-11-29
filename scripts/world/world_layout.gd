@@ -16,6 +16,8 @@ static var _zones: Array = []   # [{spec..., z0, z1, zc}]
 
 
 static func zones() -> Array:
+	if PrologueData.active():
+		return []   # (the prologue replaced the generated zones)
 	if _zones.is_empty():
 		var z := CAUSEWAY_END
 		for spec in WorldData.ZONES:
@@ -118,6 +120,8 @@ static func _smooth(pts: Array) -> PackedVector2Array:
 
 ## Smoothed road centre lines (Catmull-Rom through each road's waypoints, a point every ~4 m).
 static func roads() -> Array:
+	if PrologueData.active():
+		return []   # (the prologue's roads are its own: PrologueData.layout)
 	if _roads.is_empty():
 		for r in WorldData.ROADS:
 			var a := place(String(r["from"]))
@@ -137,6 +141,21 @@ static func shapes() -> Array:
 		_shapes.append({"t": "circle", "c": Vector2.ZERO, "r": HubWorld.WALK_RADIUS})
 		_shapes.append({"t": "rect", "r": Rect2(-HubWorld.ROAD_HALF, HubWorld.WALK_RADIUS - 10.0,
 			HubWorld.ROAD_HALF * 2.0, CAUSEWAY_END + 18.0 - HubWorld.WALK_RADIUS)})
+		if PrologueData.active():
+			# The prologue: its villages and roads are the "developed" ground (paths, map, scenery rules);
+			# where heroes may walk comes from its terrain (walkable())
+			for v in PrologueData.layout.get("villages", []):
+				_shapes.append({"t": "circle", "c": v["centre"], "r": VillageGen.R})
+			for r in PrologueData.layout.get("roads", []):
+				var pts: PackedVector2Array = r["pts"]
+				if pts.size() < 2:
+					continue
+				var i := 0
+				while i < pts.size() - 1:
+					var j := mini(i + 8, pts.size() - 1)
+					_shapes.append({"t": "seg", "a": pts[i], "b": pts[j], "r": float(r["hw"]) + 1.0})
+					i = j
+			return _shapes
 		for r in zone_rects():
 			_shapes.append({"t": "rect", "r": r})
 		var f := farm_c()
@@ -222,6 +241,8 @@ static var _cn: FastNoiseLite
 
 ## Metres inland from the coastline at a hub-local point (negative out at sea).
 static func coast_d(x: float, z: float) -> float:
+	if PrologueData.active() and z >= PrologueData.rect.position.y:
+		return PrologueData.coast_d(x, z)
 	if _cn == null:
 		_cn = FastNoiseLite.new()
 		_cn.seed = 31
@@ -234,12 +255,17 @@ static func coast_d(x: float, z: float) -> float:
 ## from them (so the coast isn't a ruler-straight line along the lava).
 static func land_z(x: float) -> float:
 	if _cn == null:
-		coast_d(0.0, 0.0)
+		_cn = FastNoiseLite.new()
+		_cn.seed = 31
+		_cn.frequency = 0.007
+		_cn.fractal_octaves = 3
 	return LAND_Z + (_cn.get_noise_2d(x * 2.5, 977.0) * 0.5 + 0.5) * 14.0 * smoothstep(48.0, 80.0, absf(x))
 
 
 ## May a hero stand here? Anywhere on the island's land, and on the developed ground north of it.
 static func walkable(x: float, z: float) -> bool:
+	if PrologueData.active():   # the prologue's island (dry land, shallow rivers, bridges); no Outpost or causeway
+		return PrologueData.walkable(x, z)
 	if z >= land_z(x) and coast_d(x, z) >= SHORE_WALK:
 		return true
 	if walk_dist(x, z) > DF_CELL * 1.5:   # (the field says it's well off the developed ground)
@@ -253,6 +279,9 @@ static func walkable(x: float, z: float) -> bool:
 static func nearest_walkable(p: Vector2) -> Vector2:
 	if walkable(p.x, p.y):
 		return p
+	if PrologueData.active():
+		var a := PrologueData.nearest_walkable(p)
+		return a if a.x < INF and walkable(a.x, a.y) else p
 	var q := p
 	for i in 4:   # (walk up the coast's gradient to SHORE_WALK inland)
 		q.y = maxf(q.y, land_z(q.x))
@@ -291,6 +320,8 @@ static func _nearest_dev(p: Vector2) -> Vector2:
 ## The map's extent (hub-local x/z rect around everything, plus hills).
 static func bounds(pad := 260.0) -> Rect2:
 	var r := Rect2(-HubWorld.WALK_RADIUS, -HubWorld.WALK_RADIUS, HubWorld.WALK_RADIUS * 2.0, HubWorld.WALK_RADIUS * 2.0)
+	if PrologueData.active():
+		r = r.merge(PrologueData.rect.grow(-pad))
 	for s in shapes():
 		match String(s["t"]):
 			"circle":

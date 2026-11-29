@@ -1,77 +1,250 @@
+<div align="center">
+
 # Emberfall
 
-A small co-op fantasy RPG for macOS and Windows, made with Godot 4.7 and GDScript.
-Explore a painted island of farms, forests and jungle. Start on a burning farm, walk the Ashen Causeway north to
-the Emberfall Outpost, gather a war party, then face **Vyrathax, the Cinder Tyrant**, a giant three-phase fire dragon. Play solo with bots or with friends on a realm.
+**A lightweight open-world raid RPG, in the spirit of the classic MMORPGs.**
 
-![The raid: the party fights the giant dragon Vyrathax](docs/media/raid.gif)
+Walk a hand-painted island from village to village, gather a war party, and bring down
+**Vyrathax, the Cinder Tyrant**, a three-phase fire dragon, solo with bots or with friends on your own realm.
+
+![Godot 4.7](https://img.shields.io/badge/Godot-4.7-478cbf?logo=godotengine&logoColor=white)
+![GDScript](https://img.shields.io/badge/GDScript-100%25-355570)
+![macOS | Windows](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-555)
+![Co-op](https://img.shields.io/badge/co--op-5%20heroes-c0392b)
+
+![Walking up Emberleaf's brick street into the low autumn sun](docs/media/journey.webp)
+
+*Walking up Emberleaf's herringbone street into the autumn sun.
+[Watch the full journey: woods, village and bridge (video) →](docs/media/journey.mp4)*
+
+[Download](#download-and-play) · [The World](#the-prologue-isle) · [Heroes](#heroes) · [The Raid](#the-raid) ·
+[Play Online](#play-together) · [Roadmap](#roadmap) · [Design Doc](DESIGN.md)
+
+</div>
+
+---
+
+## Why Emberfall
+
+The best memories of the old MMORPGs are the long walk to the dungeon, the village at the crossroads, the
+party wiping on the last pull and trying again. Emberfall keeps that and leaves out the rest: no grind,
+no install, no subscription. It's a small, fast game you can host yourself, built entirely in Godot and
+GDScript.
+
+- **An open world, not a menu.** One continuous island with four villages, rivers, a stone bridge, forests,
+  mountains with lookouts, and the sea all round. No loading screens once you're in.
+- **A real raid.** A giant dragon with three phases, telegraphed ground attacks, adds, an interruptible
+  cataclysm and a hard enrage, tuned for five heroes. Empty seats are filled by bots that tank, heal and dodge.
+- **Made by code, painted by hand.** Terrain, rivers, roads, villages, houses, gardens and decorations are
+  generated from a seed and a palette, then dressed with hand-painted textures and models.
+- **Play your way.** Solo with four bots offline, or online on a realm you run with your friends: accounts,
+  a roster of heroes, war parties, chat and rejoin after a disconnect.
+
+## A walk across the island
+
+<table>
+<tr>
+<td width="50%"><img src="docs/media/woods.webp" alt="Walking through the dreaming woods past a sunbeam"></td>
+<td width="50%"><img src="docs/media/bridge.jpg" alt="Crossing the stone bridge over the deep river"></td>
+</tr>
+<tr>
+<td><em>The dreaming woods: sunbeams pour through gaps in the canopy and light the road.</em></td>
+<td><em>The only way over the deep river: the old stone bridge.</em></td>
+</tr>
+</table>
+
+Roads run two to four minutes' walk from one village to the next. They wind over the hills, ford the
+shallow streams and cross the deep river at the bridge. Every biome has its own air: golden haze in the
+autumn woods, mist and fireflies under the dreaming trees, warm light over the meadows.
+
+[**▶ The village tour (video)**](docs/media/tour.mp4): a slow flight over all four villages.
+
+## The Prologue Isle
+
+![The world map of the Prologue Isle](docs/media/map.jpg)
+
+*The whole island on the world map (**M** in game). New heroes start in Millbrook, in the south.*
+
+Every village is generated from the same rules, but each has its own **theme**: what its houses are built of,
+what its roofs are, what its streets are paved with, its lantern, its decorations and its gardens.
 
 | | |
 |---|---|
-| ![Brannoc's farm under attack](docs/media/farm.gif) | ![Walking the Ashen Causeway to the Outpost](docs/media/causeway.gif) |
-| *Brannoc's farm: drive off the Cinderbound raiders* | *The Ashen Causeway: from the farm's daylight to the Outpost's ash* |
-| ![Skill effects](docs/media/skills.gif) | ![Realm select screen](docs/media/title.jpg) |
-| *Skills: Frost Storm, Mortal Blow, Steel Cyclone, Sundering Blow* | *Realm select* |
-| ![Sunbeams through the oak woods](docs/media/sunbeam.jpg) | ![Sunbeam in the Thornwood jungle](docs/media/jungle.jpg) |
-| *Sunbeams pour through the oak canopy and light the ground* | *Thornwood: misty jungle shade* |
-| ![The shore of the island](docs/media/shore.jpg) | ![Walking up a hill](docs/media/hills.jpg) |
-| *The island's shore* | *Feet planted on the hills* |
+| ![Millbrook](docs/media/millbrook.jpg) | ![Hollowmere](docs/media/hollowmere.jpg) |
+| **Millbrook, the Harvest Hamlet.** Timber-framed wattle-and-daub cottages, plank barns, deep golden thatch, dirt lanes, hay carts, scarecrows and cabbage patches. | **Hollowmere, the Shepherd's Hold.** Fieldstone and whitewash under blue-grey slate, flagstone lanes, dry-stone walls, wool bales, herb beds. |
+| ![Emberleaf](docs/media/emberleaf.jpg) | ![Glimmerwood](docs/media/glimmerwood.jpg) |
+| **Emberleaf, the Cider Town.** Red brick and ochre plaster under deep-red clay tiles, herringbone brick streets, copper lamps, cider presses, a pumpkin patch and an orchard. | **Glimmerwood, the Moonstone Grove.** Pale moonstone halls under teal fish-scale roofs, hex-paved streets with glowing seams, crystal lanterns, rune stones, moonflowers. |
 
-![Cursors: arrow, sword over enemies, rune ring for ground skills](docs/media/cursors.png)
+![Glimmerwood's square at night](docs/media/square.jpg)
 
-- **Design doc:** [DESIGN.md](DESIGN.md) covers stats, every skill, boss phases and bot AI.
-- **All numbers:** `scripts/data/game_data.gd`. Balancing means editing that file.
+*Glimmerwood's square. Every lamp, brazier and crystal casts its own small light, with a few motes, embers or
+sparkles drifting round it.*
 
-## What's in the game
+### How the world is made
 
-- **A painted island.** Hand-painted ground, grass and flowers, dirt roads, oak and pine forests, the village of
-  Millbrook and the Thornwood jungle, with beaches and sea all round. Walk anywhere on land; press **M** for the
-  world map (there's a minimap too).
-- **Living air.** Each area has its own mood: golden light over the farms, green-gold under the oaks, mist and
-  fireflies in the jungle. Seeds drift, leaves fall, and sunbeams break through the forest canopy.
-- **Heroes walk the hills** with their feet planted on the slope, and the cursor matches the game: a gilded arrow,
-  a sword over enemies and a rune ring for ground skills.
-- **One open world.** Brannoc's farm, the Ashen Causeway across the lava sea and the Emberfall Outpost form one
-  continuous map: no loading between them. The sky changes from a clear day over the farm to ash and fire over the
-  Outpost as you walk, and each zone's name appears as you enter it.
-- **A starting quest.** New heroes arrive on the farm road while Cinderbound zealots and Ember Whelps burn the farm.
-  Talk to Farmer Brannoc, drive off the raiders, defeat their leader Firebrand Kael, then follow the road north to
-  the Outpost. After that, you start in the Outpost.
-- **Five classes:** Warden (tank), Arms Warden (greatsword DPS), Oracle (healer), Blademaster (rogue) and
-  Arcanist (frost mage). Heroes are rigged, animated characters with real weapons and shields.
-- **The raid:** a giant dragon with three phases, flame breath, meteors, whelps and a final inferno, for 5 heroes
-  (bots fill empty seats).
-- **Online:** an Outpost shared with everyone on the realm, war parties, chat, rejoining after a disconnect.
+Nothing on the island is placed by hand. A seed and a set of palettes produce everything:
+
+```
+palette ─► terrain ─► rivers ─► roads ─► village sites ─► plots ─► buildings ─► decoration ─► ground & trees
+            fBm +     springs   A* with    the best       houses     one         lanterns,       painted ground,
+            erosion   to sea,   grade cost ground for     along the  parametric  gardens,        biome trees,
+            and       bridges,  (switch-   a village,     roads, fit house       fences and      grass, sunbeams
+            biomes    fords     backs)     a watchtower   to slope   recipe      props by theme
+```
+
+- **The palette rule.** Every biome and every village has a palette of at least 20 colours, and everything
+  is drawn only from it. Textures are painted as *tones*, and a shader picks the colour from the palette, so a
+  new village is a new palette and a new theme, not new art.
+- **Houses that look lived in.** One recipe builds every house, inn and watchtower: sharp, bevelled or round
+  corners, gable, hip or cone roofs, jettied upper floors, timber frames. Then an age field makes them
+  crooked: walls belly out, ridges sag, towers lean.
+- **Hand-made details.** 48 decorations and garden crops are modelled by script in Blender, ten for each
+  village (seven for the town and three for its paths) plus their crops, all coloured by the village palette.
+- **Painted light.** Biome moods grade the sky, sun, haze and volumetric fog. Sunbeams pour through gaps in
+  the canopy along the woodland roads.
+
+Full write-up: [docs/PROCGEN.md](docs/PROCGEN.md).
+
+## Heroes
+
+| Class | Role | Resource | Plays like |
+|---|---|---|---|
+| **Warden** | Tank | Rage | Charge in, slam with the shield, hold the dragon with taunts and cooldowns. |
+| **Arms Warden** | Melee DPS | Rage | Two-handed greatsword: gash, sunder and cleave. |
+| **Oracle** | Healer | Mana | Heal, shield, and raise the fallen. |
+| **Blademaster** | Melee DPS | Energy + combo | Build combo points, spend them on finishers, interrupt the cataclysm. |
+| **Arcanist** | Ranged DPS | Mana | Frost and fire from afar, blink, counterspell, ground-targeted storms. |
+
+Seven skills each, with rigged and animated characters, real weapons and shields, and a skill effect for
+every ability. Every number lives in [`scripts/data/game_data.gd`](scripts/data/game_data.gd) and the full
+rules are in the [design doc](DESIGN.md).
+
+![Skill effects: Frost Storm, Mortal Blow, Steel Cyclone, Sundering Blow](docs/media/skills.gif)
+
+## The Raid
+
+![The raid: the party fights the giant dragon Vyrathax](docs/media/raid.gif)
+
+**Vyrathax, the Cinder Tyrant.** 340,000 health, a six-minute enrage, three phases:
+
+1. **The Tyrant Wakes.** Rending claws on the tank, a flame-breath cone, a tail lash behind, burning pools underfoot.
+2. **Sky of Ash.** The dragon takes to the sky. Meteors rain on marked heroes and waves of Ember Whelps attack.
+3. **Final Inferno.** Every ability, faster, with party-wide fire pulses and a **Cataclysm** that wipes the
+   raid unless someone interrupts it.
+
+Tanks hold aggro with taunts, healers keep everyone up, and everyone moves out of the fire. Bots play every
+role, so you can practise alone.
+
+## Play together
+
+<table>
+<tr>
+<td width="33%"><img src="docs/media/login.jpg" alt="Login"></td>
+<td width="33%"><img src="docs/media/heroes.jpg" alt="Character select"></td>
+<td width="33%"><img src="docs/media/create.jpg" alt="Create a hero"></td>
+</tr>
+<tr>
+<td><em>Log in to your realm, or play offline.</em></td>
+<td><em>Up to six heroes per account.</em></td>
+<td><em>Pick a class and name your hero.</em></td>
+</tr>
+</table>
+
+1. **Run a realm** with `./run.sh server`, or join a friend's. Accounts live on the realm: passwords are
+   stored as salted PBKDF2-SHA256 hashes and the connection is DTLS-encrypted.
+2. **Log in** (or **Create Account**). The realm address is under **Change Realm**.
+3. **Choose a hero**, or create one. Hero names are unique on the realm.
+4. **Enter World.** You arrive where you last stood: the realm saves every hero's position, and after a
+   raid you're back where you joined it. Press **Enter** to chat with everyone on the realm.
+5. **Esc → War Party.** Create a party or join one. The leader adds bots, picks their classes and starts
+   the raid. Several parties can raid at once.
+6. **Dropped mid-fight?** Log in again: **Rejoin Raid** takes your hero back from the bot that held it.
+
+Offline works the same way: your heroes and their positions are kept on your computer, and **Esc → Face
+the Dragon** starts the raid with four bots.
+
+## Roadmap
+
+Emberfall grows in layers: first a world worth walking through, then reasons to walk through it.
+
+**Done**
+- [x] Procedural terrain: fBm, ridges, hydraulic and thermal erosion, biomes, mountains with lookouts
+- [x] Trees: fantasy species per biome (willow, elder, parasol, savanna, crook), recoloured by palette
+- [x] Rivers: springs to the sea, a deep river with a stone bridge, shallow fords
+- [x] Villages: four themed villages built from one parametric recipe, aged and fitted to the slopes
+- [x] Ambience: per-biome moods, painted sky, volumetric fog, sunbeams through the canopy
+- [x] Light: every lamp, brazier and crystal lights its surroundings, with subtle particles
+- [x] Decoration: 40 themed decorations, gardens and crops, themed paving and building materials
+- [x] The raid, five classes, bots, online realms, MMO-style login and hero roster, saved positions
+
+**Next**
+- [ ] **Mountains and terrain:** more realistic, more beautiful mountains, cliffs and valleys
+- [ ] **Biome art:** models and ground textures for each biome, and a richer 3D ground layer (grass,
+      flowers, stones)
+- [ ] **Decoration along the paths:** waystones, fences, carts and shrines on the roads between villages
+- [ ] **Trader huts, phase one:** huts along the roads with a merchant NPC who sells to heroes
+- [ ] **Trader huts, phase two:** step inside; with items, weapons and armour, heroes repair their gear there
+- [ ] **Story:** a storyline across the villages that leads to the Ashen Causeway and the dragon
+- [ ] **Monsters:** creatures in the wild between the villages *(coming soon)*
+- [ ] **Kingdom generation:** castles, towns and kingdoms generated by the same pipeline as the villages
 
 ## Download and play
 
-Get the latest build from the [Releases page](https://github.com/vitvara/emberfall/releases): no install needed.
+Get the latest build from the [Releases page](https://github.com/vitvara/emberfall/releases). There's
+nothing to install.
 
-- **Windows:** download `Emberfall-windows.zip`, unzip it and run `Emberfall.exe`. Keep the `.dll` next to the
-  `.exe` (it's the terrain library). If SmartScreen warns, click **More info → Run anyway**.
-- **macOS:** download `Emberfall-macos.dmg`, open it and drag `Emberfall.app` to Applications. The first time,
-  **right-click → Open** (or System Settings → Privacy & Security → **Open Anyway**), because the app isn't notarized.
-  If macOS says the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Emberfall.app` once.
+- **Windows:** download `Emberfall-windows.zip`, unzip it and run `Emberfall.exe`. Keep the `.dll` next to
+  the `.exe` (it's the terrain library). If SmartScreen warns, click **More info → Run anyway**.
+- **macOS:** download `Emberfall-macos.dmg`, open it and drag `Emberfall.app` to Applications. The first
+  time, **right-click → Open** (or System Settings → Privacy & Security → **Open Anyway**), because the app
+  isn't notarized. If macOS says the app is damaged, run
+  `xattr -dr com.apple.quarantine /Applications/Emberfall.app` once.
 
-Then pick **Offline Practice** to play solo with bots, or connect to a realm (below).
+### Controls
+
+| | |
+|---|---|
+| Move · jump · camera | **WASD** · **Space** · right-drag to turn, mouse wheel to zoom, **V** to switch view |
+| Target | left-click or **Tab** · **F1–F5** for party members |
+| Skills | **1–7** (7 is a ground skill: click to place it) · hover a button for its tooltip |
+| Windows | **C** character sheet · **M** world map · **Enter** chat · **F** answer a dialog |
+| Esc | Game menu: War Party, Character Select, Log Out, Exit (in a raid: Surrender, Quit) |
+
+**Aggro:** a taunt (the Warden's Challenging Shout) holds a monster on the tank for 20 s. Without one, a
+monster attacks whoever has dealt it the most damage.
 
 ## Run from source
 
 ```sh
-./run.sh            # play
-./run.sh editor     # open in the Godot editor
-./run.sh server          # dedicated party server on port 24565 (no window)
+./run.sh                  # play
+./run.sh editor           # open in the Godot editor
+./run.sh server           # dedicated realm on port 24565 (no window)
 ./run.sh sim arcanist 5   # headless balance test: 5 all-bot fights
 ```
 
-Godot is installed at `~/Applications/Godot.app`. Set `GODOT=/path/to/Godot` to use a different copy.
+Godot 4.7 is expected at `~/Applications/Godot.app`; set `GODOT=/path/to/Godot` to use another copy.
+
+**Rebuild the world** (it's baked to `assets/world/prologue/`, shared by clients and the realm):
+
+```sh
+Godot --headless --path . --script res://scripts/procgen/dev/bake_prologue.gd   # about a minute
+```
+
+**Rebuild the art** (Blender scripts paint the textures and build the models):
+
+```sh
+blender -b --python-exit-code 1 -P art/tex/building.py          # building tone textures
+blender -b --python-exit-code 1 -P art/tex/terrain.py           # ground and paving
+blender -b --python-exit-code 1 -P art/models/village_decor.py  # decorations and crops
+blender -b --python-exit-code 1 -P art/models/building_kit.py   # doors, windows, chimneys, signs
+```
 
 ### Art packs (not in this repo)
 
-Characters, animations, nature and farm buildings come from [Quaternius](https://quaternius.com) packs. Some of their
-licences don't allow sharing the raw files, so they're git-ignored and only ship inside the game builds. Without them
-the game still runs, with simple shapes instead. To get the full look from source, download the free (Standard)
-versions and copy their glTF/GLB exports into `assets/models/quaternius/`:
+Characters, animations, nature and some props come from [Quaternius](https://quaternius.com) packs. Some of
+their licences don't allow sharing the raw files, so they're git-ignored and ship only inside the game
+builds. Without them the game still runs, with simple shapes instead. To get the full look from source,
+download the free (Standard) versions and copy their glTF/GLB exports into `assets/models/quaternius/`:
 
 | Pack | Copy into |
 |---|---|
@@ -90,103 +263,60 @@ After `--`:
 
 | Flag | What it does |
 |---|---|
+| `--prologue=<class> [--at=<village>\|bridge\|ford\|lookout0\|x,z]` | Start on the island as a new hero, anywhere |
+| `--prologuebot [--pshots=<dir>]` | A bot walks the whole island road and reports leg times, stuck spots and FPS |
 | `--autostart=<class> [--autoplay]` | Start the raid right away (bots can play your hero) |
-| `--hub=<class>` | Start in the Outpost |
-| `--farm=<class> [--farmbot] [--farmstage=leader\|saved]` | Start the farm quest fresh; `--farmbot` plays it by itself |
-| `--hubtrain[=<skill>]` | Stand at the training dummies and repeat a skill |
-| `--at=x,z` | Put the hero at that spot of the open world |
-| `--walkup[=<speed>] [--walkcam=<radians> --walkdist=<m>]` | Walk the hero up the nearest hill (negative speed: down) with a side camera |
-| `--map` | Open the world map |
+| `--menu=<screen>`, `--menu=demo [--sel=N]` | Open a menu screen; `demo` shows character select with sample heroes |
+| `--orbit=<village>[,r,h,deg/s,start,up] --clean` | A camera circling a village (speed 0 for a still), UI hidden |
+| `--walkshot=woods\|village\|bridge [--walkvillage=<id>] --clean` | The hero walks a stretch of road with a film camera |
 | `--herocam=x,y,z`, `--cam=x,y,z,lx,ly,lz` | Fixed camera following the hero, or at a world position |
-| `--screenshot=<file.png> --shot-at=<sec> [--shots=N --shot-every=<sec>]` | Screenshots (and frame series) |
+| `--screenshot=<file.png> --shot-at=<sec> [--shot-after-load=<sec>] [--shots=N --shot-every=<sec>]` | Screenshots and frame series (they wait for the world to load) |
+| `--uitest=<port> [--shots=<dir>]`, `--uitestoff` | Front-end round trip against a local realm (register, heroes, positions, raid), or offline |
 | `--perf [--perfoff=fx,shadow,terrain,glow,lights,grass,atmos,rays]` | Print FPS, draw calls and triangles; switch parts off to compare |
-| `--fxtest=<skill_id>`, `--speed=4`, `--zoom=6` | Loop a skill's visuals, speed up time, camera distance |
+| `--fxtest=<skill_id>`, `--speed=4`, `--zoom=6` | Loop a skill's visuals, speed up time, set the camera distance |
 
-## Playing together
-
-1. Run a realm: `./run.sh server` (or use ours, see below).
-2. Players start the game, type the **realm address** and click **Connect**. The game remembers the last one.
-3. **Log in**, or click **Create an account** (name: 3-16 letters, numbers or `_`; password: 6+ characters).
-   Accounts live on the realm. Passwords are stored as salted PBKDF2-SHA256 hashes, and the connection is
-   DTLS-encrypted.
-4. **Choose your hero** (any class, duplicates are fine). A new hero starts on Brannoc's farm (the farm quest runs
-   in your own game); once it's done you arrive in the **Outpost**, where you see everyone logged in to the realm.
-   Press **Enter** to chat.
-5. Walk through the **raid portal** (or press **Esc**) to open the **War Party** window: **Create Party**, or
-   **Join** one from the list. Each party has 5 seats; **Change Hero** switches your class.
-6. The party leader (marked ♛) can **Add Bot** on empty seats and set each bot's class, and is the only one who
-   can **Start Raid**. Seats still empty at the start get bots that fill a missing tank or healer first. Several
-   parties can raid at the same time.
-7. After the fight the leader picks **Retry** or **Back to Outpost**. If someone disconnects mid-fight, a bot
-   takes over their character.
-8. **Crashed or dropped?** Start the game, connect and log in again. The **Raid in Progress** screen offers
-   **Rejoin Raid**, which takes your hero back from the bot. You can also rejoin through the portal while the raid lasts.
-9. **Esc** in a raid opens the game menu: **Resume**, **Settings** (coming soon), **Surrender** (starts a party
-   vote; a majority of connected players must agree within 30 s, then the party returns to the Outpost) and **Quit Game**.
-
-**Aggro:** a taunt (the Warden's Challenging Shout) holds a monster on the tank for 20 s. Without a taunt, a
-monster attacks whoever has dealt it the most damage, so tanks must keep taunting.
-
-**Offline Practice** on the realm screen is the solo mode with bots.
-
-## Our realm
-
-The party server runs privately and is reached over Cloudflare WARP. Turn WARP on, type realm `10.10.10.30`,
-then log in or register. Ask the host for access.
-
-## Controls
-
-WASD to move · Space to jump · 7 = ground skill (click to place) · right-drag to turn the camera · V to switch camera view · mouse wheel to zoom · left-click or Tab to target ·
-F1–F5 to target party members · 1–7 for skills · C for the character sheet · M for the world map · F to answer a quest dialog ·
-Esc for the game menu (or to cancel ground targeting). Hover over a skill button to see its tooltip.
+Smooth clips come from Godot's movie mode, e.g.
+`Godot --path . --write-movie out/f.png --fixed-fps 30 -- --prologue=warden --walkshot=woods --clean --quit-at=18`.
 
 ## Code map
 
-| File | What it does |
+| Path | What it does |
 |---|---|
 | `scripts/data/game_data.gd` | Class stats, skills, auras and boss numbers |
-| `scripts/core/unit.gd` | Combatant: stats, casting, cooldowns, auras, damage, aggro (taunt lock, damage table) |
-| `scripts/core/raid_world.gd` | Fight loop, unit lists, events, meters, floating text |
-| `scripts/core/hazard.gd` | Ground telegraphs (circles and cones) |
-| `scripts/ai/bot_brain.gd` | Tank, healer, melee and ranged bot AI |
-| `scripts/ai/dragon_brain.gd` | Boss phases and abilities |
-| `scripts/ai/whelp_brain.gd` | Raid add AI |
-| `scripts/ai/mob_brain.gd` | Open-world monsters: aggro groups, chase, leash, steering around obstacles |
+| `scripts/core/` | Combat: units (stats, casting, auras, aggro), the raid loop, ground telegraphs, ground skills |
+| `scripts/ai/` | Bot AI for every role, the dragon's phases, whelps, open-world monsters |
 | `scripts/player/player_controller.gd` | Input, camera, targeting |
-| `scripts/ui/hud.gd` | Menu, frames, action bar, meters, end screen |
-| `scripts/visuals/models.gd` | Mesh and material helpers, and the model factory |
-| `scripts/visuals/char_model.gd` | Rigged character (race head + outfit + animation tree with action layers) |
-| `scripts/visuals/hero_rig.gd` | Hero visuals: animation choice, weapons, skill poses, effects (falls back to built-in shapes without the art packs) |
-| `scripts/visuals/hero_ik.gd` | Skeleton modifier: spine twist and arm IK after the animation |
-| `scripts/visuals/mob_rig.gd` | Animated monsters and NPCs (torches, weapons) |
-| `scripts/visuals/weapon_models.gd` | Mounts weapon and shield models in the hand |
-| `scripts/visuals/dragon_rig.gd` | Jointed dragon and whelp models and their animations |
-| `scripts/visuals/dragon_skin.gd` | Puts the sculpted boss model on the dragon rig and copies its pose to the model's bones every frame |
-| `scripts/visuals/vfx.gd` | Particle and mesh effects library |
-| `scripts/visuals/skill_fx.gd` | Maps each skill and boss event to its animation and effects |
-| `scripts/visuals/projectile.gd` | Spell missiles and falling meteors |
-| `scripts/visuals/weapon_trail.gd` | Glowing swing trails on weapons |
-| `scripts/core/ground_zone.gd` | Mouse-placed ground skills (Frost Storm, Poison Bomb, Sanctuary) |
-| `scripts/main.gd` | Arena, menus and modes (solo, online client, dedicated server), headless sim, dev flags |
-| `scripts/net/net.gd` | Networking autoload: accounts, Outpost sync, war parties (one raid each), chat, player input, snapshots and events |
-| `scripts/ui/menu_ui.gd` | Realm, login, Choose Your Hero, War Party window, rejoin screen |
-| `scripts/world/hub_world.gd` | The open world: Outpost camp, raid portal, Ashen Causeway, zones, day/night sky, other players, chat |
-| `scripts/world/farm_region.gd` | Brannoc's farm: scenery, raiders, the quest and its dialog |
-| `scripts/world/world_terrain.gd` | Terrain3D hills and painted paths; the causeway road |
-| `scripts/world/hub_controller.gd` | Walking the Outpost (movement and camera) |
-| `scripts/world/world_layout.gd` | The island's coastline and where you can walk |
-| `scripts/world/world_map.gd` | World map (M) and minimap |
-| `scripts/world/atmosphere.gd` | Moods by area (haze, fog, light), drifting seeds, leaves, fireflies and sunbeams |
-| `scripts/world/ground_cover.gd` | Grass and flower tufts streamed round the camera |
-| `scripts/ui/cursors.gd` | The painted mouse cursors |
-| `art/tex/`, `art/models/` | Scripts that paint the textures and build the trees and props (run with Blender) |
-| `scripts/world/env_kit.gd` | Shared scenery pieces (stone, rocks, lava sea, volcanoes, braziers) |
-| `scripts/ui/ui_theme.gd` | Medieval UI kit generated in code (iron frames, crimson buttons, parchment, bars) |
-| `shaders/` | Shield bubble, lava, portal vortex, dragon skin, grass, leaves, sea, sunbeams, sky |
-| `addons/terrain_3d/` | [Terrain3D](https://github.com/TokisanGames/Terrain3D) 1.1, MIT |
-| `addons/road-generator/` | [Godot Road Generator](https://github.com/TheDuckCow/godot-road-generator) 0.9.5, MIT |
-| `assets/models/weapons/` | Medieval Weapons Pack by Quaternius, CC0 |
-| `assets/models/dragon/` | Boss model "DRAGO" by Oscar Creativo, CC BY 4.0 (see its CREDITS.md); client only |
-| `assets/icons/` | Skill icons from game-icons.net, CC BY 3.0 (see its CREDITS.md) |
-| `assets/icon/` | App icon (`emberfall_icon.svg` source, `.icns` for macOS, `.ico` for Windows) |
-| `assets/fonts/` | Cinzel and IM Fell English, SIL Open Font License |
+| `scripts/main.gd` | Modes (offline, online client, dedicated realm), the menu backdrop, headless sim, dev flags |
+| `scripts/net/net.gd` | Networking: accounts and heroes, saved positions, the shared world, war parties, chat, raid sync |
+| `scripts/net/accounts.gd` | Realm accounts (PBKDF2) and each account's heroes |
+| `scripts/ui/menu_ui.gd` | Login, Change Realm, character select and create, game menu, War Party window, rejoin |
+| `scripts/ui/loading_screen.gd` | The loading screen, which lifts only when every village is built |
+| `scripts/ui/hud.gd`, `ui_theme.gd`, `cursors.gd` | Raid HUD, the medieval UI kit generated in code, painted cursors |
+| `scripts/procgen/terrain_gen.gd` | Heightmaps: fBm, ridges, erosion, flow, site scores |
+| `scripts/procgen/road_gen.gd` | Roads: A* with grade cost, smoothing, carving, stairs |
+| `scripts/procgen/village_gen.gd` | Village layout: main roads, lanes, the square, plots, fitting houses to the slope |
+| `scripts/procgen/building_gen.gd` | The parametric house, inn, tower and well, with palette materials and the age field |
+| `scripts/procgen/village_themes.gd` | Village themes: materials, paving, lanterns, decorations, gardens, lights |
+| `scripts/procgen/village_decor.gd` | Places the gardens, lanterns and decorations |
+| `scripts/procgen/prologue_gen.gd` | The island: route, terrain, rivers, roads, villages, ground and trees (baked) |
+| `scripts/procgen/palettes.gd` | Every biome's and village's palette |
+| `scripts/world/prologue_world.gd`, `prologue_data.gd` | The baked island in the game: villages, trees, water, bridge, lights |
+| `scripts/world/hub_world.gd` | The open world: loading, other players, chat, sky |
+| `scripts/world/world_terrain.gd` | Terrain3D ground, biome and paving textures |
+| `scripts/world/atmosphere.gd` | Moods, haze, fog, drifting seeds and leaves, fireflies, sunbeams |
+| `scripts/world/world_map.gd`, `ground_cover.gd` | World map and minimap, grass and flower tufts |
+| `scripts/visuals/` | Rigged heroes and monsters, weapons, the dragon, skill effects, projectiles, trails |
+| `shaders/` | Palette ramp, leaves, rivers, sea, lava, sky, sunbeams, shields, portal |
+| `art/tex/`, `art/models/` | Blender scripts that paint textures and build trees, houses, decorations |
+
+## Credits
+
+| | |
+|---|---|
+| [Terrain3D](https://github.com/TokisanGames/Terrain3D) 1.1 | MIT (`addons/terrain_3d/`) |
+| [Godot Road Generator](https://github.com/TheDuckCow/godot-road-generator) 0.9.5 | MIT (`addons/road-generator/`) |
+| Medieval Weapons Pack by Quaternius | CC0 (`assets/models/weapons/`) |
+| Boss model "DRAGO" by Oscar Creativo | CC BY 4.0, see `assets/models/dragon/CREDITS.md` (client only) |
+| Skill icons from game-icons.net | CC BY 3.0, see `assets/icons/CREDITS.md` |
+| Cinzel and IM Fell English | SIL Open Font License (`assets/fonts/`) |
+| Characters, animations, nature, props | [Quaternius](https://quaternius.com) (git-ignored, in builds only) |

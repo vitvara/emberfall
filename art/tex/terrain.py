@@ -132,6 +132,98 @@ def sand(rng):
     return P.finish(col, h, rough=0.95, light=0.45, cavity=0.35, bump=2.0)
 
 
+# ------------------------------------------------------------------ village paving (VillageThemes path kinds)
+# Painted in neutral greys/browns: the game re-colours them by luminance from the village palette
+# (WorldTerrain._path_textures), so what matters here is the tone: joints darkest, faces mid to light.
+
+def _lat(x, y):
+    return ((x + y) % 2 == 0) & ((x - y) % 4 == 0)
+
+
+def brick_path(rng):
+    """Herringbone brick (Emberleaf): 2:1 bricks, 8 brick-lengths per tile, pillowy faces, each brick its
+    own shade, deep joints with a little soil and moss."""
+    u = N / 16.0                                              # one unit = half a brick (period 4 units)
+    y, x = np.mgrid[0:N, 0:N].astype(np.float32) / u
+    cx, cy = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
+    # Which brick owns each cell: H bricks on the lattice (1,1),(2,-2) cover (o, o+(1,0)); V bricks at
+    # o+(-1,0) cover (o, o+(0,1))
+    ox = np.zeros_like(cx)
+    oy = np.zeros_like(cy)
+    hor = np.zeros(cx.shape, bool)
+    for dx, dy, hv, m in [(0, 0, True, _lat(cx, cy)), (-1, 0, True, _lat(cx - 1, cy)),
+                          (0, 0, False, _lat(cx + 1, cy)), (0, -1, False, _lat(cx + 1, cy - 1))]:
+        ox = np.where(m, cx + dx, ox)   # (exactly one of the four owns each cell)
+        oy = np.where(m, cy + dy, oy)
+        hor = np.where(m, hv, hor)
+    w = np.where(hor, 2.0, 1.0)
+    hh = np.where(hor, 1.0, 2.0)
+    lx = x - ox
+    ly = y - oy
+    d = np.minimum(np.minimum(lx, w - lx), np.minimum(ly, hh - ly)) * u   # px to the brick's edge
+    bid = (ox * 7919 + oy * 104729 + hor * 13) % 9973
+    shade = np.asarray(rng.random(9973), np.float32)[bid]
+    fine = P.noise(N, 3, rng)
+    h = P.smooth(d, 2.0, 11.0) * (0.85 + 0.15 * shade) * (0.92 + 0.08 * fine)
+    chips = P.smooth(P.noise(N, 5, rng), 0.84, 0.9)
+    h = P.norm(h * (1.0 - chips * 0.5))
+    pal = P.ramp([(0.0, "#5a3a2a"), (0.5, "#8c5a40"), (1.0, "#b8805c")])
+    col = pal(np.clip(shade * 0.65 + fine * 0.25 + P.noise(N, 40, rng) * 0.2, 0, 1))
+    gaps = 1.0 - P.smooth(d, 1.0, 4.0)
+    col = P.mix(col, P.ramp([(0.0, "#1e1610"), (1.0, "#34261a")])(fine), gaps)
+    return P.finish(col, h, rough=0.85, light=0.7, cavity=0.75, bump=4.0)
+
+
+def flagstone(rng):
+    """Big irregular flagstones (Hollowmere): flat, slightly tilted slabs, worn soft edges, dark soil joints."""
+    f1, f2, ids, cell = P.voronoi(N, 36, rng, jitter=0.9)
+    edge = (f2 - f1) / cell
+    tone = P.per_cell(ids, rng)
+    lift = P.per_cell(ids, rng) * 0.15
+    fine = P.noise(N, 3, rng)
+    h = P.smooth(edge, 0.02, 0.12) * (0.82 + lift + 0.06 * fine)
+    h = P.norm(h)
+    pal = P.ramp([(0.0, "#4a4844"), (0.5, "#6c6964"), (1.0, "#949089")])
+    col = pal(np.clip(tone * 0.6 + fine * 0.2 + P.noise(N, 30, rng) * 0.25, 0, 1))
+    gaps = 1.0 - P.smooth(edge, 0.0, 0.05)
+    col = P.mix(col, P.ramp([(0.0, "#1a1712"), (1.0, "#2e2a20")])(fine), gaps)
+    return P.finish(col, h, rough=0.88, light=0.7, cavity=0.75, bump=4.0)
+
+
+def hexpave(rng):
+    """Moonstone hexes (Glimmerwood): a hex lattice of softly domed pavers, the joints the darkest tone
+    (the game maps it to the palette's glow colour), a few cracked or sunk tiles."""
+    cols, rows = 10, 12
+    pts = []
+    for j in range(rows):
+        for i in range(cols):
+            pts.append(((i + 0.5 * (j % 2) + 0.5) * N / cols, (j + 0.5) * N / rows))
+    f1 = np.full((N, N), 1e12, np.float32)
+    f2 = np.full((N, N), 1e12, np.float32)
+    ids = np.zeros((N, N), np.int32)
+    for k, (px, py) in enumerate(pts):
+        dd = P._wrap_d(N, px, py)
+        closer = dd < f1
+        f2 = np.where(closer, f1, np.minimum(f2, dd))
+        ids = np.where(closer, k, ids)
+        f1 = np.where(closer, dd, f1)
+    f1, f2 = np.sqrt(f1), np.sqrt(f2)
+    cell = N / cols
+    edge = (f2 - f1) / cell
+    tone = P.per_cell(ids, rng)
+    sunk = (P.per_cell(ids, rng) > 0.9).astype(np.float32)
+    fine = P.noise(N, 3, rng)
+    h = P.smooth(edge, 0.03, 0.2) * (1.0 - 0.15 * (f1 / cell) ** 2) * (1.0 - 0.25 * sunk) * (0.94 + 0.06 * fine)
+    h = P.norm(h)
+    pal = P.ramp([(0.0, "#6a6870"), (0.5, "#8e8c96"), (1.0, "#b4b2bc")])
+    col = pal(np.clip(tone * 0.55 + fine * 0.2 + P.noise(N, 40, rng) * 0.25, 0, 1))
+    gaps = 1.0 - P.smooth(edge, 0.0, 0.07)
+    col = P.mix(col, np.broadcast_to(P.hexc("#0c0c10"), col.shape), gaps)
+    return P.finish(col, h, rough=0.8, light=0.6, cavity=0.4, bump=4.0)
+
+
+EXTRA = [("brick_path", brick_path), ("flagstone", flagstone), ("hexpave", hexpave)]   # not Terrain3D's base 8
+
 TEXTURES = [  # (name, maker): the order is Terrain3D's texture ids (WorldTerrain.Tex)
     ("grass", grass), ("dirt", dirt), ("rock", rock), ("ash", ash),
     ("moss", moss), ("forest", forest_floor), ("cobble", cobble), ("sand", sand),
@@ -142,10 +234,10 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     previews = []
     only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []   # e.g. `-- sand`: build just these
-    for i, (name, fn) in enumerate(TEXTURES):
+    for i, (name, fn) in enumerate(TEXTURES + EXTRA):
         if only and name not in only:
             continue
-        alb, nrm = fn(np.random.default_rng(100 + i))
+        alb, nrm = fn(np.random.default_rng(100 + i if i < len(TEXTURES) else 200 + i))
         P.save_png(os.path.join(OUT, name + "_alb.png"), alb)
         P.save_png(os.path.join(OUT, name + "_nrm.png"), nrm)
         previews.append(alb[::4, ::4, :3])

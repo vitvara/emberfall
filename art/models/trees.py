@@ -593,4 +593,5 @@ def main():
     preview(shown)
 
 
-main()
+if __name__ == "__main__":   # (art/models/fantasy_trees.py imports the helpers)
+    main()

@@ -61,6 +61,7 @@ var moved_this_tick := false
 var crit_streak := 0
 var vy := 0.0
 var grounded := true
+var flying := false   # (dev: the debug orb flies free: no ground, no walk limits)
 # Networking
 var net_id := -1
 var owner_peer := 0        # 0 = bot / AI
@@ -257,7 +258,9 @@ func tick(delta: float) -> void:
 	_tick_auras(delta)
 	if not alive:
 		return
-	if not dash.is_empty():
+	if flying:
+		pass
+	elif not dash.is_empty():
 		_tick_dash(delta)
 	else:
 		tick_jump(delta)

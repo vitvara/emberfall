@@ -495,16 +495,16 @@ func _end_button(text: String, sig: Signal) -> void:
 	end_buttons.add_child(b)
 
 
-## Solo: Retry / Change class. Party leader: Retry / Back to Outpost. Members wait for the leader.
+## Solo: Retry / Return to the World. Party leader: Retry / Return to the World. Members wait for the leader.
 func configure_end_buttons() -> void:
 	for c in end_buttons.get_children():
 		c.queue_free()
 	if not Net.is_net():
 		_end_button("Retry", retry_requested)
-		_end_button("Change class", menu_requested)
+		_end_button("Return to the World", menu_requested)
 	elif Net.is_leader():
 		_end_button("Retry", retry_requested)
-		_end_button("Back to Outpost", lobby_requested)
+		_end_button("Return to the World", lobby_requested)
 		_end_button("Leave party", leave_requested)
 	else:
 		var l := _label("Waiting for the party leader...", 14, UITheme.GOLD_DIM)
@@ -773,7 +773,7 @@ func _refresh_menu() -> void:
 	surrender_btn.disabled = over
 	if not Net.is_net():
 		surrender_btn.text = "Surrender"
-		surrender_btn.tooltip_text = "Give up this attempt and pick a class again."
+		surrender_btn.tooltip_text = "Give up this attempt and return to the world."
 	elif Net.vote_state.get("active", false):
 		surrender_btn.text = "Vote Yes to Surrender" if not Net.i_voted() else "Surrender Vote Running"
 		surrender_btn.disabled = over or Net.i_voted()
@@ -792,12 +792,12 @@ func _confirm(text: String, yes_text: String, action: Callable) -> void:
 
 func _ask_surrender() -> void:
 	if not Net.is_net():
-		_confirm("Give up on Vyrathax and return to class selection?", "Surrender", func(): surrender_requested.emit())
+		_confirm("Give up on Vyrathax and return to the world?", "Surrender", func(): surrender_requested.emit())
 	elif Net.vote_state.get("active", false):
 		set_menu_open(false)
 		Net.request("vote", [true])
 	else:
-		_confirm("Start a vote to surrender?\nIf most of the party agrees within %d seconds, everyone returns to the Outpost." % int(Net.VOTE_TIME),
+		_confirm("Start a vote to surrender?\nIf most of the party agrees within %d seconds, everyone returns to the world." % int(Net.VOTE_TIME),
 			"Start Vote", func(): surrender_requested.emit())
 
 

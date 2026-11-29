@@ -16,6 +16,14 @@ func setup(w, u: Unit, auto: bool) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if blocked:
 		return
+	if OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo:
+		var kc := (event as InputEventKey).physical_keycode
+		if kc == KEY_F7:   # (dev) the debug orb
+			world.debug_toggle("orb")
+			return
+		if kc == KEY_F8:   # (dev) speed ×3
+			world.debug_toggle("speed")
+			return
 	if event is InputEventKey and event.pressed and not event.echo \
 			and (event as InputEventKey).physical_keycode == KEY_ESCAPE:
 		if ground_aid != "":

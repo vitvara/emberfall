@@ -24,6 +24,7 @@ signal rejoin_offered(info: Dictionary)
 signal vote_changed(state: Dictionary)
 signal hub_snapshot_received(ids: PackedInt32Array, data: PackedFloat32Array)
 signal notice_received(text: String)
+signal chars_received(chars: Array, err: String)   # client: my account's heroes (after login and every change)
 
 const DEFAULT_PORT := 24565
 const SNAPSHOT_RATE := 1.0 / 30.0  # raid: realm snapshots and client input, 30/s
@@ -42,6 +43,7 @@ const CHAT_HISTORY := 40
 var mode := "offline"  # offline | client | dedicated
 var my_name := ""
 var logged_in := false
+var my_chars: Array = []   # client: [{name, class, created}] from the realm
 var realm_address := ""
 ## What a client knows (each player gets their own copy):
 ##   roster:  {peer: [account name, hero class ("" until chosen)]}: everyone logged in to the realm
@@ -60,6 +62,8 @@ var _next_party := 1
 var _joined_at := {}   # peer -> seconds since start when they connected
 var _failed := {}      # peer -> failed login count
 var _hub_pos := {}     # peer -> [Vector3 pos, float rot] for players walking the Outpost
+const POS_SAVE_EVERY := 60.0
+var _pos_save_t := POS_SAVE_EVERY
 var _clock := 0.0
 var _snap_t := 0.0
 var _input_t := 0.0
@@ -233,6 +237,7 @@ func leave() -> void:
 	mode = "offline"
 	logged_in = false
 	my_name = ""
+	my_chars = []
 	_players.clear()
 	_parties.clear()
 	_joined_at.clear()
@@ -263,6 +268,7 @@ func _on_peer_disconnected(id: int) -> void:
 		return
 	_joined_at.erase(id)
 	_failed.erase(id)
+	_save_pos(id)   # (where they stood when they left: they come back there)
 	_hub_pos.erase(id)
 	if not _players.has(id):
 		return
@@ -359,6 +365,7 @@ func _welcome(id: int, nm: String) -> void:
 		if _away_slot(_parties[pid], nm) >= 0:
 			_players[id]["party"] = pid
 	auth_reply.rpc_id(id, true, "Welcome, %s!" % nm, nm)
+	_send_chars(id, "")
 	_server_chat("%s entered the realm." % nm)
 	_lobby_updated()
 	var info := rejoin_info(id)
@@ -377,7 +384,7 @@ func auth_reply(ok: bool, message: String, account_name: String) -> void:
 # ------------------------------------------------------------------ requests (client -> realm)
 
 ## request name -> number of arguments
-const _REQUESTS := {"set_hero": 1, "create_party": 0, "join_party": 1, "leave_party": 0, "set_bot": 2,
+const _REQUESTS := {"leave_world": 0, "list_chars": 0, "create_char": 2, "delete_char": 1, "play_char": 1, "set_hero": 1, "create_party": 0, "join_party": 1, "leave_party": 0, "set_bot": 2,
 	"set_bot_class": 2, "start": 0, "chat": 1, "retry": 0, "to_lobby": 0, "rejoin": 0, "surrender": 0, "vote": 1}
 
 
@@ -393,6 +400,81 @@ func req(method: String, args: Array) -> void:
 	if not is_server() or not _players.has(id) or _REQUESTS.get(method, -1) != args.size():
 		return
 	callv("_do_" + method, [id] + args)
+
+
+## The name a player shows as: the hero they play, else their account.
+func _disp(id: int) -> String:
+	var pl: Dictionary = _players.get(id, {})
+	var h := String(pl.get("hero", ""))
+	return h if h != "" else String(pl.get("name", "Adventurer"))
+
+
+## Keep where a player's hero stands in the open world (on their hero in accounts.json).
+func _save_pos(id: int) -> void:
+	if not _hub_pos.has(id) or not _players.has(id):
+		return
+	var h := String(_players[id].get("hero", ""))
+	if h == "":
+		return
+	var e: Array = _hub_pos[id]
+	var p: Vector3 = e[0]
+	accounts.set_char_pos(_players[id]["name"], h, [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01), snappedf(float(e[1]), 0.001)])
+
+
+## Character select: the hero leaves the open world (its place is kept), the roster comes back.
+func _do_leave_world(id: int) -> void:
+	_save_pos(id)
+	_hub_pos.erase(id)
+	_send_chars(id, "")
+
+
+func _send_chars(id: int, err: String) -> void:
+	chars_reply.rpc_id(id, accounts.chars(_players[id]["name"]), err)
+
+
+func _do_list_chars(id: int) -> void:
+	_send_chars(id, "")
+
+
+func _do_create_char(id: int, hero, cid) -> void:
+	if not (hero is String) or not (cid is String):
+		return
+	var err := accounts.add_char(_players[id]["name"], hero, cid)
+	if err == "":
+		print("[realm] %s made a hero: %s the %s" % [_players[id]["name"], Accounts.hero_case(hero), cid])
+	_send_chars(id, err)
+
+
+func _do_delete_char(id: int, hero) -> void:
+	if not (hero is String):
+		return
+	var pl: Dictionary = _players[id]
+	var err := ""
+	if String(pl.get("hero", "")).to_lower() == String(hero).to_lower() and int(pl["party"]) != 0:
+		err = "Leave your war party before deleting this hero."
+	else:
+		err = accounts.delete_char(pl["name"], hero)
+	_send_chars(id, err)
+
+
+## Enter the world as one of my heroes: its class and name.
+func _do_play_char(id: int, hero) -> void:
+	if not (hero is String):
+		return
+	var c := accounts.find_char(_players[id]["name"], hero)
+	if c.is_empty():
+		return
+	_save_pos(id)   # (the hero they played until now)
+	_hub_pos.erase(id)
+	_players[id]["hero"] = String(c["name"])
+	_do_set_hero(id, String(c["class"]))
+	_lobby_updated()
+
+
+@rpc("authority", "reliable")
+func chars_reply(list: Array, err: String) -> void:
+	my_chars = list
+	chars_received.emit(list, err)
 
 
 func _do_set_hero(id: int, cid) -> void:
@@ -424,7 +506,7 @@ func _do_create_party(id: int) -> void:
 	_parties[pid] = {"id": pid, "leader": id, "slots": slots, "in_raid": false, "world": null,
 		"vote": {}, "vote_cd": 0.0, "empty_t": 0.0}
 	pl["party"] = pid
-	_server_chat("%s formed a war party." % pl["name"])
+	_server_chat("%s formed a war party." % _disp(id))
 	_lobby_updated()
 
 
@@ -447,7 +529,7 @@ func _do_join_party(id: int, pid) -> void:
 		return
 	party["slots"][seat] = {"peer": id, "bot": false, "class": pl["class"], "away": ""}
 	pl["party"] = pid
-	_party_chat(party, "%s joined the party." % pl["name"])
+	_party_chat(party, "%s joined the party." % _disp(id))
 	_lobby_updated()
 
 
@@ -514,7 +596,7 @@ func _do_chat(id: int, text) -> void:
 	var t := String(text).strip_edges().substr(0, 200)
 	if t == "":
 		return
-	var nm: String = _players[id]["name"]
+	var nm := _disp(id)
 	for p in _players:
 		recv_chat.rpc_id(p, nm, t, Color(1, 0.92, 0.75))
 	chat_received.emit(nm, t, Color(1, 0.92, 0.75))
@@ -528,7 +610,9 @@ func _do_start(id: int) -> void:
 	party["in_raid"] = true
 	party["empty_t"] = 0.0
 	for p in _members(party):
+		_save_pos(p)       # (after the raid they come back to where they joined it)
 		_hub_pos.erase(p)  # raiders leave the Outpost
+		_send_chars(p, "")
 	_lobby_updated()
 	_party_chat(party, "The raid begins!")
 	print("[realm] party %d (%s) starts a raid with %d players" % [party["id"], _players[id]["name"], _members(party).size()])
@@ -626,7 +710,7 @@ func _do_rejoin(id: int) -> void:
 	s["bot"] = false
 	s["away"] = ""
 	_hub_pos.erase(id)
-	var roster: Array = main.world_peer_rejoined(party["world"], id, i, nm)
+	var roster: Array = main.world_peer_rejoined(party["world"], id, i, _disp(id))
 	party["empty_t"] = 0.0
 	start_raid.rpc_id(id, roster)
 	for ev in party["world"].catchup_events():
@@ -789,7 +873,7 @@ func _build_roster(party: Dictionary) -> Array:
 		var cid: String = s["class"] if s["class"] != "" else "blademaster"
 		var nm: String
 		if peer != 0:
-			nm = _players[peer]["name"] if _players.has(peer) else "Adventurer"
+			nm = _disp(peer) if _players.has(peer) else "Adventurer"
 		else:
 			nm = RaidWorld.bot_name(cid, name_idx) + " (bot)"
 		roster.append({"class": cid, "peer": peer, "name": nm})
@@ -823,7 +907,7 @@ func _sync_lobbies() -> void:
 	_dirty = false
 	var roster := {}
 	for p in _players:
-		roster[p] = [_players[p]["name"], _players[p]["class"]]
+		roster[p] = [_disp(p), _players[p]["class"]]
 	var list: Array = []
 	for pid in _parties:
 		var party: Dictionary = _parties[pid]
@@ -834,7 +918,7 @@ func _sync_lobbies() -> void:
 				filled += 1
 				classes.append(s["class"])
 		var lead := int(party["leader"])
-		list.append([pid, _players[lead]["name"] if _players.has(lead) else "?", _raid_peers(party).size(),
+		list.append([pid, _disp(lead) if _players.has(lead) else "?", _raid_peers(party).size(),
 			filled, party["in_raid"], classes])
 	for p in _players:
 		var mine: Dictionary = {}
@@ -1041,6 +1125,11 @@ func _process(delta: float) -> void:
 	_clock += delta
 	if is_server():
 		_server_tick(delta)
+		_pos_save_t -= delta
+		if _pos_save_t <= 0.0:   # (now and then, so a crashed realm loses little)
+			_pos_save_t = POS_SAVE_EVERY
+			for id in _hub_pos.keys():
+				_save_pos(id)
 		return
 	if main == null or main.world == null:
 		return

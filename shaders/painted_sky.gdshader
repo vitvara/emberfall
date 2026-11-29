@@ -11,6 +11,7 @@ uniform vec3 cloud_shade : source_color = vec3(0.66, 0.72, 0.84);
 uniform float cloud_cover : hint_range(0.0, 1.0) = 0.45;
 uniform float horizon_glow : hint_range(0.0, 2.0) = 0.6;
 uniform float sun_glow : hint_range(0.0, 2.0) = 0.5;
+uniform float sun_strength : hint_range(0.0, 2.0) = 1.0;   // scales the disc and its halo (HubWorld.GLARE)
 uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
 
 void sky() {
@@ -39,7 +40,7 @@ void sky() {
 	col += horizon_color * horizon_glow * 0.25 * (1.0 - smoothstep(0.0, 0.25, abs(h)));
 	if (LIGHT0_ENABLED) {
 		float disc = smoothstep(cos(LIGHT0_SIZE * 1.6), cos(LIGHT0_SIZE * 1.2), sd);
-		col += LIGHT0_COLOR * (disc * 6.0 + pow(sd, 40.0) * sun_glow + pow(sd, 6.0) * sun_glow * 0.15);
+		col += LIGHT0_COLOR * sun_strength * (disc * 6.0 + pow(sd, 40.0) * sun_glow + pow(sd, 6.0) * sun_glow * 0.15);
 	}
 	COLOR = col;
 }

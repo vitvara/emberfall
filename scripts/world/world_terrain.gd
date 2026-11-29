@@ -40,6 +40,10 @@ var _hgt := PackedFloat32Array()
 var _cover := PackedFloat32Array()
 var _edge := PackedFloat32Array()
 var _last := Vector3()           # base, overlay, blend of the last _control() call
+var _pcover := PackedFloat32Array()   # the prologue's baked cover: grass, edge per cell (interleaved)
+var _prect := Rect2()
+var _pw := 0
+var _ph := 0
 var _path_d := 0.0               # ...and its distance outside the nearest track's edge (< 0 on it)
 
 
@@ -67,12 +71,21 @@ static func _walk_dist(x: float, z: float) -> float:
 
 ## The hub-local x/z extent that gets heights and paint.
 static func area() -> Rect2:
+	if PrologueData.active():   # the prologue's island, and sea floor north of it to where the Outpost was
+		# (Terrain3D fills whole regions: left unset, the strip north of the island would be flat land at 0)
+		var pr := Rect2(PrologueData.rect.position.x, -120.0, PrologueData.rect.size.x,
+			PrologueData.rect.position.y + 120.0).merge(PrologueData.rect)
+		return Rect2(pr.position.snapped(Vector2.ONE * SPACING), pr.size.snapped(Vector2.ONE * SPACING))
 	var r := WorldLayout.bounds(AREA_PAD).intersection(Rect2(-320, -120, 1e6, 1e6))   # (nothing needed north of the lava)
 	return Rect2(r.position.snapped(Vector2.ONE * SPACING), r.size.snapped(Vector2.ONE * SPACING))
 
 
 ## Ground height (hub-local) at x, z: 0 on the developed ground, hills around it, then the coast.
 static func height(x: float, z: float) -> float:
+	if PrologueData.active():   # the baked prologue island; the lava floor north of it, the sea floor round it
+		if PrologueData.rect.has_point(Vector2(x, z)):
+			return PrologueData.height(x, z)
+		return -7.0 if z < PrologueData.rect.position.y else -9.0
 	_noise()
 	var d := _walk_dist(x, z)
 	var n1 := _n1.get_noise_2d(x, z) * 0.5 + 0.5
@@ -104,7 +117,7 @@ func build(world: HubWorld) -> void:
 	add_child(terrain)
 	terrain.material.world_background = Terrain3DMaterial.NONE
 	terrain.collision.mode = Terrain3DCollision.DISABLED
-	_set_textures()
+	setup_textures(terrain)
 	var area_r := area()
 	var w := int(area_r.size.x / SPACING)
 	var hgt := int(area_r.size.y / SPACING)
@@ -116,9 +129,17 @@ func build(world: HubWorld) -> void:
 	_hgt.resize(w * hgt)
 	_cover.resize(w * hgt)
 	_edge.resize(w * hgt)
+	# The prologue's island comes baked (PrologueGen.ground): copied in after the loop, which skips it
+	var pro := PrologueData.active()
+	var pr := Rect2i()
+	if pro:
+		pr = Rect2i(Vector2i((PrologueData.rect.position - area_r.position) / SPACING),
+			Vector2i(PrologueData.height_image().get_size()))
 	for py in hgt:
 		var z := area_r.position.y + py * SPACING
 		for px in w:
+			if pro and pr.has_point(Vector2i(px, py)):
+				continue
 			var x := area_r.position.x + px * SPACING
 			var h := height(x, z)
 			himg.set_pixel(px, py, Color(h, 0, 0, 1))
@@ -137,6 +158,19 @@ func build(world: HubWorld) -> void:
 				_edge[i] = clampf(4.0 * dirt * (1.0 - dirt), 0.0, 1.0)   # (round yards)
 			if _weight(Tex.ASH) > 0.2 or _weight(Tex.ROCK) > 0.5:
 				_edge[i] = 0.0
+	if pro:
+		himg.blit_rect(PrologueData.height_image(), Rect2i(Vector2i.ZERO, pr.size), pr.position)
+		var ctl := PrologueData.ground_image("control")
+		if ctl != null:
+			cimg.blit_rect(ctl, Rect2i(Vector2i.ZERO, pr.size), pr.position)
+		_hgt = himg.get_data().to_float32_array()
+		var cv := PrologueData.ground_image("cover")
+		if cv != null:
+			cv.convert(Image.FORMAT_RGF)
+			_pcover = cv.get_data().to_float32_array()
+		_prect = PrologueData.rect
+		_pw = pr.size.x
+		_ph = pr.size.y
 	var origin := hub.global_position + Vector3(area_r.position.x, 0, area_r.position.y)
 	terrain.data.import_images([himg, cimg, null], origin, 0.0, 1.0)
 
@@ -297,6 +331,23 @@ func _weight(t: int) -> float:
 func cover_at(x: float, z: float) -> Vector3:
 	if _map_w < 2:
 		return Vector3(0, 0, 0)
+	if _pw > 0 and _prect.has_point(Vector2(x, z)):   # (the prologue: baked cover, interleaved grass/edge)
+		var px := clampf((x - _prect.position.x) / SPACING, 0.0, _pw - 1.001)
+		var pz := clampf((z - _prect.position.y) / SPACING, 0.0, _ph - 1.001)
+		var jx := int(px)
+		var jz := int(pz)
+		var ux := px - jx
+		var uz := pz - jz
+		var a := (jz * _pw + jx) * 2
+		var b := a + _pw * 2
+		var gr := 0.0
+		var ed := 0.0
+		if _pcover.size() > b + 3:
+			gr = lerpf(lerpf(_pcover[a], _pcover[a + 2], ux), lerpf(_pcover[b], _pcover[b + 2], ux), uz)
+			ed = lerpf(lerpf(_pcover[a + 1], _pcover[a + 3], ux), lerpf(_pcover[b + 1], _pcover[b + 3], ux), uz)
+		if PrologueData.bridge_y(x, z) > -INF:   # (a bridge deck: stone, no grass growing on it)
+			return Vector3(PrologueData.walk_y(x, z), 0.0, 0.0)
+		return Vector3(PrologueData.walk_y(x, z), gr, ed)
 	var fx := (x - _map_rect.position.x) / SPACING
 	var fz := (z - _map_rect.position.y) / SPACING
 	if fx < 0.0 or fz < 0.0 or fx >= _map_w - 1 or fz >= _map_h - 1:
@@ -315,7 +366,8 @@ func cover_at(x: float, z: float) -> Vector3:
 
 ## The painted ground textures (art/tex/terrain.py), height-blended, with large-scale colour variation
 ## so the tiling doesn't show. Falls back to plain noise textures if they haven't been generated.
-func _set_textures() -> void:
+## Static so other ground (generated settlements, scripts/procgen) uses the same look.
+static func setup_textures(terrain: Terrain3D) -> void:
 	var fallback := [[Color(0.24, 0.4, 0.11), Color(0.36, 0.54, 0.17)], [Color(0.42, 0.31, 0.18), Color(0.6, 0.47, 0.3)],
 		[Color(0.3, 0.29, 0.28), Color(0.5, 0.48, 0.45)], [Color(0.1, 0.08, 0.07), Color(0.24, 0.19, 0.16)],
 		[Color(0.18, 0.3, 0.1), Color(0.28, 0.42, 0.14)], [Color(0.16, 0.11, 0.07), Color(0.36, 0.25, 0.13)],
@@ -337,12 +389,85 @@ func _set_textures() -> void:
 		if "detiling_rotation" in ta:
 			ta.set("detiling_rotation", float(e[2]))
 		terrain.assets.set_texture_asset(i, ta)
+	if PrologueData.active():
+		_biome_textures(terrain)
+		_path_textures(terrain)
 	var m := terrain.material
 	m.set_shader_param("blend_sharpness", 0.82)
 	m.set_shader_param("macro_variation1", Color(1.0, 0.96, 0.86))   # warm, sunny patches...
 	m.set_shader_param("macro_variation2", Color(0.86, 0.94, 0.92))  # ...and cooler, greener ones
 	m.set_shader_param("noise1_scale", 0.03)
 	m.set_shader_param("noise2_scale", 0.08)
+
+
+## The prologue's biome ground (PrologueData.tex_id): grass, dirt, moss and leaf litter re-coloured from
+## each biome's palette (SettlementGround's ramp remap), sharing the painted normals.
+## Every re-coloured ground texture the prologue needs: [albedo path, tones] (the biomes' ground and the
+## villages' paving). Made ahead, one a frame, by the loading screen (SettlementGround._ramp_texture caches).
+static func ground_jobs() -> Array:
+	var out: Array = []
+	var src := {"grass": Tex.GRASS, "dirt": Tex.DIRT, "moss": Tex.MOSS, "forest": Tex.FOREST}
+	for b in PrologueData.GROUND_BIOMES:
+		var pal := Palettes.biome(b)
+		for kind in PrologueData.GROUND_KINDS:
+			var id: int = src[kind]
+			var path := TEX_DIR + String(TEX_SET[id][0]) + "_alb.png"
+			if ResourceLoader.exists(path):
+				out.append([path, _tones(pal, SettlementGround.GROUND_RAMPS[id])])
+	var slots := VillageThemes.path_slots()
+	for city in slots:
+		var def: Dictionary = VillageThemes.PATHS[String(VillageThemes.THEMES[city]["path"])]
+		var path := TEX_DIR + String(def["tex"]) + "_alb.png"
+		if ResourceLoader.exists(path):
+			out.append([path, _tones(Palettes.city(city), def["tones"])])
+	return out
+
+
+static func _tones(pal: Dictionary, refs: Array) -> Array:
+	var tones: Array = []
+	for ref in refs:
+		tones.append(pal[String(ref).get_slice(":", 0)][int(String(ref).get_slice(":", 1))])
+	return tones
+
+
+static func _biome_textures(terrain: Terrain3D) -> void:
+	var t0 := Time.get_ticks_msec()
+	var src := {"grass": Tex.GRASS, "dirt": Tex.DIRT, "moss": Tex.MOSS, "forest": Tex.FOREST}
+	for b in PrologueData.GROUND_BIOMES:
+		var pal := Palettes.biome(b)
+		for kind in PrologueData.GROUND_KINDS:
+			var id: int = src[kind]
+			var base: Terrain3DTextureAsset = terrain.assets.get_texture_asset(id)
+			var path := TEX_DIR + String(TEX_SET[id][0]) + "_alb.png"
+			if base == null or not ResourceLoader.exists(path):
+				continue
+			var tones := _tones(pal, SettlementGround.GROUND_RAMPS[id])
+			var ta := Terrain3DTextureAsset.new()
+			ta.albedo_texture = SettlementGround._ramp_texture(path, tones)
+			ta.normal_texture = base.normal_texture
+			ta.uv_scale = base.uv_scale
+			ta.name = "%s_%s" % [b, kind]
+			if "detiling_rotation" in ta:
+				ta.set("detiling_rotation", float(TEX_SET[id][2]))
+			terrain.assets.set_texture_asset(PrologueData.tex_id(b, kind), ta)
+	print("[world] biome ground textures in %d ms" % (Time.get_ticks_msec() - t0))
+
+
+## Each village's paving (VillageThemes.PATHS) in its own palette's tones, in the slots after the biomes.
+static func _path_textures(terrain: Terrain3D) -> void:
+	var slots := VillageThemes.path_slots()
+	for city in slots:
+		var def: Dictionary = VillageThemes.PATHS[String(VillageThemes.THEMES[city]["path"])]
+		var path := TEX_DIR + String(def["tex"]) + "_alb.png"
+		if not ResourceLoader.exists(path):
+			continue
+		var tones := _tones(Palettes.city(city), def["tones"])
+		var ta := Terrain3DTextureAsset.new()
+		ta.albedo_texture = SettlementGround._ramp_texture(path, tones)
+		ta.normal_texture = _img_tex(TEX_DIR + String(def["tex"]) + "_nrm.png")
+		ta.uv_scale = float(def["uv"])
+		ta.name = "%s_%s" % [city, def["tex"]]
+		terrain.assets.set_texture_asset(int(slots[city]), ta)
 
 
 static func _img_tex(path: String) -> ImageTexture:
@@ -356,7 +481,7 @@ static func _img_tex(path: String) -> ImageTexture:
 
 
 ## A stylised, tileable ground texture: two-tone noise (height in alpha) and a matching normal map.
-func _texture(c0: Color, c1: Color, freq: float, uv_scale: float) -> Terrain3DTextureAsset:
+static func _texture(c0: Color, c1: Color, freq: float, uv_scale: float) -> Terrain3DTextureAsset:
 	var n := FastNoiseLite.new()
 	n.frequency = freq
 	n.fractal_octaves = 3

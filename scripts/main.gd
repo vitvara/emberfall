@@ -42,7 +42,11 @@ func _ready() -> void:
 	hud.quit_requested.connect(_quit_game)
 	menu = MenuUI.new()
 	add_child(menu)
-	menu.solo_start.connect(_start_offline)
+	menu.play_requested.connect(_play_hero)
+	menu.char_select_requested.connect(_to_char_select)
+	menu.solo_raid_requested.connect(func(): _start_solo(last_class, last_auto))
+	menu.preview_changed.connect(_set_preview_hero)
+	menu.view_changed.connect(_menu_view)
 	menu.connect_requested.connect(_connect_realm)
 	menu.login_requested.connect(func(u: String, p: String): Net.login(u, p))
 	menu.register_requested.connect(func(u: String, p: String): Net.register_account(u, p))
@@ -50,8 +54,7 @@ func _ready() -> void:
 	menu.quit_requested.connect(_quit_game)
 	menu.rejoin_requested.connect(func(): Net.request("rejoin"))
 	menu.hub_requested.connect(_close_overlay)
-	menu.hero_chosen.connect(_choose_hero)
-	Net.connected.connect(func(): menu.show_screen("auth"))
+	Net.connected.connect(func(): menu.on_connected())
 	Net.auth_result.connect(_on_auth)
 	Net.rejoin_offered.connect(func(info: Dictionary):
 		if world == null:
@@ -64,8 +67,38 @@ func _ready() -> void:
 
 ## The open world (Outpost, Ashen Causeway, Brannoc's farm) is one map. A new hero starts on the farm
 ## road and walks north to the Outpost; once the farm is saved, heroes start in the Outpost.
-func _start_offline(class_id: String, autoplay: bool) -> void:
-	_enter_hub(class_id, autoplay, not _farm_done())
+func _start_offline(class_id: String, autoplay: bool, hero_name := "You", pos: Array = []) -> void:
+	await _enter_hub(class_id, autoplay, not _farm_done(), hero_name, pos)
+
+
+## Enter World from character select: offline into the local open world, online into the realm's.
+var _playing := ""   # the hero being played (back from a raid the realm puts it where it joined)
+
+
+func _play_hero(hero: Dictionary, autoplay: bool) -> void:
+	var cid := String(hero["class"])
+	_playing = String(hero["name"])
+	menu.remember("hero", cid)
+	var pos: Array = hero.get("pos", [])
+	if menu.offline:
+		await _start_offline(cid, autoplay, String(hero["name"]), pos)
+		return
+	Net.request("play_char", [String(hero["name"])])
+	await _enter_online_hub(not _farm_done() and not _args.has("skipfarm"), cid, String(hero["name"]), pos)
+	if _args.has("farmbot"):
+		_farm_dev()
+
+
+## Game menu > Character Select: leave the world (online, still logged in to the realm).
+func _to_char_select() -> void:
+	if Net.logged_in:
+		Net.request("leave_world")   # (the realm keeps where the hero stands and sends the roster back)
+	_clear_fight()
+	_show_menu_scene()
+	if Net.logged_in:
+		menu.show_online_chars()
+	else:
+		menu.show_screen("chars")
 
 
 func _farm_done() -> bool:
@@ -74,6 +107,8 @@ func _farm_done() -> bool:
 
 ## Hook the farm's quest and the story after it to the player's saved progress (dev runs never save).
 func _watch_farm() -> void:
+	if hub.farm == null:
+		return   # (the prologue's island: its story comes later)
 	var dev := _args.has("farm") or _args.has("farmbot") or _args.has("story")
 	hub.farm.completed.connect(func():
 		if not dev:
@@ -91,7 +126,7 @@ func _watch_farm() -> void:
 
 
 ## Offline: the open world; walking through the Outpost's portal starts the raid.
-func _enter_hub(class_id: String, autoplay: bool, start_farm := false) -> void:
+func _enter_hub(class_id: String, autoplay: bool, start_farm := false, hero_name := "You", pos: Array = []) -> void:
 	if Net.is_net():
 		Net.leave()
 	last_class = class_id
@@ -101,54 +136,63 @@ func _enter_hub(class_id: String, autoplay: bool, start_farm := false) -> void:
 		preview.visible = false
 	hub = HubWorld.new()
 	add_child(hub)
-	hub.setup(class_id, false, "You", start_farm, (_farm_done() or _args.has("story")) and not start_farm)
+	hub.loading = _loading_screen()
+	await hub.setup(class_id, false, hero_name, start_farm, (_farm_done() or _args.has("story")) and not start_farm)
+	_place_saved(pos)
 	_watch_farm()
 	hub.portal_entered.connect(func(): _start_solo(last_class, last_auto))
-	hub.leave_requested.connect(_back_to_menu)
+	hub.leave_requested.connect(func(): menu.show_screen("game_menu"))
 	hub.player_changed.connect(func(): hud.bind_training(hub, hub.controller))
 	hud.bind_training(hub, hub.controller)
 	menu.hide_all()
 
 
+## The loading screen over the world while HubWorld.setup builds it (it frees itself when done).
+func _loading_screen() -> LoadingScreen:
+	var ls := LoadingScreen.new()
+	add_child(ls)
+	menu.hide_all()
+	return ls
+
+
 ## Online: logged-in players (and parties back from a raid) walk the realm's shared world. A new hero
 ## starts on the farm (its quest runs locally).
-func _enter_online_hub(start_farm := false) -> void:
+func _enter_online_hub(start_farm := false, cid := "", hero_name := "", pos: Array = []) -> void:
 	_clear_fight()
 	if preview:
 		preview.visible = false
-	var cid := Net.avatar_class(Net.my_id())
+	_set_preview_hero("")
+	if cid == "":
+		cid = Net.avatar_class(Net.my_id())
 	if cid == "":
 		cid = String(menu.cfg_value("hero", "warden"))
+	if hero_name == "":
+		hero_name = _playing if _playing != "" else String(menu.cfg_value("last_hero", Net.my_name))
+	if pos.is_empty():   # (back from a raid: where the realm kept this hero, i.e. where it joined the raid)
+		for h in Net.my_chars:
+			if String(h["name"]) == hero_name:
+				pos = h.get("pos", [])
 	hub = HubWorld.new()
 	add_child(hub)
-	hub.setup(cid, true, Net.my_name, start_farm, _farm_done() and not start_farm)
+	hub.loading = _loading_screen()
+	await hub.setup(cid, true, hero_name, start_farm, _farm_done() and not start_farm)
+	_place_saved(pos)
 	_watch_farm()
 	hub.portal_entered.connect(func(): menu.show_screen("party"))
-	hub.leave_requested.connect(func(): menu.show_screen("party"))
+	hub.leave_requested.connect(func(): menu.show_screen("game_menu"))
 	hub.player_changed.connect(func(): hud.bind_training(hub, hub.controller))
 	hud.bind_training(hub, hub.controller)
 	menu.hide_all()
 	_hub_dev()
 
 
-## Picked on the Choose Your Hero screen: after logging in, or "Change Hero" in the Outpost.
-func _choose_hero(cid: String) -> void:
-	menu.remember("hero", cid)
-	Net.request("set_hero", [cid])
-	if hub == null:
-		_enter_online_hub(not _farm_done() and not _args.has("skipfarm"))
-		if _args.has("farmbot"):
-			_farm_dev()
-	hub.set_player_class(cid)
-	menu.hide_all()
-
-
-## Closing the War Party window (or the rejoin / hero screens) goes back to walking the Outpost.
+## Closing the game menu, the War Party window or the rejoin screen: back to the open world (or, not in
+## it, to character select).
 func _close_overlay() -> void:
 	if hub != null:
 		menu.hide_all()
 	elif Net.logged_in:
-		menu.show_screen("hero")
+		menu.show_online_chars()
 
 
 func _on_lobby_changed() -> void:
@@ -238,7 +282,7 @@ func return_to_lobby() -> void:
 		_enter_online_hub()
 		return
 	_show_menu_scene()
-	menu.show_screen("realm")
+	menu.show_screen("chars")
 
 
 func world_peer_left(w: RaidWorld, peer: int) -> void:
@@ -271,16 +315,16 @@ func world_peer_rejoined(w: RaidWorld, peer: int, slot: int, player_name: String
 func _connect_realm(address: String, port: int) -> void:
 	var err := Net.connect_realm(address, port)
 	if err != "":
-		menu.show_screen("realm", err)
+		menu.auth_failed(err)
 
 
 func _on_auth(ok: bool, message: String) -> void:
 	if dedicated:
 		return
 	if ok:
-		# Choose a hero, then walk into the Outpost. If our party's raid is still running the realm
-		# follows up with a rejoin offer, which replaces this screen.
-		menu.show_screen("hero")
+		# Character select (the realm sends the roster right after). If our party's raid is still running
+		# the realm follows up with a rejoin offer, which replaces this screen.
+		menu.show_online_chars()
 	else:
 		menu.auth_failed(message)
 
@@ -289,7 +333,8 @@ func _logout() -> void:
 	Net.leave()
 	_clear_fight()
 	_show_menu_scene()
-	menu.show_screen("realm")
+	menu.offline = false
+	menu.show_screen("login")
 
 
 func _on_disconnected(reason: String) -> void:
@@ -300,7 +345,7 @@ func _on_disconnected(reason: String) -> void:
 	_show_menu_scene()
 	if was_raiding:
 		reason += "\nA bot is holding your spot — reconnect and log in to rejoin the raid."
-	menu.show_screen("realm", reason)
+	menu.auth_failed(reason)
 
 
 ## Esc menu > Surrender: offline it ends the attempt; in a party it calls (or answers) a vote.
@@ -312,6 +357,7 @@ func _on_surrender() -> void:
 
 
 func _quit_game() -> void:
+	_save_offline_pos()
 	Net.leave()  # tell the realm right away so a bot takes over our hero
 	get_tree().quit()
 
@@ -325,8 +371,42 @@ func _on_retry() -> void:
 
 func _back_to_menu() -> void:
 	_clear_fight()
+	# Offline, after the dragon: back into the world where the hero stood when it left
+	if menu.offline and _playing != "":
+		for h in menu.chars:
+			if String(h["name"]) == _playing:
+				_play_hero(h, last_auto)
+				return
 	_show_menu_scene()
-	menu.show_screen("solo")
+	menu.show_screen("chars")
+
+
+## Put the hero where it last stood ([x, y, z, facing], hub-local), if that is still dry, walkable ground.
+func _place_saved(pos: Array) -> void:
+	if pos.size() < 4 or hub == null or hub.player == null:
+		return
+	var p := Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
+	if PrologueData.active() and not PrologueData.walkable(p.x, p.z):
+		return
+	if hub.terrain_ground:
+		p.y = hub.ground_y(p.x, p.z)
+	hub.player.position = p
+	hub.player.rotation.y = float(pos[3])
+	if hub.controller != null:
+		hub.controller.yaw = float(pos[3])
+
+
+## Offline: keep where the hero stands (client.cfg), every few seconds and whenever it leaves the world.
+const POS_SAVE_EVERY := 5.0
+var _pos_save_t := POS_SAVE_EVERY
+
+
+func _save_offline_pos() -> void:
+	if hub == null or hub.online or not hub.loaded or hub.player == null or not menu.offline:
+		return
+	var p := hub.player.position
+	menu.set_offline_pos(hub.player.unit_name, [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01),
+		snappedf(hub.player.rotation.y, 0.001)])
 
 
 func _show_menu_scene() -> void:
@@ -336,7 +416,59 @@ func _show_menu_scene() -> void:
 		preview.visible = true
 
 
+# ------------------------------------------------------------------ menu backdrop: the dragon, and your hero
+
+const HERO_STAGE := Vector3(0, 0, 15.5)   # where the chosen hero stands, in front of the sleeping dragon
+var _menu_hero: Unit
+var _menu_hero_cid := ""
+var _cam_tw: Tween
+
+
+## Stand a hero of this class on the stage (character select and create); "" clears it.
+func _set_preview_hero(cid: String) -> void:
+	if cid == _menu_hero_cid and is_instance_valid(_menu_hero):
+		return
+	if is_instance_valid(_menu_hero):
+		_menu_hero.queue_free()
+	_menu_hero = null
+	_menu_hero_cid = cid
+	if cid == "" or not GameData.CLASSES.has(cid):
+		return
+	_menu_hero = Unit.new()
+	_menu_hero.name = "MenuHero"
+	add_child(_menu_hero)
+	_menu_hero.setup_class(cid, "")
+	if _menu_hero.nameplate:
+		_menu_hero.nameplate.visible = false
+	_menu_hero.position = HERO_STAGE
+	_menu_hero.rotation.y = PI + 0.4   # (facing the camera, turned a little toward the roster)
+	Vfx.sparkles(self, HERO_STAGE + Vector3(0, 1.0, 0), GameData.CLASSES[cid]["color"], 0.6, 16)
+
+
+## Frame the menu camera: "login" on the dragon, "hero" on the hero's stage (the roster panel is on the
+## right, so the hero stands left of centre).
+func _menu_view(view: String) -> void:
+	if menu_camera == null or view == "":
+		return
+	var pos := Vector3(20, 11, 30)
+	var look := Vector3(0, 4, 0)
+	if view == "hero":
+		pos = HERO_STAGE + Vector3(1.6, 1.45, 5.2)
+		look = HERO_STAGE + Vector3(1.15, 1.15, 0)
+	if _cam_tw != null:
+		_cam_tw.kill()
+	var from := menu_camera.global_transform
+	var to := Transform3D(Basis(), pos).looking_at(look)
+	if from.origin.distance_to(pos) < 0.05:
+		return
+	_cam_tw = create_tween()
+	_cam_tw.tween_method(func(f: float): menu_camera.global_transform = from.interpolate_with(to, f), 0.0, 1.0, 0.9) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
 func _clear_fight() -> void:
+	_save_offline_pos()      # (leaving the world, or off to a raid: the hero comes back here)
+	_set_preview_hero("")   # (character select stands it again when it shows)
 	if hub:
 		hub.queue_free()
 		hub = null
@@ -372,12 +504,22 @@ var _shot_at := 0.0
 var _shot_i := 0
 var _hero_cam: Camera3D
 var _hero_cam_off := Vector3.ZERO
+var _orbit := {}            # dev --orbit: centre, radius, height, speed, angle
+var _orbit_cam: Camera3D
+var _cleaned := false
+var arena_scenery: Node3D   # the raid arena's floor, lava, pillars, rocks and volcanoes (hidden in the open world)
 var _clock := 0.0
 var _debug_t := 0.0
 
 
 func _process(delta: float) -> void:
-	if hub != null:
+	if arena_scenery != null:
+		arena_scenery.visible = hub == null   # (the raid arena and its volcanoes: not in the open world)
+	_pos_save_t -= delta
+	if _pos_save_t <= 0.0:
+		_pos_save_t = POS_SAVE_EVERY
+		_save_offline_pos()
+	if hub != null and hub.loaded:
 		hub.ui_blocked = menu.visible
 		hud.set_training_visible(not menu.visible)   # (the skill bar always shows in the open world)
 	if world != null and not (hud != null and hud.menu_open and not Net.is_net()):
@@ -404,11 +546,27 @@ func _process(delta: float) -> void:
 				get_window().scaling_3d_scale, RenderingServer.get_current_rendering_driver_name()])
 	if _args.has("quit-at") and _clock >= float(_args["quit-at"]):
 		get_tree().quit()
-	if _hero_cam != null and hub != null:
+	if _args.has("clean") and hub != null and hub.loaded and not _cleaned:   # (dev: no UI, for clips)
+		_cleaned = true
+		for n in get_tree().root.find_children("*", "CanvasLayer", true, false):
+			(n as CanvasLayer).visible = false
+		if hub.player != null and hub.player.nameplate != null:
+			hub.player.nameplate.visible = false
+		print("[movie] clean from frame %d" % Engine.get_frames_drawn())
+	if _orbit_cam != null and hub != null:
+		_orbit["a"] = float(_orbit["a"]) + float(_orbit["speed"]) * delta
+		var c: Vector2 = _orbit["c"]
+		var gy := PrologueData.height(c.x, c.y)
+		var q := c + Vector2(cos(_orbit["a"]), sin(_orbit["a"])) * float(_orbit["r"])
+		_orbit_cam.global_position = hub.to_global(Vector3(q.x, gy + float(_orbit["h"]), q.y))
+		_orbit_cam.look_at(hub.to_global(Vector3(c.x, gy + float(_orbit["up"]), c.y)))
+	if _hero_cam != null and hub != null and hub.player != null:
 		# Dev: --herocam=x,y,z keeps a fixed camera at that offset from the hero
 		var hp: Vector3 = hub.player.global_position
 		_hero_cam.global_position = hp + _hero_cam_off
 		_hero_cam.look_at(hp + Vector3(0, 1.1, 0))
+	if _shot_path != "" and hub != null and not hub.loaded:
+		_shot_at = maxf(_shot_at, _clock + float(_args.get("shot-after-load", "3")))   # (shots wait for the world)
 	if _shot_path != "" and _clock >= _shot_at:
 		var n := int(_args.get("shots", "1"))
 		var path := _shot_path
@@ -483,7 +641,7 @@ func _hub_dev() -> void:
 		get_tree().create_timer(float(parts[0])).timeout.connect(func():
 			if is_instance_valid(h3):
 				h3.set_player_class(parts[1] if parts.size() > 1 else "warden"))
-	if _args.has("at"):
+	if _args.has("at") and String(_args["at"]).contains(","):
 		# Dev: --at=x,z puts the hero at that spot of the open world (hub-local metres)
 		var xz: PackedStringArray = String(_args["at"]).split(",")
 		hub.player.position = Vector3(float(xz[0]), 0, float(xz[1]))
@@ -515,6 +673,307 @@ func _hub_dev() -> void:
 			var p := Vector3(cos(ang) * 16.0, 0, sin(ang) * 16.0 + 4.0)
 			h.player.rotation.y = atan2(-(p.x - h.player.position.x), -(p.z - h.player.position.z))
 			h.player.position = p, 0.0, 0.35 * 120.0, 120.0)
+
+
+func _prologue_dev() -> void:
+	var h := hub
+	if h.prologue == null:
+		push_warning("prologue: not baked (run scripts/procgen/dev/bake_prologue.gd)")
+		return
+	var L := PrologueData.layout
+	if _args.has("at"):
+		var at := String(_args["at"])
+		var q := Vector2.INF
+		for v in L["villages"]:
+			if String(v["id"]) == at:
+				q = (v["centre"] as Vector2) + Vector2(4, 6)
+		if at.begins_with("lookout") and L["lookouts"].size() > int(at.substr(7)):
+			var lk: Dictionary = L["lookouts"][int(at.substr(7))]
+			q = (lk["at"] as Vector2) + (lk["face"] as Vector2) * 2.0
+		if at == "bridge" and not L["bridges"].is_empty():
+			q = (L["bridges"][0]["a"] as Vector2) - ((L["bridges"][0]["b"] - L["bridges"][0]["a"]) as Vector2).normalized() * 6.0
+		if at == "ford" and not L["fords"].is_empty():
+			q = (L["fords"][0]["at"] as Vector2) - (L["fords"][0]["dir"] as Vector2) * 9.0
+		if at == "huts" and not L["huts"].is_empty():
+			q = (L["huts"][0]["at"] as Vector2) + Vector2(0, 9)
+		if q.x < INF:
+			h.player.position = Vector3(q.x, PrologueData.walk_y(q.x, q.y), q.y)
+			h.prologue.start_near(h.player.position)
+	if _args.has("orb"):   # (dev) start as the debug orb, high over the start
+		h.debug_toggle("orb")
+		h.player.position.y += 30.0
+		h.controller.pitch = 0.5
+	if _args.has("walkshot"):
+		_walk_shot(String(_args["walkshot"]))
+		return
+	if not _args.has("prologuebot"):
+		return
+	# The route: each leg from a village square along its trunk road to the next square (or the causeway)
+	var legs: Array = []   # [name, PackedVector2Array]
+	var ends: Array = []
+	for v in L["villages"]:
+		ends.append([String(v["name"]), v["centre"]])
+	ends.append(["the causeway", L["foot"]])
+	for k in ends.size() - 1:
+		var pts := PackedVector2Array([ends[k][1]])
+		for r in L["roads"]:
+			if String(r["kind"]) == "trunk" and int(r.get("leg", -1)) == k:
+				pts.append_array(r["pts"])
+		pts.append(ends[k + 1][1])
+		legs.append(["%s → %s" % [ends[k][0], ends[k + 1][0]], pts])
+	var c0: Vector2 = ends[0][1]
+	h.player.position = Vector3(c0.x, PrologueData.walk_y(c0.x, c0.y), c0.y)
+	h.prologue.start_near(h.player.position)
+	var shots := String(_args.get("pshots", ""))
+	var sights: Array = []   # [name, Vector2]: screenshot once when the bot comes this close
+	for b in L["huts"]:
+		sights.append(["hut", b["at"]])
+	for b in L["bridges"]:
+		sights.append(["bridge", b["a"]])
+	for f in L["fords"]:
+		sights.append(["ford", f["at"]])
+	for v in L["villages"]:
+		sights.append([String(v["id"]), v["centre"]])
+	var st := {"leg": 0, "i": 0, "t": 0.0, "leg_t": 0.0, "last": h.player.position, "still": 0.0, "frames": 0,
+		"ft": 0.0, "stuck": 0, "worst": 0.0, "wait": 4.0}
+	get_tree().process_frame.connect(func():
+		if hub != h or not is_instance_valid(h) or int(st["leg"]) >= legs.size():
+			return
+		var d := get_process_delta_time()
+		if float(st["wait"]) > 0.0:   # (let the first village appear)
+			st["wait"] = float(st["wait"]) - d
+			return
+		st["t"] = float(st["t"]) + d
+		st["leg_t"] = float(st["leg_t"]) + d
+		st["frames"] = int(st["frames"]) + 1
+		var now := Time.get_ticks_usec() / 1e6
+		var real := now - float(st.get("now", now))
+		st["now"] = now
+		st["ft"] = float(st["ft"]) + real
+		st["worst"] = maxf(float(st["worst"]), real)
+		var pl := h.player
+		var pts: PackedVector2Array = legs[int(st["leg"])][1]
+		var here := Vector2(pl.position.x, pl.position.z)
+		var i := int(st["i"])
+		while i < pts.size() - 1 and here.distance_to(pts[i]) < 3.0:
+			i += 1
+		st["i"] = i
+		pl.move_toward_point(Vector3(pts[i].x, pl.position.y, pts[i].y), d, GameData.MOVE_SPEED)
+		for sg in sights.duplicate():
+			if here.distance_to(sg[1]) < (14.0 if sg[0] in ["hut", "bridge", "ford"] else 40.0):
+				sights.erase(sg)
+				if shots != "":
+					var img := get_viewport().get_texture().get_image()
+					img.save_png(shots.path_join("prologue_%s.png" % sg[0]))
+					print("[pbot] screenshot %s" % sg[0])
+		# Stuck: barely moved for 3 s
+		if pl.position.distance_to(st["last"]) < 1.0:
+			st["still"] = float(st["still"]) + d
+			if float(st["still"]) > 3.0:
+				st["stuck"] = int(st["stuck"]) + 1
+				print("[pbot] stuck at %s (leg %s)" % [str(pl.position.snapped(Vector3.ONE)), legs[int(st["leg"])][0]])
+				st["i"] = mini(i + 3, pts.size() - 1)
+				st["still"] = 0.0
+				st["last"] = pl.position
+		else:
+			st["still"] = 0.0
+			st["last"] = pl.position
+		if i >= pts.size() - 1 and here.distance_to(pts[pts.size() - 1]) < 6.0:
+			var fps := float(st["frames"]) / maxf(float(st["ft"]), 0.001)
+			print("[pbot] %s: %.1f min walked (%.0f fps, worst frame %.0f ms)" % [legs[int(st["leg"])][0],
+				float(st["leg_t"]) / 60.0, fps, float(st["worst"]) * 1000.0])
+			st["leg"] = int(st["leg"]) + 1
+			st["i"] = 0
+			st["leg_t"] = 0.0
+			st["frames"] = 0
+			st["ft"] = 0.0
+			st["worst"] = 0.0
+			if int(st["leg"]) >= legs.size():
+				print("[pbot] done: %.1f min in all, %d stuck spots" % [float(st["t"]) / 60.0, int(st["stuck"])])
+				if _args.has("quit"):
+					get_tree().quit())
+
+
+## Dev: --walkshot=woods|village|bridge [--clean]: the hero walks a stretch of road with a smooth film
+## camera (for README clips with --write-movie): deep in the dreaming woods, in along the road through
+## Millbrook's square and out again, or over the stone bridge seen from beside the river.
+func _walk_shot(kind: String) -> void:
+	var h := hub
+	var L := PrologueData.layout
+	var legs: Array = []   # leg k: from village k's square along the trunk road to the next square
+	var ends: Array = []
+	for v in L["villages"]:
+		ends.append(v["centre"])
+	ends.append(L["foot"])
+	for k in ends.size() - 1:
+		var pts := PackedVector2Array([ends[k]])
+		for r in L["roads"]:
+			if String(r["kind"]) == "trunk" and int(r.get("leg", -1)) == k:
+				pts.append_array(r["pts"])
+		pts.append(ends[k + 1])
+		legs.append(pts)
+	var route := PackedVector2Array()
+	var side_cam := false
+	var sun_cam := false
+	match kind:
+		"woods":   # the stretch of road that passes closest to where a sunbeam lands: walk through it
+			var best := INF
+			for root in h.atmos._rays:
+				var sp: SpotLight3D = null
+				for ch in (root as Node3D).get_children():
+					if ch is SpotLight3D:
+						sp = ch
+				if sp == null:
+					continue
+				var top: Vector3 = (root as Node3D).position
+				var land := top + (-sp.basis.z).normalized() * (sp.spot_range - 6.0)
+				var land2 := Vector2(land.x, land.z)
+				for r in L["roads"]:   # (any road: trunk, trail, lane... the beams pour beside them)
+					var leg: PackedVector2Array = r["pts"]
+					if String(r["kind"]) == "square" or leg.size() < 10:
+						continue
+					var at := _arc_at(leg, land2)
+					var q := _arc(leg, at - 1.0, at + 4.0)
+					if q.is_empty():
+						continue
+					var dd := q[0].distance_to(land2)
+					if dd < best and at > 45.0 and at < _arc_len(leg) - 25.0:
+						best = dd
+						route = _arc(leg, at - 45.0, at + 20.0)
+			print("[walkshot] woods: a sunbeam lands %.1f m from the road (%d beams)" % [best, h.atmos._rays.size()])
+		"village":   # the village street that runs most nearly toward the sun: walk into the light
+			var to_sun := Basis.from_euler(Vector3(deg_to_rad(-42.0), deg_to_rad(-35.0), 0.0)).z.normalized()
+			var sun2 := Vector2(to_sun.x, to_sun.z).normalized()
+			var best := -2.0
+			for r in L["roads"]:
+				if not String(r["kind"]) in ["main", "lane"]:
+					continue
+				var pts: PackedVector2Array = r["pts"]
+				for rev in [false, true]:
+					var q := pts.duplicate()
+					if rev:
+						q.reverse()
+					var total := _arc_len(q)
+					var a := 0.0
+					while a + 55.0 < total:
+						var seg := _arc(q, a, a + 55.0)
+						a += 10.0
+						if seg.size() < 3:
+							continue
+						var mid := seg[seg.size() / 2]
+						var inv := false
+						for v in L["villages"]:   # (a daylight village: Glimmerwood's sky is a moonlit night)
+							inv = inv or (mid.distance_to(v["centre"]) < VillageGen.R * 0.6 and String(v["biome"]) != "mystic" \
+								and (not _args.has("walkvillage") or String(v["id"]) == _args["walkvillage"]))
+						if not inv:
+							continue
+						var sc := (seg[seg.size() - 1] - seg[0]).normalized().dot(sun2)
+						if sc > best:
+							best = sc
+							route = seg
+			sun_cam = true
+			print("[walkshot] village: street %.2f toward the sun" % best)
+		"bridge":   # the road over the deep river, filmed from beside the water
+			var br: Dictionary = L["bridges"][0]
+			var mid: Vector2 = (Vector2(br["a"]) + Vector2(br["b"])) * 0.5
+			var bd := INF
+			for r in L["roads"]:
+				var pts: PackedVector2Array = r["pts"]
+				if String(r["kind"]) == "square" or pts.size() < 10:
+					continue
+				var at := _arc_at(pts, mid)
+				var q := _arc(pts, at - 1.0, at + 4.0)
+				if not q.is_empty() and q[0].distance_to(mid) < bd:
+					bd = q[0].distance_to(mid)
+					route = _arc(pts, at - 32.0, at + 28.0)
+			side_cam = true
+	if route.size() < 2:
+		push_warning("walkshot: no route for " + kind)
+		return
+	var p0 := route[0]
+	h.player.position = Vector3(p0.x, PrologueData.walk_y(p0.x, p0.y), p0.y)
+	var cam := Camera3D.new()
+	cam.fov = 70 if sun_cam else 50
+	add_child(cam)
+	cam.make_current()
+	h.terrain.terrain.set_camera(cam)
+	var st := {"i": 1, "wait": 1.2, "cam": Vector3.INF, "look": Vector3.INF}
+	get_tree().process_frame.connect(func():
+		if hub != h or not is_instance_valid(h) or not h.loaded:
+			return
+		var d := get_process_delta_time()
+		var pl := h.player
+		var here := Vector2(pl.position.x, pl.position.z)
+		if _args.has("wsdebug") and Engine.get_frames_drawn() % 60 == 0 and h._sun != null:
+			var ts := h._sun.global_basis.z.normalized()
+			var wd := (route[route.size() - 1] - route[0]).normalized()
+			print("[walkshot] sun elev %.0f°, azimuth vs walk %.2f" % [rad_to_deg(asin(ts.y)), Vector2(ts.x, ts.z).normalized().dot(wd)])
+		var i := int(st["i"])
+		while i < route.size() - 1 and here.distance_to(route[i]) < 2.5:
+			i += 1
+		st["i"] = i
+		var dir2 := (route[mini(i, route.size() - 1)] - here).normalized()
+		if dir2 == Vector2.ZERO:
+			dir2 = (route[route.size() - 1] - route[0]).normalized()
+		if float(st["wait"]) > 0.0:
+			st["wait"] = float(st["wait"]) - d
+			pl.rotation.y = atan2(-dir2.x, -dir2.y)
+		elif here.distance_to(route[route.size() - 1]) > 1.5:
+			pl.move_toward_point(Vector3(route[i].x, pl.position.y, route[i].y), d, GameData.MOVE_SPEED * 0.62)
+		# The camera: behind and a little above (or beside the river), eased so it never jerks
+		var fwd := Vector3(dir2.x, 0, dir2.y)
+		var right := fwd.cross(Vector3.UP).normalized()
+		var hp := h.to_global(pl.position)
+		var want: Vector3
+		var look: Vector3
+		if sun_cam:   # low behind the hero, tilted up toward the sun: the sun inside the frame, the hero low in it
+			var to_sun := h._sun.global_basis.z.normalized() if h._sun != null else Vector3(0, 0.7, 0.7)
+			var elev := rad_to_deg(asin(clampf(to_sun.y, -1.0, 1.0)))
+			var tilt := clampf(elev - 20.0, 8.0, 34.0)
+			want = hp - fwd * 4.2 + right * 0.8 + Vector3(0, 1.4, 0)
+			look = hp + fwd * 10.0 + Vector3(0, 1.4 + 10.0 * tan(deg_to_rad(tilt)), 0)
+		elif side_cam:   # behind and up over the road (clear of the trees), the bridge and the water ahead
+			want = hp - fwd * 8.5 + right * 3.5 + Vector3(0, 4.2, 0)
+			look = hp + fwd * 7.0 + Vector3(0, -0.5, 0)
+		else:
+			want = hp - fwd * 6.5 + right * 1.6 + Vector3(0, 2.6, 0)
+			look = hp + fwd * 5.0 + Vector3(0, 1.3, 0)
+		var k := 1.0 - exp(-d * 2.2)
+		st["cam"] = want if st["cam"] == Vector3.INF else (st["cam"] as Vector3).lerp(want, k)
+		st["look"] = look if st["look"] == Vector3.INF else (st["look"] as Vector3).lerp(look, k)
+		cam.global_position = st["cam"]
+		cam.look_at(st["look"]))
+
+
+static func _arc_len(pts: PackedVector2Array) -> float:
+	var l := 0.0
+	for k in range(1, pts.size()):
+		l += pts[k].distance_to(pts[k - 1])
+	return l
+
+
+## Distance along pts of the point nearest q.
+static func _arc_at(pts: PackedVector2Array, q: Vector2) -> float:
+	var l := 0.0
+	var best := 0.0
+	var bd := INF
+	for k in range(1, pts.size()):
+		l += pts[k].distance_to(pts[k - 1])
+		if pts[k].distance_to(q) < bd:
+			bd = pts[k].distance_to(q)
+			best = l
+	return best
+
+
+## The part of pts between two distances along it.
+static func _arc(pts: PackedVector2Array, a: float, b: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var l := 0.0
+	for k in range(1, pts.size()):
+		l += pts[k].distance_to(pts[k - 1])
+		if l >= a and l <= b:
+			out.append(pts[k])
+	return out
 
 
 func _farm_dev() -> void:
@@ -628,7 +1087,22 @@ func _farm_dev() -> void:
 func _dev_flags() -> void:
 	var args := _args
 	if args.has("menu"):
-		menu.show_screen(args["menu"])
+		# Dev: --menu=<screen>; --menu=demo shows character select with a made-up offline roster (not saved)
+		if args["menu"] == "demo":
+			menu.offline = true
+			menu.chars = [{"name": "Aelwyn", "class": "warden"}, {"name": "Ysolde", "class": "oracle"},
+				{"name": "Kaelith", "class": "arcanist"}, {"name": "Brannoc", "class": "arms"}, {"name": "Syldris", "class": "blademaster"}]
+			menu.sel = int(args.get("sel", "0"))
+			menu.show_screen("chars")
+		else:
+			menu.show_screen(args["menu"])
+			if args["menu"] == "create":
+				menu.name_edit.text = "Aelwyn"
+				menu.name_edit.release_focus()
+	if args.has("uitest"):
+		_ui_test(int(args["uitest"]), String(args.get("shots", "/tmp")))
+	if args.has("uitestoff"):
+		_ui_test_offline()
 	if args.has("autojoin"):
 		# Dev: --autojoin=<ip> --user=<name> --pass=<pw> [--register] [--hero=<class>] [--nohero]
 		#   [--party=create|join] [--autoraid --minplayers=N] [--startdelay=<sec>]
@@ -640,8 +1114,10 @@ func _dev_flags() -> void:
 				Net.login(args.get("user", "Tester"), args.get("pass", "secret123")))
 		Net.auth_result.connect(func(ok: bool, msg: String):
 			print("[auth] ", ok, " ", msg)
-			if ok and not args.has("nohero"):
-				_choose_hero(String(args.get("hero", "warden"))))
+			if ok and not args.has("nohero"):   # (dev: straight in as the account, no hero roster)
+				var cid := String(args.get("hero", "warden"))
+				Net.request("set_hero", [cid])
+				_enter_online_hub(false, cid, Net.my_name))
 		Net.lobby_changed.connect(func():
 			if not Net.logged_in or hub == null or not args.has("party"):
 				return
@@ -678,12 +1154,19 @@ func _dev_flags() -> void:
 			print("[vote] calling surrender")
 			_on_surrender())
 	if args.has("hub"):
-		_enter_hub(args["hub"], false)
+		await _enter_hub(args["hub"], false)
+		_hub_dev()
+	if args.has("prologue"):
+		# Dev: --prologue=<class> [--at=<village id>|lookout<N>|bridge|ford|huts] [--prologuebot [--pshots=<dir>] [--quit]]:
+		#   start as a new hero on the prologue's island; the bot walks Millbrook → … → the causeway on the roads,
+		#   printing each leg's time, stuck spots and fps (and screenshots along the way)
+		await _enter_hub(args["prologue"], false, true)
+		_prologue_dev()
 		_hub_dev()
 	if args.has("farm"):
 		# Dev: --farm=<class> [--farmbot] [--farmstage=leader|saved]: play the starting farm (--farmbot fights it alone)
 		#   [--story=N]: skip the farm and start the story at step N (--farmbot plays it)
-		_enter_hub(args["farm"], false, not args.has("story"))
+		await _enter_hub(args["farm"], false, not args.has("story"))
 		if args.has("story"):
 			hub.player.position = hub.farm.position + FarmRegion.FARM_SPAWN
 		_farm_dev()
@@ -819,6 +1302,24 @@ func _dev_flags() -> void:
 		var look := Vector3(float(c[3]), float(c[4]), float(c[5])) if c.size() >= 6 else Vector3(0, 4, 0)
 		cam.look_at(look)
 		cam.make_current()
+	if args.has("orbit") and hub and hub.prologue != null:
+		# Dev: --orbit=<village id|x;z>[,radius,height,deg_per_sec,start_deg,look_up]: a camera circling a
+		# village square (speed 0: a still), for screenshots and README clips. Add --clean to hide the UI.
+		var o: PackedStringArray = String(args["orbit"]).split(",")
+		var c2 := Vector2.ZERO
+		for v in PrologueData.layout["villages"]:
+			if String(v["id"]) == o[0]:
+				c2 = v["centre"]
+		if o[0].contains(";"):
+			c2 = Vector2(float(o[0].get_slice(";", 0)), float(o[0].get_slice(";", 1)))
+		_orbit = {"c": c2, "r": float(o[1]) if o.size() > 1 else 55.0, "h": float(o[2]) if o.size() > 2 else 28.0,
+			"speed": deg_to_rad(float(o[3]) if o.size() > 3 else 5.0), "a": deg_to_rad(float(o[4]) if o.size() > 4 else 30.0),
+			"up": float(o[5]) if o.size() > 5 else 3.0}
+		_orbit_cam = Camera3D.new()
+		_orbit_cam.fov = 50
+		add_child(_orbit_cam)
+		_orbit_cam.make_current()
+		hub.terrain.terrain.set_camera(_orbit_cam)
 	if args.has("herocam") and hub:
 		var hc: PackedStringArray = String(args["herocam"]).split(",")
 		_hero_cam_off = Vector3(float(hc[0]), float(hc[1]), float(hc[2]))
@@ -826,6 +1327,8 @@ func _dev_flags() -> void:
 		_hero_cam.fov = 45
 		add_child(_hero_cam)
 		_hero_cam.make_current()
+		if hub != null and hub.terrain != null and hub.terrain.terrain != null:
+			hub.terrain.terrain.set_camera(_hero_cam)
 	if args.has("escmenu") and hud:
 		hud.set_menu_open(true)  # dev: screenshot the game menu
 	if args.has("rejoinpreview"):
@@ -836,6 +1339,8 @@ func _dev_flags() -> void:
 	if args.has("screenshot"):
 		_shot_path = args["screenshot"]
 		_shot_at = float(args.get("shot-at", "3"))
+		if hub != null:   # (set after the world loaded: shot-at counts from then, at least shot-after-load)
+			_shot_at = _clock + maxf(_shot_at, float(args.get("shot-after-load", "3")))
 
 
 # ------------------------------------------------------------------ arena
@@ -890,6 +1395,7 @@ func _build_arena() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 90.0
 	add_child(sun)
+	var first := get_child_count()   # (the arena's scenery from here on: gathered into arena_scenery below)
 
 	# Warm under-light from the lava
 	for i in 4:
@@ -1030,6 +1536,14 @@ func _build_arena() -> void:
 			vp + Vector3(0, hgt / 2.0, 0))
 
 	Vfx.embers_ambient(self, 40.0)
+	# The scenery in one node, so it can be hidden while heroes are in the open world: the prologue island
+	# is 3 km long and covers the arena's spot (its volcanoes would stand among the villages)
+	arena_scenery = Node3D.new()
+	arena_scenery.name = "ArenaScenery"
+	var parts: Array = get_children().slice(first)
+	add_child(arena_scenery)
+	for n in parts:
+		n.reparent(arena_scenery, true)
 
 	menu_camera = Camera3D.new()
 	menu_camera.position = Vector3(20, 11, 30)
@@ -1041,6 +1555,81 @@ func _build_arena() -> void:
 	preview.name = "PreviewDragon"
 	preview.rotation.y = PI * 0.85
 	add_child(preview)
+
+
+## Dev: --uitest=<port> [--shots=<dir>]: the online front end against a local realm (a server started with
+## --server --port=<port>): register, the hero roster, create a hero (and a duplicate name), Enter World,
+## the game menu, Character Select. Prints [uitest] lines and saves screenshots.
+func _ui_test(port: int, dir: String) -> void:
+	var user := "Uitest%d" % (randi() % 100000)
+	var shot := func(nm: String):
+		await get_tree().create_timer(1.2).timeout
+		get_viewport().get_texture().get_image().save_png(dir.path_join("uitest_%s.png" % nm))
+		print("[uitest] screenshot ", nm)
+	Net.chars_received.connect(func(list: Array, err: String): print("[uitest] roster %s err '%s'" % [str(list.map(func(c): return c["name"])), err]))
+	_connect_realm("127.0.0.1", port)
+	await Net.connected
+	Net.register_account(user, "secret123")
+	var ok: bool = (await Net.auth_result)[0]
+	print("[uitest] registered %s: %s" % [user, ok])
+	await Net.chars_received
+	await shot.call("create")
+	Net.request("create_char", ["Testhero%s" % char(97 + randi() % 26), "oracle"])
+	await Net.chars_received
+	Net.request("create_char", [menu.chars[0]["name"], "warden"])   # (taken: must be refused)
+	await Net.chars_received
+	await shot.call("chars")
+	menu.sel = 0
+	await _play_hero(menu.chars[0], false)
+	await get_tree().create_timer(2.0).timeout
+	print("[uitest] in the world as %s (%s); roster name %s" % [hub.player.unit_name, hub.player.class_id, Net.peer_name(Net.my_id())])
+	menu.show_screen("game_menu")
+	await shot.call("game_menu")
+	menu.hide_all()
+	# Position: walk somewhere, leave for character select, come back
+	var spot := hub.player.position + Vector3(9.0, 0, 6.0)
+	_place_saved([spot.x, spot.y, spot.z, 1.2])
+	await get_tree().create_timer(1.5).timeout
+	print("[uitest] moved to %s" % str(hub.player.position))
+	_to_char_select()
+	await Net.chars_received
+	print("[uitest] the realm kept %s" % str(menu.chars[0].get("pos", "nothing")))
+	await shot.call("back_to_chars")
+	await _play_hero(menu.chars[0], false)
+	print("[uitest] back in the world at %s (facing %.2f)" % [str(hub.player.position), hub.player.rotation.y])
+	# Raid: join from another spot, end the raid, come back to that spot
+	var before := hub.player.position + Vector3(-12.0, 0, 4.0)
+	_place_saved([before.x, before.y, before.z, 2.5])
+	await get_tree().create_timer(1.5).timeout
+	print("[uitest] joining a raid from %s" % str(hub.player.position))
+	Net.request("create_party")
+	await get_tree().create_timer(1.0).timeout
+	Net.request("start")
+	while world == null:
+		await get_tree().process_frame
+	print("[uitest] in the raid")
+	await get_tree().create_timer(3.0).timeout
+	Net.request("to_lobby")
+	while hub == null or not hub.loaded:
+		await get_tree().process_frame
+	await get_tree().create_timer(0.5).timeout
+	print("[uitest] after the raid at %s (facing %.2f)" % [str(hub.player.position), hub.player.rotation.y])
+	get_tree().quit()
+
+
+## Dev: --uitestoff: the same position round trip offline (writes client.cfg: back it up first).
+func _ui_test_offline() -> void:
+	menu.remember("offline_chars", [{"name": "Offtest", "class": "warden"}])
+	menu._go_offline()
+	await _play_hero(menu.chars[0], false)
+	var spot := hub.player.position + Vector3(-7.0, 0, 11.0)
+	_place_saved([spot.x, spot.y, spot.z, -0.8])
+	print("[uitest] offline: moved to %s" % str(hub.player.position))
+	_to_char_select()
+	print("[uitest] offline: kept %s" % str(menu.chars[0].get("pos", "nothing")))
+	await _play_hero(menu.chars[0], false)
+	print("[uitest] offline: back at %s (facing %.2f)" % [str(hub.player.position), hub.player.rotation.y])
+	get_tree().quit()
 
 
 # ------------------------------------------------------------------ headless sim

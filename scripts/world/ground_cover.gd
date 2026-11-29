@@ -141,7 +141,7 @@ func _build(k: Vector2i) -> MultiMeshInstance3D:
 	mmi.multimesh = mm
 	mmi.material_override = _mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.custom_aabb = AABB(Vector3(o.x, -20.0, o.y), Vector3(CHUNK, 60.0, CHUNK))
+	mmi.custom_aabb = AABB(Vector3(o.x, -20.0, o.y), Vector3(CHUNK, 320.0, CHUNK))   # (up the mountains too)
 	add_child(mmi)
 	return mmi
 

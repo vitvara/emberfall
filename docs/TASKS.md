@@ -45,7 +45,7 @@ B0 and B1 block **every** task below.
 | ☑ C1.4 | **Gate:** raid regression check (offline practice plays as before) | S | C1.2 | C2.1 | none (run and compare) | Same damage numbers in the raid as before C1.1 |
 | ☑ C2.1 | `setup_mob(level, rank, archetype)` + `Progression.mob` | S | C1.4 | C2.2, C2.3, C2.4, A1.7 | `unit.gd` | A level-5 elite has the §4 HP and hit |
 | ☑ C2.2 | Convert every hard-coded mob (place, world, farm regions, training dummy) | S | C2.1 | C4.1, D2 | `place_region.gd`, `world_region.gd`, `farm_region.gd`, `hub_world.gd` | No mob uses a raw HP number |
-| ☐ C2.2b | *(found in C2.1)* Mob auto attacks and abilities use `mob_hit`/`mob_swing` for leveled mobs (legacy mobs and the dragon unchanged) | S | C2.2 | C2.5 | `unit.gd`, `world_region.gd`, `place_region.gd` | Level-5 elite hits match §4 TTD ±10%; raid sim identical |
+| ☑ C2.2b | *(found in C2.1)* Mob auto attacks and abilities use `mob_hit`/`mob_swing` for leveled mobs (legacy mobs and the dragon unchanged) | S | C2.2 | C2.5 | `unit.gd`, `world_region.gd`, `place_region.gd` | Level-5 elite hits match §4 TTD ±10%; raid sim identical |
 | ☑ C2.3 | Armour mitigation by attacker level | S | C2.1 | C2.5 | `unit.gd` | On-level plate blocks ~60% at every level |
 | ☑ C2.3b | *(found in C2.3)* Character sheet armour % = `Progression.mitigation(armor, level)` instead of the flat 4000 | H | C2.3 (after X1, same file) | none | `hud.gd` | Level-1 warden in on-level plate shows ~60% |
 | ☑ C2.4 | Nameplate level and colour by level gap | H | C2.1, C1.3 | none | `unit.gd` (nameplate) | Colours follow §8 P2 |

@@ -67,14 +67,30 @@ func tick(delta: float) -> void:
 		unit.turn_toward(tgt, delta, 8.0)
 	_swing -= delta
 	if _swing <= 0.0 and unit.in_range(tgt, reach):
-		_swing = interval
+		_swing = hit_interval()
 		world.on_auto_attack(unit, tgt)
-		tgt.take_damage(damage * unit.get_mod("damage_done"), "physical", unit, label, false, 1.0, true)
+		tgt.take_damage(hit_damage() * unit.get_mod("damage_done"), "physical", unit, label, false, 1.0, true)
 	if nova_every > 0.0:
 		_nova -= delta
 		if _nova <= 0.0:
 			_nova = nova_every
-			(region if region != null else world).mob_nova(unit, nova_damage)
+			(region if region != null else world).mob_nova(unit, nova_hit())
+
+
+## Leveled mobs (unit.mob_hit > 0) hit for Progression.mob numbers; the dicts' damage/interval are legacy only.
+func hit_damage() -> float:
+	return unit.mob_hit if unit.mob_hit > 0.0 else damage
+
+
+func hit_interval() -> float:
+	return unit.mob_swing if unit.mob_hit > 0.0 else interval
+
+
+## The nova keeps its legacy ratio to the auto attack (nova_damage / damage) times the mob's hit.
+func nova_hit() -> float:
+	if unit.mob_hit > 0.0 and damage > 0.0:
+		return nova_damage / damage * unit.mob_hit
+	return nova_damage
 
 
 ## Walk toward a point; if a building or cart blocks the way (barely moving), sidestep around it for a moment.

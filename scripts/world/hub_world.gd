@@ -2020,7 +2020,8 @@ func _dummies(p: Vector3) -> void:
 		u.world = self
 		u.net_id = 200 + i
 		add_child(u)
-		u.setup_mob("Training Dummy", 60000.0, float(GameData.BOSS["armor"]), 0.5, model, 2.9, 1.35)
+		u.setup_mob("Training Dummy", 60000.0, float(GameData.BOSS["armor"]), 0.5, model, 2.9, 1.35,
+			20, "dungeon_boss", "brute")   # the hero's level; a boss-size pool so DPS tests run long
 		u.position = d
 		u.rotation.y = -PI / 2.0  # face the plaza
 		u.nameplate.modulate = Color(1, 0.85, 0.5)

@@ -9,7 +9,8 @@ extends WorldRegion
 
 signal beast_slain(id: String)
 
-const BEAST := {"hp": 15000.0, "armor": 900.0, "damage": 160.0, "interval": 2.3, "speed": 5.0}
+## Thornwood beasts: zone bosses of the Millbrook band (levels 1-3)
+const BEAST := {"level": 3, "rank": "miniboss", "arch": "brute", "hp": 15000.0, "armor": 900.0, "damage": 160.0, "interval": 2.3, "speed": 5.0}
 const BRUTE_LOOK := {"race": "Orc_Male", "outfit": "Peasant", "opts": {"tint": Color(0.3, 0.38, 0.22),
 	"skin_tint": Color(0.45, 0.62, 0.3)}}
 const VILLAGER_NAMES := ["Oswin", "Bera", "Tamsin", "Hollis", "Wren", "Garrick", "Edda", "Pell"]
@@ -321,7 +322,8 @@ func _build_jungle() -> void:
 		if String(b.get("kind", "brute")) == "drake":
 			u = Unit.new()
 			u.world = world
-			u.setup_mob(String(b["name"]), float(BEAST["hp"]), float(BEAST["armor"]), 1.6, Models.make_dragon(0.45), 4.0, 2.4)
+			u.setup_mob(String(b["name"]), float(BEAST["hp"]), float(BEAST["armor"]), 1.6, Models.make_dragon(0.45), 4.0, 2.4,
+				int(BEAST["level"]), String(BEAST["rank"]), "balanced")   # the drake: a flier, not a brute
 			_add_mob(u, BEAST, p, _rng.randf() * TAU, 100 + gi)
 		else:
 			u = _mob(String(b["name"]), BEAST, BRUTE_LOOK, p, _rng.randf() * TAU, 100 + gi, false, 1.9, "Hammer_Double.fbx")

@@ -19,9 +19,13 @@ const ZEALOT_LOOKS := [
 ]
 const LEADER_LOOK := {"race": "Orc_Male", "outfit": "Ranger", "opts": {"pauldron": true, "tint": Color(0.3, 0.08, 0.07),
 	"skin_tint": Color(0.62, 0.85, 0.42)}}
-const ZEALOT := {"hp": 2400.0, "armor": 500.0, "damage": 75.0, "interval": 2.0, "speed": 5.2}
-const WHELP := {"hp": 1700.0, "armor": 300.0, "damage": 60.0, "interval": 1.4, "speed": 6.0}
-const LEADER := {"hp": 8000.0, "armor": 800.0, "damage": 125.0, "interval": 2.2, "speed": 5.0, "nova": 9.0, "nova_dmg": 320.0}
+## "level"/"rank"/"arch" set the mob's HP, armour and hit via Progression.mob (hp/armor here are legacy, unused).
+const ZEALOT := {"level": 1, "rank": "normal", "arch": "balanced",
+	"hp": 2400.0, "armor": 500.0, "damage": 75.0, "interval": 2.0, "speed": 5.2}
+const WHELP := {"level": 2, "rank": "normal", "arch": "swarm",
+	"hp": 1700.0, "armor": 300.0, "damage": 60.0, "interval": 1.4, "speed": 6.0}
+const LEADER := {"level": 3, "rank": "miniboss", "arch": "brute",
+	"hp": 8000.0, "armor": 800.0, "damage": 125.0, "interval": 2.2, "speed": 5.0, "nova": 9.0, "nova_dmg": 320.0}
 const RESPAWN_TIME := 75.0     # cleared monsters come back after this long, once no hero is near
 
 static var _nat_meshes := {}          # nature model -> [mesh, transform inside its scene]
@@ -187,18 +191,20 @@ func _tick_corpses(d: float) -> void:
 
 
 func _mob(nm: String, stats: Dictionary, look: Dictionary, p: Vector3, yaw: float, group: int, torch: bool,
-		k := 1.0, weapon := "") -> Unit:
+		k := 1.0, weapon := "", lvl_off := 0) -> Unit:
 	var u := Unit.new()
 	u.world = world
 	var rig := MobRig.new().build(look, torch, k, weapon, 1.3)
-	u.setup_mob(nm, float(stats["hp"]), float(stats["armor"]), 0.5 * k, rig, 2.2 * k, 1.2 * k)
+	u.setup_mob(nm, float(stats["hp"]), float(stats["armor"]), 0.5 * k, rig, 2.2 * k, 1.2 * k,
+			maxi(1, int(stats["level"]) + lvl_off), String(stats["rank"]), String(stats["arch"]))
 	return _add_mob(u, stats, p, yaw, group)
 
 
-func _whelp(p: Vector3, yaw: float, group: int) -> Unit:
+func _whelp(p: Vector3, yaw: float, group: int, lvl_off := 0) -> Unit:
 	var u := Unit.new()
 	u.world = world
-	u.setup_mob("Ember Whelp", float(WHELP["hp"]), float(WHELP["armor"]), 0.9, Models.make_dragon(0.26), 2.6, 1.7)
+	u.setup_mob("Ember Whelp", float(WHELP["hp"]), float(WHELP["armor"]), 0.9, Models.make_dragon(0.26), 2.6, 1.7,
+			maxi(1, int(WHELP["level"]) + lvl_off), String(WHELP["rank"]), String(WHELP["arch"]))
 	return _add_mob(u, WHELP, p, yaw, group)
 
 

@@ -246,10 +246,11 @@ func _spawn_raiders() -> void:
 	for d in defs:
 		var u: Unit
 		if d[0] == "z":
-			u = _mob("Cinderbound Zealot", ZEALOT, ZEALOT_LOOKS[zi % ZEALOT_LOOKS.size()], d[1], d[2], d[3], true)
+			u = _mob("Cinderbound Zealot", ZEALOT, ZEALOT_LOOKS[zi % ZEALOT_LOOKS.size()], d[1], d[2], d[3], true,
+				1.0, "", zi % 2)
 			zi += 1
 		else:
-			u = _whelp(d[1], d[2], d[3])
+			u = _whelp(d[1], d[2], d[3], zi % 2)
 		_wave.append(u)
 
 

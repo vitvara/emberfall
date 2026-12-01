@@ -24,8 +24,9 @@ static func available(path: String) -> bool:
 
 
 func build(path: String, scale_k := 1.0, shadow_r := 0.5) -> CreatureRig:
-	if ResourceLoader.exists(path):
-		var root := (load(path) as PackedScene).instantiate() as Node3D
+	var scene: PackedScene = load(path) as PackedScene if ResourceLoader.exists(path) else null   # (null: missing or failed import → the capsule below, never an invisible mob)
+	if scene != null:
+		var root := scene.instantiate() as Node3D
 		root.scale = Vector3.ONE * scale_k
 		add_child(root)
 		_ap = root.find_child("AnimationPlayer", true, false) as AnimationPlayer

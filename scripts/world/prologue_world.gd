@@ -30,6 +30,7 @@ var _props_task := -1         # WorkerThreadPool task placing the wild and the r
 var _props: Array = []        # its output: [wild items, way items]
 var _groups: Array = []       # [key, [Transform3D]] still to build (a few hundred a frame: no hitch)
 var _wild_node: Node3D
+var _life: VillageLife
 var npcs := {}                # npc id -> Unit (the named people of the villages)
 var shrines: Array = []       # hub-local Vector2 of each wayside shrine (WorldMap marks them)
 var _inns: Array = []         # the walk-in inns built so far (see _build_inn)
@@ -319,7 +320,11 @@ func _finish_village(k: int, patches: Array) -> void:
 		placed[key].append(Transform3D(Basis(Vector3.UP, float(e[2])), Vector3(at.x, float(e[3]) - 0.03, at.y)))
 	_kit_mmis(node, placed, city)
 	_decor_lights(node, v)
-	_village_people(v)
+	var solo := _village_people(v)
+	if _life == null:
+		_life = VillageLife.new().setup(world)
+		add_child(_life)
+	_life.add_village(v, node, placed, solo)
 	if not world.online:   # (the quest chains run offline: QuestLog on the island, see main._watch_island)
 		_spawn_quest_things(String(v["id"]))
 	print("[world] %s built (%d patches, %d ms on the main thread)" % [v["name"], patches.size(), Time.get_ticks_msec() - t0])
@@ -452,8 +457,14 @@ func npc(npc_id: String) -> Unit:
 
 ## The village's named people (PEOPLE): talkers in pairs facing each other (by the well or at a door), the
 ## others at a house door facing the street, busy with their own idle (kneeling at work, gathering...).
-func _village_people(v: Dictionary) -> void:
+func _village_people(v: Dictionary) -> Array:
 	var c: Vector2 = v["centre"]
+	var solo: Array = []   # (people who stand alone: VillageLife lets them wander a little)
+	var paired := {}
+	for e in PEOPLE.get(String(v["id"]), []):
+		if String(e[4]).begins_with("with:"):
+			paired[String(e[4]).substr(5)] = true
+			paired[String(e[0])] = true
 	var taken: Array = []
 	var spots := {}   # npc id -> Vector2
 	var houses: Array = v["buildings"].filter(func(b): return String(b["kind"]) == "house")
@@ -509,6 +520,9 @@ func _village_people(v: Dictionary) -> void:
 		u.rotation.y = _yaw_to(spot, look)
 		world._block(spot.x, spot.y, 0.5)
 		npcs[id] = u
+		if not paired.has(id) and where != "well":
+			solo.append(u)
+	return solo
 
 
 ## A Unit rotation.y that turns a person at `from` to face `to` (units look down their -Z, see Unit.face_point).

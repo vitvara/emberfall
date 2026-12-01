@@ -28,7 +28,7 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 
 FPS = 30
-CLIPS = ("idle", "run", "bite", "die")
+CLIPS = ("idle", "run", "bite", "die")   # every kind; a kind adds more in cfg["clips"] (e.g. "lash")
 LOOPS = ("idle", "run")
 
 STYLE = {
@@ -45,6 +45,8 @@ STYLE = {
             "tail": [-20, -8, -2, 2, 4], "ears": -30.0, "jaw": 10.0},
     "bite": {"length": 0.6, "hit": 0.35, "rear": 0.16, "lunge": 0.42, "jaw": 38.0, "step": 0.2},
     "die": {"length": 1.3, "roll": 90.0, "bounce": 7.0},
+    # lash (a kind lists it in cfg["clips"]): rears back on the haunches, tail coils to one side, whips across
+    "lash": {"length": 0.85, "hit": 0.46, "coil": 55.0, "whip": 70.0, "rear": 0.1},
 }
 
 
@@ -359,6 +361,37 @@ def bite_pose(rig, R, S, t):
     return {"th": th, "z": z, "root": root}
 
 
+def lash_pose(rig, R, S, t):
+    """Tail lash: the front rears and the head rises, the tail coils to the left and whips across to the
+    right at S["hit"] (the hit frame), then swings back to rest. Feet stay planted."""
+    h = rig.hip_h
+    hit, L = S["hit"], S["length"]
+    th, z = {}, {}
+    root = (_keys([(0, 0), (0.3, S["rear"] * h), (hit, -0.05 * h), (L, 0)], t), 0.0)
+    th["hips"] = _d(_keys([(0, 0), (0.3, 8), (hit, -4), (L, 0)], t))
+    th["chest"] = _d(_keys([(0, 0), (0.3, 6), (hit, -3), (L, 0)], t))
+    th["neck"] = _d(_keys([(0, 0), (0.3, 12), (hit, -6), (L, 0)], t))
+    th["head"] = _d(_keys([(0, 0), (0.3, 10), (hit, -8), (L, 0)], t))
+    th["jaw"] = _d(_keys([(0, 0), (0.3, 20), (hit, 22), (hit + 0.12, 6), (L, 0)], t))
+    z["hips"] = _d(_keys([(0, 0), (0.3, 7), (hit, -9), (L, 0)], t))
+    z["head"] = _d(_keys([(0, 0), (0.3, 8), (hit, -10), (L, 0)], t))
+    for s in ("L", "R"):
+        if "ear." + s in rig.B:
+            th["ear." + s] = _d(_keys([(0, 0), (0.25, -40), (hit + 0.1, -40), (L, 0)], t))
+    n = len(rig.tail)
+    for i, nm in enumerate(rig.tail):
+        lag = 0.035 * i                                       # the tip follows the base: a whip
+        sweep = _keys([(0, 0), (0.3, S["coil"]), (hit - 0.1, S["coil"] * 1.05), (hit + 0.06, -S["whip"]),
+                       (hit + 0.2, -S["whip"] * 0.45), (L, 0)], t - lag)
+        z[nm] = _d(sweep) * (0.55 + 0.45 * (i + 1) / n)
+        th[nm] = _d(_keys([(0, 0), (0.3, 14), (hit, -8), (L, 0)], t - lag)) * (1 - 0.1 * i)
+    A_, W_ = rig.fk(th, root)
+    for leg, s in rig.legs:
+        toe0, pc0, pf0 = rig.rest_toe(leg, s)
+        rig.leg_ik(th, A_, W_, leg, s, toe0, pc0, pf0)
+    return {"th": th, "z": z, "root": root}
+
+
 def die_pose(rig, R, S, t):
     h = rig.hip_h
     th, z = {}, {}
@@ -508,6 +541,9 @@ def _frames(name, rig, R, S):
     if name == "bite":
         n = round(S["bite"]["length"] * FPS)
         return [(f, bite_pose(rig, R, S["bite"], f / FPS)) for f in range(n + 1)]
+    if name == "lash":
+        n = round(S["lash"]["length"] * FPS)
+        return [(f, lash_pose(rig, R, S["lash"], f / FPS)) for f in range(n + 1)]
     n = round(S["die"]["length"] * FPS)
     return [(f, die_pose(rig, R, S["die"], f / FPS)) for f in range(n + 1)]
 
@@ -521,7 +557,7 @@ def clear_pose(arm):
         b.location = (0, 0, 0)
 
 
-def build_clips(arm, ob, R, B, over=None):
+def build_clips(arm, ob, R, B, over=None, extra=()):
     """Bake idle/run/bite/die into actions on `arm` (stashed on NLA tracks for the glTF exporter)."""
     S = _style(STYLE, over)
     rig = Rig2D(B)
@@ -529,7 +565,7 @@ def build_clips(arm, ob, R, B, over=None):
     ad = arm.animation_data or arm.animation_data_create()
     acts = []
     body = _body_mask(ob)
-    for name in CLIPS:
+    for name in CLIPS + tuple(extra):
         act = bpy.data.actions.new(name)
         act.use_fake_user = True
         ad.action = act

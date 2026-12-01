@@ -3,7 +3,11 @@
 Run:  blender -b --python-exit-code 1 -P art/models/quadruped.py -- rat [--src <Rat.obj or OBJ-*.zip>]
 Writes assets/models/quaternius/monsters/<kind>/<kind>.glb (git-ignored: built from a pack mesh) and
 previews art/out/<kind>_body/<kind>_{34,side,pose,bones}.png (pose = bite test of the weights, bones = x-ray).
-Clips idle / run / bite / die (A1.3) come from quadruped_anims.py, built from the same params.
+Clips idle / run / bite / die (A1.3) come from quadruped_anims.py, built from the same params; a kind lists
+extra clips in cfg["clips"] (rat_queen: "lash").
+
+A kind can be a variant of another: rat_queen = deep copy of the rat dict + "variant" (bloat, crown, tail
+scars, eye size; prep_rat reads it) + its own palette in rat_paint.PALETTES. Same source, same rig params.
 
 Source: the rat is Rat.obj from the OBJ animal pack (~/Downloads/OBJ-*.zip, see reports/a0_pack_search.md),
 read straight from the zip, never copied into the repo. prep_rat reshapes it in raw units (straight tail with
@@ -33,6 +37,7 @@ Skeleton params (QUADRUPEDS[kind]["rig"]); a boar or a wolf is another dict, sam
 Bones: root, hips, spine_1.., chest, neck, head, jaw, ear.L/.R, {front,hind}_{upper,lower,cannon,foot}.{L,R},
 tail_1..
 """
+import copy
 import glob
 import math
 import os
@@ -74,8 +79,33 @@ QUADRUPEDS = {
             "ears": {"root": (0.085, -0.235, 0.375), "tip": (0.13, -0.195, 0.58)},
         },
         "anim": {},                     # overrides for quadruped_anims.STYLE (none: the rat is the default)
+        "clips": [],                    # extra clips beyond idle / run / bite / die
     },
 }
+
+
+def _variant(base, **over):
+    """A new kind from another: deep copy of its dict, top-level keys replaced / dict keys merged."""
+    d = copy.deepcopy(QUADRUPEDS[base])
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(d.get(k), dict):
+            d[k].update(v)
+        else:
+            d[k] = v
+    return d
+
+
+# Rat Queen (A1.4b): the rat ~1.25x as bloated sow, a straw-and-grain crown, a thick scarred tail, a big sick eye.
+# The game scales her x2 (elite) on top of the rat's scale. bloat: x = flank widening, down = belly sag,
+# up = back hump (fractions); the weight runs along the body (raw y), the legs and head are untouched.
+QUADRUPEDS["rat_queen"] = _variant(
+    "rat",
+    src={"tris": 3000},
+    colors={"Straw": (0.45, 0.38, 0.2), "Grain": (0.5, 0.36, 0.12)},
+    variant={"bloat": {"x": 0.3, "down": 0.2, "up": 0.1, "y0": -0.35, "y1": 0.15, "y2": 1.45, "y3": 2.0},
+             "tail_thick": 1.5, "eye_scale": 1.5, "crown": True},
+    clips=["lash"],
+)
 
 
 # ------------------------------------------------------------------ skeleton
@@ -197,15 +227,19 @@ def _smooth(x, e0, e1):
     return t * t * (3 - 2 * t)
 
 
-def prep_rat(ob):
+def prep_rat(ob, V=None):
     """Raw OBJ units (head -Y, up Z, back 2.24 high, tail to y 4.7). Straightens the tail and rebuilds its
     curled tip, swaps the small pack ears for big cupped ones, makes the head bigger and wider, and returns
-    the extra parts (ears, fangs, eye gems, a jagged fur ridge) as {material name: [faces]} for add_parts."""
+    the extra parts (ears, fangs, eye gems, a jagged fur ridge) as {material name: [faces]} for add_parts.
+    V = cfg["variant"] (rat_queen): bloated flanks / belly, thick tail, bigger eyes, a crown of stalks."""
+    V = V or {}
     me = ob.data
     bm = bmesh.new()
     bm.from_mesh(me)
     pink = me.materials.find("Pink")
     parts = {"Grey": [], "Pink": [], "Teeth": [], "Eye": []}
+    if V.get("crown"):
+        parts.update({"Straw": [], "Grain": []})
     # tail: cut the curled end, centre the rest on x = 0, then extrude a tapering, lifting tip
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y > 3.4], context="VERTS")
     tail = [v for v in bm.verts if v.co.y > 1.9]
@@ -242,6 +276,23 @@ def prep_rat(ob):
         loose = [v for v in bm.verts if not v.link_faces]
         bmesh.ops.delete(bm, geom=loose, context="VERTS")
     bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)
+    if "bloat" in V:
+        b = V["bloat"]
+        for v in bm.verts:
+            w = _smooth(v.co.y, b["y0"], b["y1"]) * (1 - _smooth(v.co.y, b["y2"], b["y3"]))
+            if w <= 0 or v.co.z < 0.35:
+                continue
+            lo = _smooth(v.co.z, 0.35, 1.0)                  # the leg roots / bottom edge stay put
+            dz = v.co.z - 1.3
+            v.co.x *= 1 + b["x"] * w * lo
+            v.co.z += (dz * (b["down"] if dz < 0 else b["up"]) * w * lo)
+    if "tail_thick" in V:
+        for v in bm.verts:
+            if v.co.y > 2.0:
+                k = 1 + (V["tail_thick"] - 1) * _smooth(v.co.y, 2.0, 2.6) * (1 - _smooth(v.co.y, 3.4, 4.6))
+                zc = 0.2 + 0.8 * (1 - _smooth(v.co.y, 2.0, 2.8))   # the tail's axis height along it
+                v.co.x *= k
+                v.co.z = zc + (v.co.z - zc) * k
     # head: bigger and wider (scaled about the back of the skull)
     c = Vector((0.0, -0.85, 1.35))
     for v in bm.verts:
@@ -289,7 +340,9 @@ def prep_rat(ob):
         t = Vector((0, -1, 0.25)).normalized()
         u = nrm.cross(t).normalized()
         cen = p - nrm * 0.015
-        e = [cen + nrm * 0.06, cen + t * 0.12, cen + u * 0.075, cen - t * 0.095, cen - u * 0.075, cen - nrm * 0.04]
+        ek = V.get("eye_scale", 1.0)
+        e = [cen + nrm * 0.06 * ek, cen + t * 0.12 * ek, cen + u * 0.075 * ek, cen - t * 0.095 * ek,
+             cen - u * 0.075 * ek, cen - nrm * 0.04]
         ring = [e[1], e[2], e[3], e[4]]
         for i in range(4):
             a, bb = ring[i], ring[(i + 1) % 4]
@@ -322,7 +375,76 @@ def prep_rat(ob):
             apex = base + Vector((sx * 0.1, L * 0.75, h * (1.0 - 0.15 * (i % 2)) + 0.06))
             for j in range(4):
                 parts["Grey"].append((q[j], q[(j + 1) % 4], apex))
+    if V.get("crown"):
+        _crown(parts, surface)
     return parts
+
+
+def _prism(parts, mat, base, tip, w, up_hint=Vector((0, 0, 1))):
+    """A tapered square stalk from base (half-width w) to tip (a point), as triangles."""
+    d = (tip - base).normalized()
+    u = d.cross(up_hint if abs(d.dot(up_hint)) < 0.9 else Vector((1, 0, 0))).normalized() * w
+    v = d.cross(u).normalized() * w
+    ring = [base + u + v, base - u + v, base - u - v, base + u - v]
+    for i in range(4):
+        parts[mat].append((ring[i], ring[(i + 1) % 4], tip))
+    parts[mat].append(tuple(reversed(ring)))
+
+
+def _ear_of_grain(parts, mat, base, d, length, w):
+    """A grain ear: a stretched diamond (4 sides, pointed both ends) along d from base, not a ball."""
+    d = d.normalized()
+    u = d.cross(Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))).normalized() * w
+    v = d.cross(u).normalized() * w
+    mid = base + d * length * 0.4
+    ring = [mid + u, mid + v, mid - u, mid - v]
+    for i in range(4):
+        parts[mat].append((base, ring[(i + 1) % 4], ring[i]))
+        parts[mat].append((base + d * length, ring[i], ring[(i + 1) % 4]))
+
+
+def _crown(parts, surface):
+    """A crown of straw and grain stalks on the skull (raw units): a plaited straw band round the crown, tall
+    stalks fanning up and out of it, every other one topped with a pointed grain ear, a few bent-over."""
+    cx, cy, rx, ry = 0.0, -0.98, 0.3, 0.36
+    n = 11
+    pts = []
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        x, y = cx + math.cos(a) * rx, cy + math.sin(a) * ry
+        p, _nr = surface(Vector((x, y, 4.0)), Vector((0, 0, -1)))
+        pts.append(Vector((x, y, (p.z if p else 1.9) - 0.04)))
+    # band: a closed square tube through the ring, a hand's width tall
+    h, t = 0.13, 0.05
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        out_a = Vector((a.x - cx, a.y - cy, 0)).normalized() * t
+        out_b = Vector((b.x - cx, b.y - cy, 0)).normalized() * t
+        q = [a - out_a, b - out_b, b + out_b, a + out_a]                       # bottom: in, in, out, out
+        tp = [x + Vector((0, 0, h)) for x in q]
+        for j, (c0, c1) in enumerate(((0, 1), (1, 2), (2, 3), (3, 0))):
+            parts["Straw"].append((q[c0], q[c1], tp[c1], tp[c0]))
+    # stalks
+    for i, p in enumerate(pts):
+        out = Vector((p.x - cx, p.y - cy, 0)).normalized()
+        k = 0.30 + 0.12 * ((i * 5) % 3)
+        height = (0.78, 1.02, 0.9)[i % 3]
+        top = p + out * k * 0.5 + Vector((0, 0, h + height))
+        if i % 4 == 3:                                                          # bent-over stalk
+            mid = p + out * 0.08 + Vector((0, 0, h + height * 0.7))
+            _prism(parts, "Straw", p + Vector((0, 0, h * 0.5)), mid, 0.045)
+            top = mid + out * 0.34 + Vector((0, 0, -0.12))
+            _prism(parts, "Straw", mid, top, 0.04)
+        else:
+            _prism(parts, "Straw", p + Vector((0, 0, h * 0.5)), top, 0.05)
+        if i % 2 == 0:
+            d = (top - p).normalized() if i % 4 != 3 else (top - mid).normalized()
+            _ear_of_grain(parts, "Grain", top - d * 0.04, d, 0.3, 0.07)
+    # three short straw tufts at the front of the brow
+    for dx in (-0.12, 0.0, 0.12):
+        p, _nr = surface(Vector((dx, cy - 0.3, 4.0)), Vector((0, 0, -1)))
+        if p:
+            _prism(parts, "Straw", p + Vector((0, 0, -0.03)), p + Vector((dx * 1.6, -0.2, 0.34)), 0.025)
 
 
 def add_parts(parts, materials):
@@ -396,7 +518,7 @@ def build_body(kind, cfg, args):
     S = cfg["src"]
     ob = import_obj(find_src(S, args))
     ob.name = kind
-    parts = prep_rat(ob) if kind == "rat" else {}
+    parts = prep_rat(ob, cfg.get("variant")) if kind.startswith("rat") else {}
     # flat placeholder materials (A1.2 paints a texture); slots: the pack's, then the extra parts'
     names = [m.name for m in ob.data.materials] + [n for n in parts if n not in [m.name for m in ob.data.materials]]
     for i, nm in enumerate(names):
@@ -505,6 +627,8 @@ def skin(ob, arm, B, R):
     jtip = B["jaw"][1]
     head_y = B["head"][0].y
     teeth_v = {vi for p in me.polygons if p.material_index in rigid for vi in p.vertices}
+    crown_v = {vi for p in me.polygons if me.materials[p.material_index].name.endswith(("_straw", "_grain"))
+               for vi in p.vertices}
     ear_v = {}
     for side in ("L", "R"):
         if "ear." + side in B:
@@ -550,7 +674,7 @@ def skin(ob, arm, B, R):
             else:
                 w = tw
         # head: fangs ride the head; under the mouth line forward of the pivot is the jaw
-        if v.index in teeth_v:
+        if v.index in teeth_v or v.index in crown_v:
             w = {"head": 1.0}
         elif co.y < jp_y + 0.01 and co.z > 0.15 and co.y < head_y:
             mz = mouth_z(j, co.y)
@@ -727,7 +851,7 @@ def main():
         import rat_paint
         if kind in rat_paint.PALETTES:                      # A1.2: painted fur atlas replaces the flat slots
             rat_paint.paint(ob, rat_paint.PALETTES[kind])
-        clips = quadruped_anims.build_clips(arm, ob, cfg["rig"], B, cfg.get("anim"))
+        clips = quadruped_anims.build_clips(arm, ob, cfg["rig"], B, cfg.get("anim"), cfg.get("clips", ()))
         tris = len(ob.data.polygons)
         path = os.path.join(OUT, kind, "%s.glb" % kind)
         export(path, ob, arm)

@@ -292,7 +292,7 @@ const MONSTERS := {
 	"giant_rat": {"name": "Giant rat", "zone": "millbrook", "level_min": 1, "level_max": 2,
 		"rank": "normal", "archetype": "swarm", "model": "M1"},
 	"rat_queen": {"name": "Rat Queen", "zone": "millbrook", "level_min": 3, "level_max": 3,
-		"rank": "elite", "archetype": "swarm", "model": "M1"},
+		"rank": "elite", "archetype": "swarm", "model": "M1Q"},
 	"crow": {"name": "Crow", "zone": "millbrook", "level_min": 1, "level_max": 2,
 		"rank": "normal", "archetype": "swarm", "model": "M2"},
 	"wild_boar": {"name": "Wild boar", "zone": "millbrook", "level_min": 2, "level_max": 3,

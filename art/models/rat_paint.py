@@ -42,6 +42,16 @@ PALETTES = {
         "belly_z": 0.16, "belly_top": 0.34,  # belly shade between these heights (m)
     },
 }
+# Rat Queen (A1.4b): the rat's palette + rot-green patches (rot ramp, `rot` = noise threshold, lower = more),
+# straw / grain for the crown, pale scars across the tail (scars = how many ring scars; 0 = none), a sick eye.
+PALETTES["rat_queen"] = dict(
+    PALETTES["rat"],
+    rot=["#1b2314", "#242f19", "#2f3b1e", "#3b4a24", "#4a5a2a", "#5b6a35"],
+    rot_mark=["#10150c", "#161d0f"], rot_amount=0.60,
+    scar=["#7b6258", "#927469", "#a88a7c"], scars=6,
+    flat={"straw": "#6a5a30", "grain": "#7a5a1e"},   # thin crown parts keep a flat material (UV islands too small to paint)
+    eye=(0.55, 0.72, 0.08), eye_glow=4.0,       # sickly yellow-green, bright enough to read as a glow
+)
 
 
 # ------------------------------------------------------------------ helpers
@@ -199,9 +209,25 @@ def paint_texels(maps, names, P, seed=7):
     tv = 0.9 - 0.9 * _smooth(z, 0.17, 0.30) * 0.5 + 0.3 * (N1(x * 200, y * 200, z * 200) - 0.5) - 0.5 * (1 - ao)
     teeth = _pick(_ramp(P["teeth"]), tv)
     mouth = _pick(_ramp(P["mouth"]), 0.3 + 0.7 * N2(x * 90, y * 90, z * 90))
+    if "rot" in P:                                  # rot-green patches: fur gone mouldy, dark spore specks inside
+        r = N3(x * 9 + 7, y * 7, z * 9 + 2) * 0.6 + N1(x * 23, y * 17, z * 23) * 0.4 + 0.1 * (1 - zb)
+        rot = r > P["rot_amount"]
+        rv = 0.25 + 0.55 * N2(x * 55, y * 40, z * 55) + 0.3 * (ao - 0.5)
+        rotc = _pick(_ramp(P["rot"]), rv)
+        spore = N4(x * 110, y * 110, z * 110) > 0.78
+        rotc = np.where(spore[..., None], _pick(_ramp(P["rot_mark"]), N1(x * 150, y * 150, z * 150)), rotc)
+        fur = np.where(rot[..., None], rotc / 1.4, fur)   # (the lift below brightens it again)
+        pink = np.where((r > P["rot_amount"] + 0.08)[..., None], rotc * 1.2, pink)
+    if P.get("scars"):                              # tail scars (pink tail, y > 0.46 m): pale bands + a long gouge
+        tl = y > 0.46
+        band = (np.sin(y * 70 + 3 * N2(x * 20, y * 5, z * 20)) > 0.93) & tl & (y < 1.05)
+        gouge = (np.abs(N3(x * 40, y * 9, z * 40) - 0.5) < 0.025) & tl
+        scar = _pick(_ramp(P["scar"]), 0.3 + 0.6 * N1(x * 120, y * 120, z * 120))
+        pink = np.where((band | gouge)[..., None], scar, pink)
     out = fur
     out = np.where((ids >= 0)[..., None], out * P.get("lift", 1.0), out)
-    for key, col in (("pink", pink), ("teeth", teeth), ("mouth", mouth)):
+    keyed = [("pink", pink), ("teeth", teeth), ("mouth", mouth)]
+    for key, col in keyed:
         for i, nm in enumerate(names):
             if nm.endswith("_" + key):
                 out = np.where((ids == i)[..., None], col, out)
@@ -254,12 +280,22 @@ def paint(ob, P, seed=7, outdir=None):
     eb.inputs["Emission Strength"].default_value = P["eye_glow"]
     eye_i = [i for i, nm in enumerate(names) if nm.endswith("_eye")]
     me = ob.data
-    is_eye = [p.material_index in eye_i for p in me.polygons]
+    own = [eye_i]            # slots that keep their own material: [eye, then each P["flat"] part]
+    mats = [fur, eye]
+    for key, hx in P.get("flat", {}).items():
+        m = bpy.data.materials.new("%s_%s" % (ob.name, key))
+        m.use_nodes = True
+        fb = m.node_tree.nodes["Principled BSDF"]
+        fb.inputs["Base Color"].default_value = (*_srgb_to_lin(_ramp([hx])[0]), 1)
+        fb.inputs["Roughness"].default_value = 0.95
+        own.append([i for i, nm in enumerate(names) if nm.endswith("_" + key)])
+        mats.append(m)
+    slot_of = [next((j + 1 for j, grp in enumerate(own) if p.material_index in grp), 0) for p in me.polygons]
     me.materials.clear()                      # clear() resets every polygon to slot 0: set indices after it
-    me.materials.append(fur)
-    me.materials.append(eye)
-    for p, e in zip(me.polygons, is_eye):
-        p.material_index = 1 if e else 0
+    for m in mats:
+        me.materials.append(m)
+    for p, j in zip(me.polygons, slot_of):
+        p.material_index = j
     return img
 
 

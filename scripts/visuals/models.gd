@@ -131,7 +131,7 @@ static func make_dragon(scale_factor := 1.0) -> Node3D:
 	return DragonRig.new().build(scale_factor, scale_factor < 0.5)
 
 
-## A quest monster by WorldData.MONSTERS "model" id: M1 rat (Rat Queen: scale 2); no model yet for the rest,
+## A quest monster by WorldData.MONSTERS "model" id: M1 rat, M1Q the Rat Queen (own glb, bloated + crown; elite x2 on the rat scale = 2x a rat); no model yet for the rest,
 ## so those keep the whelp stand-in (big: the larger one).
 const RAT_K := 0.85   # the glb rat is 0.65 m high; as a giant rat it stands ~0.55 m
 
@@ -139,6 +139,8 @@ const RAT_K := 0.85   # the glb rat is 0.65 m high; as a giant rat it stands ~0.
 static func make_monster(model_id: String, scale_factor := 1.0, big := false) -> Node3D:
 	if model_id == "M1":
 		return CreatureRig.new().build("res://assets/models/quaternius/monsters/rat/rat.glb", scale_factor * RAT_K, 0.5)   # (a giant rat: knee-to-thigh on the hero, elite x2 = waist)
+	if model_id == "M1Q":
+		return CreatureRig.new().build("res://assets/models/quaternius/monsters/rat_queen/rat_queen.glb", scale_factor * RAT_K, 0.5)   # (clips incl. "lash": CreatureRig mixes it in)
 	return make_dragon(0.36 if big else 0.26)
 
 

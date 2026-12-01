@@ -1,7 +1,7 @@
 class_name CreatureRig
 extends Node3D
 ## A creature monster from a generated glb (art/models/quadruped.py): its AnimationPlayer clips idle / run /
-## bite / die, driven from the Unit like MobRig. Run speed follows how fast the unit actually moves.
+## bite / die (+ lash for the Rat Queen), driven from the Unit like MobRig. Run speed follows how fast the unit actually moves.
 ## Without the glb (headless realm, pack not built) it is a plain stand-in blob.
 
 const RUN_SPEED := 1.7   # m/s the "run" clip was made for
@@ -13,6 +13,7 @@ var _once := 0.0
 var _last := Vector3.ZERO
 var _speed := 0.0
 var _dead := false
+var _attacks := 0   # attacks played so far: a glb with a "lash" clip uses it for every 3rd (heavy action: always)
 
 
 static func available(path: String) -> bool:
@@ -47,15 +48,20 @@ func _play(clip: String, speed := 1.0) -> void:
 	_ap.speed_scale = speed
 
 
-## One-shot action from the game ("heavy" etc.): every melee action is the bite.
-func play(_action: String, _target: Unit = null) -> void:
+## One-shot action from the game ("heavy" etc.): the bite; creatures with a "lash" clip (Rat Queen) swing
+## it on "heavy" and on every 3rd attack.
+func play(action: String, _target: Unit = null) -> void:
 	if _ap == null or unit == null or not unit.alive or not _ap.has_animation("bite"):
 		return
+	_attacks += 1
+	var clip := "bite"
+	if _ap.has_animation("lash") and (action == "heavy" or _attacks % 3 == 0):
+		clip = "lash"
 	_cur = ""
-	_ap.play("bite", 0.05)
-	_cur = "bite"
+	_ap.play(clip, 0.05)
+	_cur = clip
 	_ap.speed_scale = 1.0
-	_once = _ap.get_animation("bite").length
+	_once = _ap.get_animation(clip).length
 
 
 func hit(_fraction: float) -> void:

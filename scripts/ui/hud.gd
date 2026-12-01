@@ -723,7 +723,7 @@ func _build_game_menu() -> void:
 	game_menu.visible = false
 	fight_ui.add_child(game_menu)
 	var p := PanelContainer.new()
-	_place(p, 0.5, 0.5, 0.5, 0.5, -200, -165, 200, 165)
+	_place(p, 0.5, 0.5, 0.5, 0.5, -200, -215, 200, 215)
 	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	p.grow_vertical = Control.GROW_DIRECTION_BOTH
 	game_menu.add_child(p)
@@ -737,13 +737,8 @@ func _build_game_menu() -> void:
 	menu_main.add_theme_constant_override("separation", 10)
 	stack.add_child(menu_main)
 	menu_main.add_child(_menu_button("Resume", func(): set_menu_open(false)))
-	var settings := _menu_button("Settings", func(): pass)
-	settings.disabled = true
-	settings.tooltip_text = "Coming soon"
-	menu_main.add_child(settings)
-	var soon := _label("Settings — coming soon", 11, UITheme.GOLD_DIM)
-	soon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	menu_main.add_child(soon)
+	for row in [["Master", "master"], ["Music", "music"], ["Effects", "sfx"]]:
+		menu_main.add_child(_volume_row(row[0], row[1]))
 	surrender_btn = _menu_button("Surrender", _ask_surrender)
 	menu_main.add_child(surrender_btn)
 	menu_main.add_child(_menu_button("Quit Game", _ask_quit))
@@ -763,6 +758,26 @@ func _build_game_menu() -> void:
 			cb.call())
 	menu_confirm.add_child(confirm_yes)
 	menu_confirm.add_child(_menu_button("Cancel", func(): _show_menu_page(false)))
+
+
+func _volume_row(title: String, kind: String) -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	var l := _label(title, 14)
+	l.custom_minimum_size = Vector2(80, 0)
+	h.add_child(l)
+	var sl := HSlider.new()
+	sl.min_value = 0.0
+	sl.max_value = 1.0
+	sl.step = 0.01
+	sl.value = float(Sfx.volumes[kind])
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.custom_minimum_size = Vector2(150, 26)
+	sl.focus_mode = Control.FOCUS_NONE
+	sl.value_changed.connect(func(v: float): Sfx.set_volume(kind, v))
+	sl.drag_ended.connect(func(_c: bool): Sfx.set_volume(kind, sl.value, true))
+	h.add_child(sl)
+	return h
 
 
 func _menu_button(text: String, cb: Callable) -> Button:

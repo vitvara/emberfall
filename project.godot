@@ -19,6 +19,7 @@ config/icon="res://assets/icon/icon.png"
 [autoload]
 
 Net="*res://scripts/net/net.gd"
+Sfx="*res://scripts/core/sfx.gd"
 
 [display]
 

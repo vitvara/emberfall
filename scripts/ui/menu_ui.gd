@@ -1117,7 +1117,7 @@ static func random_name() -> String:
 # ------------------------------------------------------------------ game menu (Esc in the open world)
 
 func _build_game_menu() -> void:
-	var p := _center_panel(400, 520)
+	var p := _center_panel(400, 540)
 	screens["game_menu"] = p
 	var v := _vbox(p, 10)
 	var t := UITheme.title("Game Menu", 32)
@@ -1134,14 +1134,31 @@ func _build_game_menu() -> void:
 		else:
 			solo_raid_requested.emit(), 0, 46)
 	v.add_child(gm_party)
-	var settings := _button("Settings", func(): pass, 0, 46)
-	settings.disabled = true
-	settings.tooltip_text = "Coming soon"
-	v.add_child(settings)
+	for row in [["Master", "master"], ["Music", "music"], ["Effects", "sfx"]]:
+		v.add_child(_volume_row(row[0], row[1]))
 	v.add_child(UITheme.divider())
 	v.add_child(_button("Character Select", func(): char_select_requested.emit(), 0, 46))
 	v.add_child(_button("Log Out", func(): logout_requested.emit(), 0, 46))
 	v.add_child(_button("Exit Game", func(): quit_requested.emit(), 0, 46))
+
+
+func _volume_row(title: String, kind: String) -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	var l := UITheme.title(title, 15)
+	l.custom_minimum_size = Vector2(80, 0)
+	h.add_child(l)
+	var sl := HSlider.new()
+	sl.max_value = 1.0
+	sl.step = 0.01
+	sl.value = float(Sfx.volumes[kind])
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.custom_minimum_size = Vector2(150, 26)
+	sl.focus_mode = Control.FOCUS_NONE
+	sl.value_changed.connect(func(x: float): Sfx.set_volume(kind, x))
+	sl.drag_ended.connect(func(_c: bool): Sfx.set_volume(kind, sl.value, true))
+	h.add_child(sl)
+	return h
 
 
 func _refresh_game_menu() -> void:

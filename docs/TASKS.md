@@ -38,7 +38,7 @@ B0 and B1 block **every** task below.
 | ☑ C1.3 | XP, level up (heal, banner), save level/XP in `client.cfg` | S | C1.1 | C2.4, C5.1, C5.2, Q1.3 | new `scripts/core/hero_progress.gd`, `main.gd`, `hud.gd` | Kill → XP → level up → restart keeps the level |
 | ☐ C1.3b | *(found in C1.3)* New heroes start at level 1; heroes with a saved section keep 20 (`HeroProgress.select`) | H | C2.2 | none | `hero_progress.gd` | New hero = level 1 at Millbrook; old hero = 20 |
 | ☑ C1.3c | *(found in C1.3)* Level-up sound (+ short golden sparks on the hero) via the existing SFX helper | H | C1.3 | none | `hub_world.gd` | One chime per level gained |
-| ☐ X1 | *(found in C1.3c)* Sound foundation: `Sfx` helper, audio buses (Master/Music/SFX/UI/Ambience), volume sliders saved in client.cfg; move the level-up chime into it | S | none | sound tasks | new `sfx.gd`, `default_bus_layout.tres`, `project.godot`, `hub_world.gd`, `hud.gd` | Chime via Sfx on SFX bus; sliders persist; --sim/--server silent |
+| ☑ X1 | *(found in C1.3c)* Sound foundation: `Sfx` helper, audio buses (Master/Music/SFX/UI/Ambience), volume sliders saved in client.cfg; move the level-up chime into it | S | none | sound tasks | new `sfx.gd`, `default_bus_layout.tres`, `project.godot`, `hub_world.gd`, `hud.gd` | Chime via Sfx on SFX bus; sliders persist; --sim/--server silent |
 | ☐ X2 | *(user, 2026-12-01)* Graphics tab in the Esc menu: presets Low–Ultra, render scale/upscaler, shadows, view distance, grass density, SSAO/SSIL/fog/glow toggles, AA, window mode, VSync, FPS cap, FPS readout; saved in client.cfg; builds on `Gfx` | S | X1 | none | `gfx.gd`, `hud.gd`, `main.gd` (+ range/density readers) | Low vs Ultra visibly differ in Millbrook; survives restart; --sim/--server unaffected |
 | ☑ C1.4 | **Gate:** raid regression check (offline practice plays as before) | S | C1.2 | C2.1 | none (run and compare) | Same damage numbers in the raid as before C1.1 |
 | ☑ C2.1 | `setup_mob(level, rank, archetype)` + `Progression.mob` | S | C1.4 | C2.2, C2.3, C2.4, A1.7 | `unit.gd` | A level-5 elite has the §4 HP and hit |
@@ -46,7 +46,7 @@ B0 and B1 block **every** task below.
 | ☐ C2.2b | *(found in C2.1)* Mob auto attacks and abilities use `mob_hit`/`mob_swing` for leveled mobs (legacy mobs and the dragon unchanged) | S | C2.2 | C2.5 | `unit.gd`, `world_region.gd`, `place_region.gd` | Level-5 elite hits match §4 TTD ±10%; raid sim identical |
 | ☑ C2.3 | Armour mitigation by attacker level | S | C2.1 | C2.5 | `unit.gd` | On-level plate blocks ~60% at every level |
 | ☐ C2.3b | *(found in C2.3)* Character sheet armour % = `Progression.mitigation(armor, level)` instead of the flat 4000 | H | C2.3 (after X1, same file) | none | `hud.gd` | Level-1 warden in on-level plate shows ~60% |
-| ☐ C2.4 | Nameplate level and colour by level gap | H | C2.1, C1.3 | none | `unit.gd` (nameplate) | Colours follow §8 P2 |
+| ☑ C2.4 | Nameplate level and colour by level gap | H | C2.1, C1.3 | none | `unit.gd` (nameplate) | Colours follow §8 P2 |
 | ☐ C2.5 | Headless balance test → `art/out/balance.csv` | **O** | C1.2, C2.3 | C2.6 | new `scenes/dev/balance_sim.tscn` + script | CSV for 5 classes × 5 levels × 4 ranks × 3 gaps |
 | ☐ C2.6 | **Gate: numbers frozen.** Calibrate D20 and constants to the CSV | **O** | C2.5 | D2, C4.1, MS1 | `progression.gd`, the doc | TTK/TTD within ±20% of §4 everywhere |
 

@@ -19,6 +19,15 @@ static func rect_half(area: Dictionary) -> Vector2:
 	return Vector2(float(area["rect"][0]), float(area["rect"][1])) * 0.5
 
 
+## The East Field's irrigation brook course, hub-local: along the field's west side, wandering (WorldTerrain
+## sinks it into a shallow channel along the same points).
+static func brook_points(c: Vector2, half: Vector2) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for z in range(int(-half.y - 14), int(half.y + 24), 4):
+		pts.append(Vector2(c.x - half.x - 9.0 + sin(z * 0.11) * 2.2 + sin(z * 0.045 + 1.0) * 4.0, c.y + z))
+	return pts
+
+
 ## The village's hub-local centre.
 static func village_centre(vid: String) -> Vector2:
 	for v in PrologueData.layout.get("villages", []):
@@ -335,13 +344,28 @@ static func _granary(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: V
 	var wood := _rp("plank", 0.95, 0.3, 0.6, mcol)
 	var wood_d := _rp("timber", 0.7, 0.4, 0.75, mcol)
 	var roof := _rp("thatch", 0.6, 0.5, 0.7, mcol, 0.6)
-	var fungus := Models.mat(Color(0.3, 0.42, 0.26), 0.12)
+	var fungus := Models.mat(Color(0.2, 0.26, 0.17), 0.55)   # (muted mould, not bright green)
 	var sack := _rp("cloth", 0.22, 0.6, 0.85, Color(0.05, 0.08, 0.05), 1.0)   # black with mould
 	var mould := _m(Color(0.03, 0.045, 0.035))
 	var spoil := _rp("thatch", 0.25, 0.6, 0.8, Color(0.04, 0.06, 0.04), 0.8)
 	var straw := _rp("thatch", 0.55, 0.5, 0.5, mcol, 0.8)
 	var bone := _m(Color(0.72, 0.7, 0.6))
 	var c3: Vector3 = g.call(c)
+	# debris keeps off the nest centre (the Rat Queen stands there) and off the buildings
+	var keep: Array = [[c, 6.5], [c + Vector2(-rad * 0.45, -rad * 0.2), 7.0], [c + Vector2(rad * 0.5, -rad * 0.55), 4.5],
+		[c + Vector2(rad * 0.15, rad * 0.7), 3.8], [c + Vector2(-rad * 0.75, rad * 0.35), 4.2]]
+	var free_spot := func(r_: float, min_f: float, centre := c) -> Vector2:
+		var q := _spot(centre, r_, rng, min_f)
+		for _t in 30:
+			var ok := true
+			for k in keep:
+				if q.distance_to(k[0]) < float(k[1]):
+					ok = false
+					break
+			if ok:
+				break
+			q = _spot(centre, r_, rng, min_f)
+		return q
 	# the half-fallen barn, west of the nest (1.5x)
 	var barn := Node3D.new()
 	barn.position = g.call(c + Vector2(-rad * 0.45, -rad * 0.2))
@@ -365,20 +389,20 @@ static func _granary(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: V
 	var fung_mesh := Models.cyl(0.3, 0.45, 0.28)
 	fung_mesh.radial_segments = 6
 	var fung_xf: Array = []   # fungus up the walls and over the fallen roof
-	for i in 70:
-		fung_xf.append(_xf(Vector3(rng.randf_range(-3.8, 3.6), rng.randf_range(0.3, 2.9), -2.78), rng.randf() * TAU, Vector3(PI * 0.5, 0, 0), Vector3(rng.randf_range(0.9, 1.7), 0.9, rng.randf_range(0.9, 1.7))))
-	for i in 24:
-		fung_xf.append(_xf(Vector3(-4.1, rng.randf_range(0.3, 2.6), rng.randf_range(-2.2, 2.6)), rng.randf() * TAU, Vector3(0, 0, PI * 0.5), Vector3(0.9, 0.9, 1.5)))
-	for i in 30:
-		fung_xf.append(_xf(Vector3(rng.randf_range(-0.5, 4.5), rng.randf_range(0.7, 2.0), rng.randf_range(-1.0, 2.5)), rng.randf() * TAU, Vector3(0.7, 0, 0), Vector3(1.1, 1.0, 1.1) * rng.randf_range(0.7, 1.6)))
+	for i in 22:
+		fung_xf.append(_xf(Vector3(rng.randf_range(-3.8, 3.6), rng.randf_range(0.3, 2.9), -2.78), rng.randf() * TAU, Vector3(PI * 0.5, 0, 0), Vector3(rng.randf_range(0.6, 1.1), 0.7, rng.randf_range(0.6, 1.1))))
+	for i in 8:
+		fung_xf.append(_xf(Vector3(-4.1, rng.randf_range(0.3, 2.6), rng.randf_range(-2.2, 2.6)), rng.randf() * TAU, Vector3(0, 0, PI * 0.5), Vector3(0.6, 0.7, 0.9)))
+	for i in 9:
+		fung_xf.append(_xf(Vector3(rng.randf_range(-0.5, 4.5), rng.randf_range(0.7, 2.0), rng.randf_range(-1.0, 2.5)), rng.randf() * TAU, Vector3(0.7, 0, 0), Vector3(1.0, 0.9, 1.0) * rng.randf_range(0.5, 1.0)))
 	_multi(barn, fung_mesh, fungus, fung_xf)
 	# rotten outbuildings and sheds
 	_shack(root, g.call(c + Vector2(rad * 0.5, -rad * 0.55)), 0.7, Vector3(5.0, 2.6, 4.0), rng, wood, wood_d, fungus, roof)
 	_shack(root, g.call(c + Vector2(rad * 0.15, rad * 0.7)), -0.4, Vector3(3.6, 2.2, 3.2), rng, wood, wood_d, fungus, roof)
 	_shack(root, g.call(c + Vector2(-rad * 0.75, rad * 0.35)), 2.2, Vector3(4.0, 2.4, 3.4), rng, wood_d, wood, fungus, roof)
 	# rotten grain heaps (black cones with a straw crust)
-	for i in 4:
-		var hp: Vector3 = g.call(_spot(c, rad * 0.85, rng, 0.45))
+	for i in 3:
+		var hp: Vector3 = g.call(free_spot.call(rad * 0.85, 0.45))
 		var hm := Models.part(root, Models.cyl(0.2, 1.8, 1.4), spoil, hp + Vector3(0, 0.6, 0))
 		hm.scale = Vector3(1, 1, 1) * rng.randf_range(0.8, 1.4)
 		var hc := Models.part(root, Models.cyl(0.0, 0.8, 0.5), straw, hp + Vector3(0, 1.3 * hm.scale.y, 0))
@@ -387,45 +411,45 @@ static func _granary(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: V
 	var sack_xf: Array = []
 	var lid_xf: Array = []
 	var spill_xf: Array = []
-	for i in 46:
-		var s := _spot(c, rad * 0.9, rng, 0.1)
+	for i in 16:
+		var s: Vector2 = free_spot.call(rad * 0.9, 0.1)
 		var sp: Vector3 = g.call(s)
 		var lie := rng.randf_range(-0.4, 0.4)
 		var scl := Vector3(0.8, 0.65, 1.0) * rng.randf_range(0.9, 1.3)
 		var t := _xf(sp + Vector3(0, 0.3, 0), rng.randf() * TAU, Vector3(rng.randf_range(-0.2, 0.2), 0, lie), scl)
 		sack_xf.append(t)
 		lid_xf.append(Transform3D(t.basis.scaled(Vector3(0.9, 0.3, 0.9)), t.origin + t.basis.y * 0.3))
-		if rng.randf() < 0.3:   # a second sack stacked on top
+		if rng.randf() < 0.2:   # a second sack stacked on top
 			var t2 := _xf(sp + Vector3(0, 0.85, 0), rng.randf() * TAU, Vector3(0, 0, rng.randf_range(-0.3, 0.3)), scl * 0.9)
 			sack_xf.append(t2)
 			lid_xf.append(Transform3D(t2.basis.scaled(Vector3(0.9, 0.3, 0.9)), t2.origin + t2.basis.y * 0.3))
-		for j in 4:
+		for j in 2:
 			spill_xf.append(_xf(sp + Vector3(rng.randf_range(-1.2, 1.2), 0.04, rng.randf_range(-1.2, 1.2)), rng.randf() * TAU, Vector3.ZERO, Vector3(0.3, 0.08, 0.25) * rng.randf_range(0.6, 1.5)))
 	_multi(root, Models.box(1.0, 1.0, 1.0), sack, sack_xf)
 	_multi(root, Models.box(1.0, 1.0, 1.0), mould, lid_xf)
 	_multi(root, Models.box(1.0, 1.0, 1.0), mould, spill_xf)
 	# bracket fungus clumps on the ground round the barn and nest
 	var gf: Array = []
-	for i in 60:
-		var fp := _spot(c + Vector2(-rad * 0.2, -rad * 0.1), rad * 0.9, rng, 0.0)
-		gf.append(_xf((g.call(fp) as Vector3) + Vector3(0, 0.12, 0), rng.randf() * TAU, Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), Vector3(0.4, 0.5, 0.4) * rng.randf_range(0.5, 1.4)))
+	for i in 14:
+		var fp: Vector2 = free_spot.call(rad * 0.9, 0.0, c + Vector2(-rad * 0.2, -rad * 0.1))
+		gf.append(_xf((g.call(fp) as Vector3) + Vector3(0, 0.12, 0), rng.randf() * TAU, Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), Vector3(0.3, 0.4, 0.3) * rng.randf_range(0.5, 1.1)))
 	_multi(root, fung_mesh, fungus, gf)
-	# the Rat Queen's nest at the centre: straw heap, rotten grain, bones
+	# the Rat Queen's nest: the centre stays an open floor; the straw heap, bones and skulls ring its edge, low
 	var nest: Array = []
-	for i in 22:
-		var a := TAU * i / 22.0 + rng.randf() * 0.2
-		nest.append(_xf(c3 + Vector3(cos(a), 0.25 + rng.randf() * 0.3, sin(a)) * rng.randf_range(1.8, 3.2), a, Vector3(0.3, 0, 0.3), Vector3(1.0, 0.5, 0.7)))
+	for i in 26:
+		var a := TAU * i / 26.0 + rng.randf() * 0.2
+		nest.append(_xf(c3 + Vector3(cos(a), 0.0, sin(a)) * rng.randf_range(4.6, 6.0) + Vector3(0, 0.12 + rng.randf() * 0.1, 0), a, Vector3(0.1, 0, 0.1), Vector3(1.0, 0.4, 0.7)))
 	_multi(root, Models.box(1.0, 0.5, 1.0), straw, nest)
-	var mound := Models.part(root, Models.cyl(1.0, 2.0, 0.7), mould, c3 + Vector3(0, 0.3, 0))
-	mound.scale = Vector3(1.6, 1.0, 1.6)
 	var bones: Array = []
-	for i in 18:
-		bones.append(_xf(c3 + Vector3(rng.randf_range(-3.5, 3.5), 0.15, rng.randf_range(-3.5, 3.5)), rng.randf() * TAU, Vector3(0, 0, PI * 0.5 + rng.randf_range(-0.3, 0.3)), Vector3(0.12, 0.7, 0.12) * rng.randf_range(0.6, 1.3)))
+	for i in 12:
+		var ba := rng.randf() * TAU
+		bones.append(_xf(c3 + Vector3(cos(ba), 0.0, sin(ba)) * rng.randf_range(4.2, 6.2) + Vector3(0, 0.1, 0), rng.randf() * TAU, Vector3(0, 0, PI * 0.5 + rng.randf_range(-0.3, 0.3)), Vector3(0.1, 0.6, 0.1) * rng.randf_range(0.6, 1.2)))
 	var bm := Models.cyl(1.0, 1.0, 1.0)
 	bm.radial_segments = 5
 	_multi(root, bm, bone, bones)
-	for i in 4:
-		var sk := Models.part(root, Models.box(0.3, 0.22, 0.34), bone, c3 + Vector3(rng.randf_range(-3, 3), 0.25, rng.randf_range(-3, 3)))
+	for i in 3:
+		var sa := rng.randf() * TAU
+		var sk := Models.part(root, Models.box(0.3, 0.22, 0.34), bone, c3 + Vector3(cos(sa), 0.0, sin(sa)) * rng.randf_range(4.4, 5.8) + Vector3(0, 0.2, 0))
 		sk.rotation.y = rng.randf() * TAU
 	# the air: slow glowing spores over the whole area, denser round the nest and barn, flies over sacks and nest
 	var spore := Color(0.55, 0.75, 0.5, 0.55)
@@ -584,25 +608,26 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 	_plank(sc, cloth, Vector3(0.05, 2.5, 0), Vector3(0.36, 0.4, 0.34), Vector3(0, 0, 0.3))
 	_plank(sc, dead_wood, Vector3(0.05, 2.78, 0), Vector3(0.6, 0.06, 0.6), Vector3(0, 0, 0.3))
 	# the irrigation brook along the west side, with a plank footbridge where the path crosses it
-	var pts := PackedVector2Array()
-	var k := 0
-	for z in range(int(-half.y - 14), int(half.y + 24), 4):
-		pts.append(Vector2(c.x - half.x - 9.0 + sin(z * 0.11) * 2.2, c.y + z))
-		k += 1
+	var pts := brook_points(c, half)
 	_stream(root, g, pts, 1.6)
 	var pth := path_points(String(area.get("vid", "millbrook")), area)
-	var bx := c.x - half.x - 9.0
-	var bi := 0
+	var bi := 0   # the path point nearest the brook, and the brook point nearest it: the bridge is centred on the brook
 	var bd := INF
+	var bj := 0
 	for i in pth.size():
-		var d := absf(pth[i].x - bx)
-		if d < bd:
-			bd = d
-			bi = i
-	var bp: Vector2 = pth[bi]
+		for j in pts.size():
+			var d := pth[i].distance_to(pts[j])
+			if d < bd:
+				bd = d
+				bi = i
+				bj = j
+	var bp: Vector2 = pts[bj]
 	var tg: Vector2 = (pth[mini(bi + 1, pth.size() - 1)] - pth[maxi(bi - 1, 0)]).normalized()
+	var bank_y := maxf((g.call(bp + Vector2(0, 4.5)) as Vector3).y, (g.call(bp + Vector2(0, -4.5)) as Vector3).y)
+	bank_y = maxf((g.call(bp + tg * 4.5) as Vector3).y, (g.call(bp - tg * 4.5) as Vector3).y)
 	var br := Node3D.new()
-	br.position = (g.call(bp) as Vector3) + Vector3(0, 0.35, 0)
+	br.position = (g.call(bp) as Vector3)
+	br.position.y = bank_y + 0.25
 	br.rotation.y = -tg.angle()
 	root.add_child(br)
 	for i in 6:
@@ -636,8 +661,8 @@ static func _stream(root: Node3D, g: Callable, pts: PackedVector2Array, hw: floa
 			dist += pts[k].distance_to(pts[k - 1])
 		var l: Vector3 = g.call(pts[k] + nrm * w)
 		var rr: Vector3 = g.call(pts[k] - nrm * w)
-		l.y = gy.y + 0.1
-		rr.y = gy.y + 0.1
+		l.y = gy.y + 0.12
+		rr.y = gy.y + 0.12
 		var cur := [l, rr, dist, tg]
 		if not prev.is_empty():
 			for q in [[prev[0], 0.0, prev[2], prev[3]], [prev[1], 1.0, prev[2], prev[3]], [rr, 1.0, dist, tg],
@@ -651,7 +676,7 @@ static func _stream(root: Node3D, g: Callable, pts: PackedVector2Array, hw: floa
 	mi.mesh = st.commit()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var m := StandardMaterial3D.new()   # (river.gdshader foams on water this shallow: a murky glossy sheet instead)
-	m.albedo_color = Color(0.13, 0.12, 0.09, 0.88)
+	m.albedo_color = Color(0.07, 0.075, 0.055, 0.93)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.roughness = 0.08
 	m.metallic_specular = 0.8

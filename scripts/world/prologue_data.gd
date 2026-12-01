@@ -99,6 +99,12 @@ static func inside(x: float, z: float) -> bool:
 	return active() and rect.has_point(Vector2(x, z))
 
 
+## Lower the ground at grid cell (cx, cz) by `d` metres (a dug channel): keeps walking and water in step with the terrain mesh.
+static func lower_cell(cx: int, cz: int, d: float) -> void:
+	if cx >= 0 and cz >= 0 and cx < _nx and cz < _nz:
+		_h[cz * _nx + cx] -= d
+
+
 static func height(x: float, z: float) -> float:
 	var fx := clampf((x - origin.x) / _sp, 0.0, _nx - 1.001)
 	var fz := clampf((z - origin.y) / _sp, 0.0, _nz - 1.001)

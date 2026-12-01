@@ -67,6 +67,12 @@ for castles, Emilien et al. for villages):
 - Roads first, then houses (Emilien et al. 2012, *Procedural generation of villages on arbitrary
   terrains*): seeds of interest (well, gate, inn) are joined to the main road. Branches grow out until
   the village has enough frontage.
+- **Rule (user, 2026-12-01): every path connects and looks hand-made.** No dead ends and no floating
+  segments: every footpath, track and farm path joins a road or another path at both ends (or ends at a
+  real destination: a door, a gate, a field, a lookout). No ruler-straight runs and no 90° corners. Paths
+  wander gently, bend round obstacles and the slope, widen and fray at junctions, and meet other paths at
+  an angle, the way people's feet wear them. The same goes for water: a brook branches off a real river
+  and drains back out (see the rivers in `PrologueGen.layout()`).
 - Smooth the result (Chaikin or Catmull-Rom). **Carve** it into the terrain: level the road across its
   width, but keep the slope along it. Where the grade is above the cap inside the village, put in
   **stairs** (a stair mesh plus a terrace wall) instead of a ramp.

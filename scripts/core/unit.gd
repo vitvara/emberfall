@@ -159,6 +159,8 @@ func setup_mob(display_name: String, hp_value: float, armor_value: float, body_r
 	color = Color(1.0, 0.35, 0.25)
 	model = mob_model
 	add_child(model)
+	if model is CreatureRig:   # (creatures: the tag sits just above the real head, whatever the scale)
+		plate_height = _model_top(model) + 0.45
 	_make_nameplate(plate_height)
 
 
@@ -195,6 +197,22 @@ func refresh_gear() -> void:
 	hp = maxf(1.0, max_hp * hp_frac)
 	if resource_type == "mana":
 		resource = max_resource * res_frac
+
+
+## Top of a model's meshes (rest pose) in this unit's space: the merged AABB of every MeshInstance3D below it.
+func _model_top(root: Node3D) -> float:
+	var top := 0.0
+	var stack: Array = [[root, root.transform]]
+	while not stack.is_empty():
+		var e: Array = stack.pop_back()
+		var n: Node = e[0]
+		var xf: Transform3D = e[1]
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+			top = maxf(top, (xf * (n as MeshInstance3D).get_aabb()).end.y)
+		for ch in n.get_children():
+			if ch is Node3D:
+				stack.append([ch, xf * (ch as Node3D).transform])
+	return top
 
 
 func _make_nameplate(height: float) -> void:

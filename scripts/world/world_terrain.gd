@@ -175,6 +175,8 @@ func build(world: HubWorld) -> void:
 		_ph = pr.size.y
 		_snow(cimg, pr, w)
 		_blight(cimg, pr, w)
+		_dig_brooks(himg, pr)
+		_hgt = himg.get_data().to_float32_array()
 		_paths(cimg, pr)
 	var origin := hub.global_position + Vector3(area_r.position.x, 0, area_r.position.y)
 	terrain.data.import_images([himg, cimg, null], origin, 0.0, 1.0)
@@ -225,6 +227,38 @@ func _blight(cimg: Image, pr: Rect2i, w: int) -> void:
 					if _pcover.size() > ci + 1:
 						_pcover[ci] *= 1.0 - smoothstep(0.1, 0.5, a)
 						_pcover[ci + 1] *= 1.0 - smoothstep(0.1, 0.5, a)
+
+
+## Sinks each East Field-style brook into a shallow channel: the bed 0.45 m down, banks easing out over 3 m.
+## Lowers the terrain image and PrologueData's ground together.
+func _dig_brooks(himg: Image, pr: Rect2i) -> void:
+	for vid in WorldData.QUEST_SPAWNS:
+		for area in WorldData.QUEST_SPAWNS[vid].get("areas", []):
+			if not area.has("rect"):
+				continue
+			var c := AreaDress.village_centre(vid) + Vector2(float(area["at"][0]), float(area["at"][1]))
+			var pts := AreaDress.brook_points(c, AreaDress.rect_half(area))
+			var done := {}
+			for k in pts.size() - 1:
+				var a: Vector2 = pts[k]
+				var b: Vector2 = pts[k + 1]
+				var lo := Vector2i((Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2(6, 6) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
+				var hi := Vector2i((Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2(6, 6) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
+				for py in range(lo.y, hi.y + 1):
+					for px in range(lo.x, hi.x + 1):
+						var p := PrologueData.rect.position + Vector2(px, py) * SPACING
+						var ab := b - a
+						var f := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+						var d := p.distance_to(a + ab * f)
+						var dig := 0.45 * (1.0 - smoothstep(1.4, 4.2, d))
+						var key := py * 100000 + px
+						if dig <= done.get(key, 0.0) + 0.001:
+							continue
+						var more: float = dig - float(done.get(key, 0.0))
+						done[key] = dig
+						PrologueData.lower_cell(px, py, more)
+						var pix := Vector2i(pr.position.x + px, pr.position.y + py)
+						himg.set_pixelv(pix, Color(himg.get_pixelv(pix).r - more, 0, 0, 1))
 
 
 ## The dirt footpaths to every monster area (AreaDress.path_points), plus the East Field's farm track:

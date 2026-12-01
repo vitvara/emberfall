@@ -76,7 +76,16 @@ func _build() -> void:
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_title)
 	var x := Button.new()
-	x.text = "Close"
+	x.text = "×"
+	x.flat = true
+	x.tooltip_text = "Close (F / Esc)"
+	x.focus_mode = Control.FOCUS_NONE
+	x.custom_minimum_size = Vector2(28, 28)
+	x.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	x.add_theme_font_size_override("font_size", 34)
+	x.add_theme_color_override("font_color", Color(0.85, 0.72, 0.45))
+	x.add_theme_color_override("font_hover_color", Color(1.0, 0.85, 0.5))
+	x.add_theme_color_override("font_pressed_color", Color(1.0, 0.6, 0.4))
 	x.pressed.connect(close)
 	head.add_child(x)
 	vb.add_child(head)

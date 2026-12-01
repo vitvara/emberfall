@@ -193,6 +193,23 @@ static func ensure_loaded() -> void:
 				bag[i] = id
 
 
+## Puts as many of these instances as fit into free bag slots (saved); returns the ones that did not fit.
+static func take_into_bag(items: Array) -> Array[String]:
+	ensure_loaded()
+	var left: Array[String] = []
+	var took := false
+	for inst in items:
+		var i := bag.find("")
+		if i < 0:
+			left.append(String(inst))
+		else:
+			bag[i] = String(inst)
+			took = true
+	if took:
+		save()
+	return left
+
+
 static func save() -> void:
 	if no_save:
 		return

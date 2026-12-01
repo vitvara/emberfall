@@ -785,6 +785,7 @@ func _process(delta: float) -> void:
 	tick(d)  # RaidWorld loop: the hero (via its controller), dummies, auras, projectiles, ground zones
 	_tick_dummies(d)
 	_tick_zone(d)
+	_tick_loot(d)
 	_tick_sky()
 	_tick_death(d)
 	var cam := get_viewport().get_camera_3d()
@@ -1144,6 +1145,11 @@ func _append_chat(from: String, text: String, c: Color) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	var fk := event as InputEventKey
+	if fk != null and fk.pressed and not fk.echo and fk.keycode == KEY_F and not online and player != null \
+			and not _drops.is_empty() and not dialog_open and _try_pickup():
+		get_viewport().set_input_as_handled()
+		return
 	if not online or chat_input == null or ui_blocked:
 		return
 	var k := event as InputEventKey
@@ -1574,6 +1580,7 @@ func mob_nova(u: Unit, dmg: float) -> void:
 func on_unit_died(u: Unit) -> void:
 	super.on_unit_died(u)
 	_grant_kill_xp(u)
+	_drop_loot(u)
 	for r in regions:
 		(r as WorldRegion).on_unit_died(u)
 
@@ -1586,6 +1593,128 @@ func _grant_kill_xp(u: Unit) -> void:
 	if rank == "normal" and u.is_boss:
 		rank = "dungeon_boss"  # legacy boss flag without a rank
 	grant_xp(Progression.mob_xp(u.level, rank), "kill")
+
+
+const LOOT_PICKUP_R := 3.0
+var _drops: Array = []   # {"unit", "items": Array[String], "node": Node3D}
+var _loot_rng := RandomNumberGenerator.new()
+var _loot_prompt: Label3D
+
+
+## Offline: a mob the hero hurt may leave a loot sparkle on its corpse (Loot.roll); F picks it up.
+func _drop_loot(u: Unit) -> void:
+	if online or not HeroProgress.active or player == null or u.team != "enemy" or not u.damage_by.has(player):
+		return
+	var rank := u.rank if Progression.RANK_XP.has(u.rank) else "normal"
+	if rank == "normal" and u.is_boss:
+		rank = "dungeon_boss"
+	var at: String = Wardrobe.WEARS.get(player.class_id, [""])[0]
+	var items := Loot.roll(u.level, rank, at, _loot_rng)
+	if items.is_empty():
+		return
+	var node := _loot_sparkle(Items.rarity_color(items[0]))
+	u.add_child(node)
+	_drops.append({"unit": u, "items": items, "node": node})
+
+
+## Faceted gem (an octahedron, not a ball) with crossed star glints, in the rarity colour.
+func _loot_sparkle(c: Color) -> Node3D:
+	var n := Node3D.new()
+	n.position = Vector3(0, 0.9, 0)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = 2.0
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var gem := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radial_segments = 4
+	sm.rings = 2
+	sm.radius = 0.16
+	sm.height = 0.4
+	gem.mesh = sm
+	gem.material_override = m
+	n.add_child(gem)
+	var g := StandardMaterial3D.new()
+	g.albedo_texture = Vfx.star_tex()
+	g.albedo_color = Color(c.r, c.g, c.b, 0.9)
+	g.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	g.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	g.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for a in [0.0, PI * 0.5]:
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.9, 0.9)
+		q.mesh = qm
+		q.material_override = g
+		q.rotation.y = a
+		n.add_child(q)
+	var l := OmniLight3D.new()
+	l.light_color = c
+	l.omni_range = 3.0
+	l.light_energy = 0.8
+	n.add_child(l)
+	return n
+
+
+## Pure pickup logic: moves items into the bag; returns [taken count, items left].
+static func loot_pickup(items: Array) -> Array:
+	var left := Wardrobe.take_into_bag(items)
+	return [items.size() - left.size(), left]
+
+
+func _tick_loot(d: float) -> void:
+	var near: Dictionary = {}
+	var best := LOOT_PICKUP_R
+	for dr in _drops.duplicate():
+		var u: Unit = dr["unit"]
+		if not is_instance_valid(u) or not u.visible:   # corpse gone: the loot goes with it
+			_drops.erase(dr)
+			continue
+		(dr["node"] as Node3D).rotate_y(d * 1.6)
+		var dist := u.global_position.distance_to(player.global_position)
+		if dist < best:
+			best = dist
+			near = dr
+	if _loot_prompt == null:
+		_loot_prompt = Label3D.new()
+		_loot_prompt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_loot_prompt.no_depth_test = true
+		_loot_prompt.pixel_size = 0.006
+		_loot_prompt.outline_size = 8
+		add_child(_loot_prompt)
+	_loot_prompt.visible = not near.is_empty()
+	if not near.is_empty():
+		var u: Unit = near["unit"]
+		_loot_prompt.global_position = u.global_position + Vector3(0, 1.8, 0)
+		_loot_prompt.text = "[F] Loot"
+
+
+func _try_pickup() -> bool:
+	var best := LOOT_PICKUP_R
+	var pick: Dictionary = {}
+	for dr in _drops:
+		var dist := (dr["unit"] as Unit).global_position.distance_to(player.global_position)
+		if dist < best:
+			best = dist
+			pick = dr
+	if pick.is_empty():
+		return false
+	var res := loot_pickup(pick["items"])
+	var left: Array[String] = []
+	left.assign(res[1])
+	if int(res[0]) > 0:
+		_say("Looted %d item%s." % [res[0], "" if res[0] == 1 else "s"], Color(0.9, 0.85, 0.5))
+		Sfx.play("level_up")
+	if left.is_empty():
+		(pick["node"] as Node3D).queue_free()
+		_drops.erase(pick)
+	else:
+		pick["items"] = left
+		_say("Bag full.", Color(1, 0.5, 0.4))
+	return true
 
 
 ## Offline: add XP to the hero (n in XP units); on level-up heal, announce and chime once. source is for the log.

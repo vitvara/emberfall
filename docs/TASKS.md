@@ -69,7 +69,7 @@ B0 and B1 block **every** task below.
 | ☑ C3.5 | Tooltips: ilvl, armour, stats, green/red compared with what's worn | S | C3.3 | MS2 | `item_slot.gd`, `inventory_ui.gd` | Tooltip numbers match the formula |
 | ☐ C3.6 | **Weapon slot** (W = 1.5): today there is none, weapons come with the class | S | C3.3 | A7.3 | `wardrobe.gd`, `items.gd`, `hero_rig.gd` | A weapon item changes stats and the held model |
 | ☑ C4.1 | Loot roll (§4 Loot) + zone item pool (existing items until D1) | S | C2.6, C2.2, C3.2, C3.2b | C4.2, C4.3 | new `scripts/core/loot.gd` | A level-5 elite drops a level-6 piece |
-| ☐ C4.2 | Loot sparkle on the corpse, pick up with F, bag full = stays | S | C4.1 | MS2, MS3 | `world_region.gd` + regions, HUD | Pick-up lands in the bag and is saved |
+| ☑ C4.2 | Loot sparkle on the corpse, pick up with F, bag full = stays | S | C4.1 | MS2, MS3 | `world_region.gd` + regions, HUD | Pick-up lands in the bag and is saved |
 | ☐ C4.3 | Quest rewards are item instances | S | C4.1, Q1.1 | MS3 | `quest_log.gd` | A quest hands over a rolled item |
 | ☑ C5.1 | Character window (C): level, XP, stats, gear score, effective level | S | C3.3, C1.3 | MS2 | new `scripts/ui/character_ui.gd` | Numbers match `Progression` |
 | ☑ C5.2 | XP bar under the action bar | H | C1.3 | none | `hud.gd` | Fills and resets on level up |

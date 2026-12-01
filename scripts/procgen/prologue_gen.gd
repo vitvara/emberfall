@@ -862,6 +862,7 @@ func _rivers() -> void:
 					if x >= 0 and z >= 0 and x < t.nx and z < t.nz:
 						blocked[z * t.nx + x] = 1
 	_spur_river()
+	_east_field_brook()
 	_carve_rivers()
 	t._slopes()
 	# Streams for the later stages: roads pay to cross (so they cross square-on), trees and houses keep off
@@ -882,7 +883,7 @@ const SPUR_VIA := [Vector2(60.0, -45.0)]
 const SPUR_HW := [1.5, 3.2]
 
 ## A small wadeable river off the mountain nearest Millbrook, down past the East Field (the irrigation brook,
-## AreaDress.brook_points, branches off it and drains back into it) and on to the sea. Paths as for the
+## _east_field_brook, branches off it and drains back into it) and on to the sea. Paths as for the
 ## others (cheapest way downhill, kept out of the villages), through waypoints so it passes the field.
 func _spur_river() -> void:
 	var fc := Vector2.ZERO
@@ -938,6 +939,178 @@ func _spur_river() -> void:
 	for q in pts:
 		hp.append(hub(q))
 	rivers.append({"pts": hp, "y": ys, "hw": hw, "kind": "shallow", "depth": 0.4, "bank": 4.0, "leg": 0, "spur": true})
+
+
+# ------------------------------------------------------------------ branches (brooks)
+
+const BROOK := {"hw": 1.5, "depth": 0.5, "bank": 3.0}
+
+## The East Field's irrigation brook, the first user of _branch: off the spur river upstream of the field,
+## along its north side, down its west side (the footpath crosses it there on AreaDress's plank bridge), round
+## the south end and back into the spur downstream. Via points are offsets from the field's centre and half
+## size, so the brook follows the field if it moves. Tagged "brook": "east_field" in layout["rivers"].
+func _east_field_brook() -> void:
+	var spur := -1
+	for i in rivers.size():
+		if rivers[i].get("spur", false):
+			spur = i
+	if spur < 0:
+		return
+	var c := Vector2.INF
+	var half := Vector2.ZERO
+	for area in WorldData.QUEST_SPAWNS["millbrook"]["areas"]:
+		if String(area["id"]) == "east_field":
+			c = sites[0] + Vector2(float(area["at"][0]), float(area["at"][1]))
+			half = Vector2(float(area["rect"][0]), float(area["rect"][1])) * 0.5
+	if c == Vector2.INF:
+		return
+	var pp: PackedVector2Array = rivers[spur]["pts"]
+	var ka := _nearest_pt(pp, c + Vector2(half.x * 0.7, -half.y - 36.0))   # (upstream, north of the field)
+	var kb := _nearest_pt(pp, c + Vector2(half.x + 58.0, half.y + 24.0))    # (downstream, south-east of it)
+	var wx := -half.x - 8.0   # (the field sits in a shallow basin, a low ridge to its south: the brook hugs the fence)
+	var via := PackedVector2Array([
+		c + Vector2(half.x * 0.35, -half.y - 13.0),
+		c + Vector2(-half.x * 0.35, -half.y - 10.0),
+		c + Vector2(wx + 2.0, -half.y - 3.0),
+		c + Vector2(wx - 2.0, -half.y * 0.45),
+		c + Vector2(wx + 1.0, 4.0),
+		c + Vector2(wx - 1.0, half.y * 0.5),
+		c + Vector2(wx + 3.0, half.y + 6.0),
+		c + Vector2(-half.x * 0.3, half.y + 8.0),
+		c + Vector2(half.x * 0.35, half.y + 7.0),
+		c + Vector2(half.x + 16.0, half.y + 12.0)])
+	var bi := _branch(spur, ka, kb, float(BROOK["hw"]), via, 0.8)
+	if bi >= 0:
+		rivers[bi]["brook"] = "east_field"
+
+
+func _nearest_pt(pts: PackedVector2Array, p: Vector2) -> int:
+	var best := 0
+	var bd := INF
+	for k in pts.size():
+		var d := pts[k].distance_squared_to(p)
+		if d < bd:
+			bd = d
+			best = k
+	return best
+
+
+## A branch off river `parent` (a brook, a mill race...), for any river and either side. It leaves the parent's
+## SIDE at point `from_k`: it starts on the parent's centre line, inside its water, and heads off downstream at
+## about 45°, so the bank opening is one carved channel (no gap, no seam). It wanders through `via` (hub-local,
+## in order) and rejoins the parent at point `to` the same way (to > from_k: downstream), or with `to` < 0 finds
+## its own way down to the sea from the last via point. `hw`: half width (m); `wander`: meander sway (m), none at
+## the two ends. Water levels (_levels): no higher than the parent at the fork, never rising downstream, easing
+## down to exactly the parent's level at the mouth; the bed is cut deeper where the ground rises. Appends the
+## branch to `rivers` (after its parent: _settle_rivers settles parents first) and returns its index, or -1.
+func _branch(parent: int, from_k: int, to: int, hw: float, via: PackedVector2Array, wander := 1.0) -> int:
+	var par: Dictionary = rivers[parent]
+	var pp: PackedVector2Array = par["pts"]
+	var phw: PackedFloat32Array = par["hw"]
+	var pys: PackedFloat32Array = par["y"]
+	if from_k < 0 or from_k >= pp.size() - 1 or to >= pp.size() or (to >= 0 and to <= from_k + 4):
+		push_warning("prologue: no branch off river %d from %d to %d (the mouth must be downstream)" % [parent, from_k, to])
+		return -1
+	var a := pp[from_k]
+	var first: Vector2 = via[0] if via.size() > 0 else (pp[to] if to >= 0 else a + (pp[from_k + 1] - a).orthogonal() * 10.0)
+	var ctl := PackedVector2Array([a, _side_step(pp, phw, from_k, first, hw, 1.0)])
+	ctl.append_array(via)
+	var bottom := SEA_Y
+	var ease := 0
+	if to >= 0:
+		ctl.append(_side_step(pp, phw, to, ctl[ctl.size() - 1], hw, -1.0))
+		ctl.append(pp[to])
+		bottom = pys[to]
+		ease = int(ceilf((phw[to] + hw + 8.0) / 2.0))
+	else:
+		var blocked := PackedByteArray()
+		blocked.resize(t.nx * t.nz)
+		_block_discs(blocked)
+		var cells := _river_path(local(ctl[ctl.size() - 1]), Vector2(-1, -1), blocked, SEA_Y, Vector2.ZERO, Vector2.ZERO, 0.0)
+		if cells.size() < 2:
+			push_warning("prologue: branch off river %d finds no way to the sea" % parent)
+			return -1
+		for k in range(5, cells.size(), 5):
+			ctl.append(hub(Vector2(cells[k] % t.nx, cells[k] / t.nx) * TerrainGen.SPACING))
+		var last := cells[cells.size() - 1]
+		ctl.append(hub(Vector2(last % t.nx, last / t.nx) * TerrainGen.SPACING))
+	var pts := RoadGen._resample(RoadGen._chaikin(ctl, 3), 2.0)
+	var n := pts.size()
+	var ends := maxf(phw[from_k], phw[to] if to >= 0 else 0.0) + hw + 6.0
+	var meander := PackedVector2Array(pts)
+	var hws := PackedFloat32Array()
+	for k in n:
+		var s := k * 2.0
+		var fade := smoothstep(0.0, ends, s) * (smoothstep(0.0, ends, (n - 1 - k) * 2.0) if to >= 0 else 1.0)
+		if k > 0 and k < n - 1:
+			var tg := (pts[k + 1] - pts[k - 1]).normalized()
+			meander[k] = pts[k] + tg.orthogonal() * (sin(k * 0.13 + parent) * 0.7 + sin(k * 0.31 + 2.0) * 0.3) * wander * fade
+		hws.append(hw * (1.0 + 0.12 * sin(k * 0.09 + 1.0) * fade))
+	pts = meander
+	var cap := PackedFloat32Array()
+	for q in pts:
+		var l := local(q)
+		cap.append(t.h(l.x, l.y) - 0.05)
+	rivers.append({"pts": pts, "y": _levels(cap, pys[from_k], bottom, ease), "hw": hws, "kind": "brook",
+		"depth": BROOK["depth"], "bank": BROOK["bank"], "leg": par.get("leg", 0), "parent": parent, "from_k": from_k,
+		"to_k": to, "ease": ease})
+	return rivers.size() - 1
+
+
+## Where a branch clears its parent's bank at the parent's point k: out on the side `toward` lies, angled
+## downstream (dir 1: leaving) or reached from upstream (dir -1: joining), so it meets the current at about 45°.
+func _side_step(pp: PackedVector2Array, phw: PackedFloat32Array, k: int, toward: Vector2, hw: float, dir: float) -> Vector2:
+	var tg := (pp[mini(k + 1, pp.size() - 1)] - pp[maxi(k - 1, 0)]).normalized()
+	var nrm := tg.orthogonal()
+	var sd := 1.0 if nrm.dot(toward - pp[k]) >= 0.0 else -1.0
+	return pp[k] + (tg * 0.8 * dir + nrm * sd).normalized() * (phw[k] + hw + 2.5)
+
+
+## Water levels along a river or branch from the highest the water may stand at each point (`cap`: just under
+## the ground or the lower bank): never above `top` (a branch: its parent's level at the fork), never rising
+## downstream, never below `bottom` (the sea, or the level of the water a branch drains into); a branch eases
+## down over its last `ease` points to exactly `bottom`, so it meets that water flush.
+## Rule (docs/PROCGEN.md §3): water only flows down or level, never up; where the ground rises the bed is cut.
+static func _levels(cap: PackedFloat32Array, top: float, bottom: float, ease: int) -> PackedFloat32Array:
+	var ys := PackedFloat32Array()
+	var lvl := top
+	for c in cap:
+		lvl = minf(lvl, c)
+		ys.append(maxf(lvl, bottom))
+	var n := ys.size()
+	for k in range(maxi(n - ease, 0), n):
+		var w := smoothstep(0.0, 1.0, float(k - (n - ease) + 1) / float(ease))
+		ys[k] = lerpf(ys[k], bottom, w)
+	return ys
+
+
+## Bake check for the rule (docs/PROCGEN.md §3): water never runs uphill. Along every river and branch the
+## surface never rises downstream; a branch starts no higher than its parent at the fork and meets the water it
+## drains into exactly at its level; nothing ends below the sea. One line per broken rule (empty: all good).
+func river_errors() -> PackedStringArray:
+	var out := PackedStringArray()
+	for i in rivers.size():
+		var r: Dictionary = rivers[i]
+		var ys: PackedFloat32Array = r["y"]
+		var nm := "river %d (%s)" % [i, r["kind"]]
+		for k in ys.size() - 1:
+			if ys[k + 1] > ys[k] + 0.001:
+				out.append("%s rises %.3f m at point %d of %d" % [nm, ys[k + 1] - ys[k], k + 1, ys.size()])
+		if ys[ys.size() - 1] < SEA_Y - 0.001:
+			out.append("%s ends %.2f m below the sea" % [nm, SEA_Y - ys[ys.size() - 1]])
+		if not r.has("parent"):
+			continue
+		var p := int(r["parent"])
+		if p >= i:
+			out.append("%s comes before its parent %d (settled out of order)" % [nm, p])
+			continue
+		var pys: PackedFloat32Array = rivers[p]["y"]
+		if ys[0] > pys[int(r["from_k"])] + 0.001:
+			out.append("%s starts %.3f m above its parent at the fork" % [nm, ys[0] - pys[int(r["from_k"])]])
+		var tk := int(r["to_k"])
+		if tk >= 0 and absf(ys[ys.size() - 1] - pys[tk]) > 0.005:
+			out.append("%s meets its parent %.3f m off its level at the mouth" % [nm, ys[ys.size() - 1] - pys[tk]])
+	return out
 
 
 ## No rivers through the villages or onto the causeway foot.
@@ -1020,7 +1193,8 @@ func _river_path(from: Vector2, goal: Vector2, blocked: PackedByteArray, sea: fl
 	return out
 
 
-## Cut each river's bed: level across, a shallow dish under the water, banks easing back over 5 m.
+## Cut each river's bed: level across, a shallow dish under the water, banks easing back over 5 m. Where the
+## water runs lower than the ground (a branch cutting through a rise) this digs the bed down: water is never lifted.
 ## Only ever lowers the ground (so a second pass after the roads re-opens the fords).
 func _carve_rivers() -> void:
 	var sp := TerrainGen.SPACING
@@ -1035,6 +1209,8 @@ func _carve_rivers() -> void:
 			var hw := hws[k]
 			var depth := float(r["depth"])
 			var bank := float(r["bank"])
+			if r.has("parent"):   # (a branch cut deep through a rise: its banks ease back further, a dell not a slot)
+				bank += maxf(t.h(q.x, q.y) - ys[k] - 0.8, 0.0) * 1.5
 			var reach := hw + bank
 			var rc := int(ceilf(reach / sp))
 			var c := Vector2i(int(q.x / sp), int(q.y / sp))
@@ -1113,14 +1289,34 @@ func _level_deep_crossings() -> void:
 
 
 ## The last word on the water: each river drops to just under its lowest bank (it never stands above the
-## ground beside it, where roads and house pads lowered it), never rising downstream; the beds are recut.
+## ground beside it, where roads and house pads lowered it), never rising downstream (_levels); a branch then
+## starts no higher than its (already settled) parent at the fork and ends flush with it at the mouth. Where a
+## branch opens a parent's bank (and its own, at both ends) the bank is not counted. The beds are recut.
 func _settle_rivers() -> void:
+	var holes: Array = []   # per river: [hub centre, radius] where a branch opens the banks
 	for r in rivers:
+		holes.append([])
+	for i in rivers.size():
+		var r: Dictionary = rivers[i]
+		if not r.has("parent"):
+			continue
+		var p := int(r["parent"])
+		var bp: PackedVector2Array = r["pts"]
+		for e in [[0, int(r["from_k"])], [bp.size() - 1, int(r["to_k"])]]:
+			if int(e[1]) < 0:
+				continue
+			var rad := float(rivers[p]["hw"][int(e[1])]) + float(r["hw"][int(e[0])]) + float(r["bank"]) + 2.0
+			holes[i].append([bp[int(e[0])], rad])
+			holes[p].append([bp[int(e[0])], rad])
+	for i in rivers.size():
+		var r: Dictionary = rivers[i]
 		var pts: PackedVector2Array = r["pts"]
 		var ys: PackedFloat32Array = r["y"]
 		var hws: PackedFloat32Array = r["hw"]
-		var lvl := INF
+		var cap := PackedFloat32Array(ys)
 		for k in pts.size():
+			if (holes[i] as Array).any(func(h): return pts[k].distance_to(h[0]) < float(h[1])):
+				continue
 			var q := local(pts[k])
 			var tg := (local(pts[mini(k + 1, pts.size() - 1)]) - local(pts[maxi(k - 1, 0)])).normalized()
 			var nrm := Vector2(-tg.y, tg.x)
@@ -1129,9 +1325,15 @@ func _settle_rivers() -> void:
 				for dd in [hws[k] + 0.8, hws[k] + 1.6]:
 					var b: Vector2 = q + nrm * float(sg) * float(dd)
 					bank = minf(bank, t.h(b.x, b.y))
-			lvl = minf(lvl, minf(ys[k], bank - 0.15))
-			ys[k] = maxf(lvl, SEA_Y)
-		r["y"] = ys
+			cap[k] = minf(ys[k], bank - 0.15)
+		var top := INF
+		var bottom := SEA_Y
+		if r.has("parent"):
+			var pys: PackedFloat32Array = rivers[int(r["parent"])]["y"]
+			top = pys[int(r["from_k"])]
+			if int(r["to_k"]) >= 0:
+				bottom = pys[int(r["to_k"])]
+		r["y"] = _levels(cap, top, bottom, int(r.get("ease", 0)))
 	_carve_rivers()
 
 

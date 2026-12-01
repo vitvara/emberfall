@@ -19,52 +19,14 @@ static func rect_half(area: Dictionary) -> Vector2:
 	return Vector2(float(area["rect"][0]), float(area["rect"][1])) * 0.5
 
 
-## The spur river (PrologueGen._spur_river) that feeds the East Field's brook, hub-local; empty without one.
-static func spur_points() -> PackedVector2Array:
+## The East Field's irrigation brook course, hub-local: a branch of the spur river generated with the rest of
+## the water (PrologueGen._east_field_brook, "brook": "east_field" in layout["rivers"]) and drawn, carved and
+## waded like every river. Empty on old bakes without it.
+static func brook_points() -> PackedVector2Array:
 	for r in PrologueData.layout.get("rivers", []):
-		if r.get("spur", false):
+		if String(r.get("brook", "")) == "east_field":
 			return r["pts"]
 	return PackedVector2Array()
-
-
-## The East Field's irrigation brook course, hub-local: it branches off the spur river upstream of the field,
-## runs along the field's north and west sides (where the footpath crosses it), round the south end and
-## drains back into the spur downstream. Curved, no dead ends. WorldTerrain sinks it into a shallow channel
-## along the same points. Without a spur river (old bakes) it is the plain wandering west-side ditch.
-static func brook_points(c: Vector2, half: Vector2) -> PackedVector2Array:
-	var spur := spur_points()
-	var pts := PackedVector2Array()
-	if spur.size() < 2:
-		for z in range(int(-half.y - 14), int(half.y + 24), 4):
-			pts.append(Vector2(c.x - half.x - 9.0 + sin(z * 0.11) * 2.2 + sin(z * 0.045 + 1.0) * 4.0, c.y + z))
-		return pts
-	var a := spur[0]
-	var b := spur[0]
-	var da := INF
-	var db := INF
-	var wa := c + Vector2(half.x * 0.7, -half.y - 36.0)   # (upstream, north of the field)
-	var wb := c + Vector2(half.x + 58.0, half.y + 24.0)    # (downstream, south-east of it)
-	for q in spur:
-		if q.distance_to(wa) < da:
-			da = q.distance_to(wa)
-			a = q
-		if q.distance_to(wb) < db:
-			db = q.distance_to(wb)
-			b = q
-	var wx := c.x - half.x - 9.0
-	var ctl := PackedVector2Array([a,
-		c + Vector2(half.x * 0.35, -half.y - 20.0),
-		c + Vector2(-half.x * 0.35, -half.y - 15.0),
-		Vector2(wx + 2.0, c.y - half.y - 4.0),
-		Vector2(wx - 3.0, c.y - half.y * 0.45),
-		Vector2(wx + 1.0, c.y + 4.0),
-		Vector2(wx - 2.0, c.y + half.y * 0.5),
-		Vector2(wx + 4.0, c.y + half.y + 10.0),
-		c + Vector2(-half.x * 0.3, half.y + 20.0),
-		c + Vector2(half.x * 0.35, half.y + 16.0),
-		c + Vector2(half.x + 20.0, half.y + 21.0),
-		b])
-	return RoadGen._resample(RoadGen._chaikin(ctl, 3), 3.0)
 
 
 ## The village's hub-local centre.
@@ -624,8 +586,9 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 		var hs := Models.part(root, Models.cyl(0.4, 1.5, 2.3), black_hay, hp + Vector3(0, 1.1, 0))
 		hs.scale = Vector3.ONE * rng.randf_range(0.9, 1.3)
 		hs.rotation.z = rng.randf_range(-0.08, 0.08)
-		var cap := Models.part(root, Models.cyl(0.0, 0.8, 0.7), _rp("thatch", 0.55, 0.6, 0.0, Color.BLACK, 0.7), hp + Vector3(0, 2.6 * hs.scale.y, 0))
-		cap.scale = hs.scale * 0.8
+		# the thatch cap is the body's child: it sits on the body's top (local y 1.15) and leans with it
+		var cap := Models.part(hs, Models.cyl(0.0, 0.8, 0.7), _rp("thatch", 0.55, 0.6, 0.0, Color.BLACK, 0.7), Vector3(0, 1.15 + 0.28 - 0.06, 0))
+		cap.scale = Vector3.ONE * 0.8
 	# a broken cart on the farm track: tilted bed, one wheel off, shafts on the ground
 	var ct := Node3D.new()
 	ct.position = g.call(c + Vector2(-half.x * 0.25, -half.y * 0.72))
@@ -670,8 +633,9 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 	_plank(sc, cloth, Vector3(0.05, 2.5, 0), Vector3(0.36, 0.4, 0.34), Vector3(0, 0, 0.3))
 	_plank(sc, dead_wood, Vector3(0.05, 2.78, 0), Vector3(0.6, 0.06, 0.6), Vector3(0, 0, 0.3))
 	# the irrigation brook along the west side, with a plank footbridge where the path crosses it
-	var pts := brook_points(c, half)
-	_stream(root, g, pts, 1.6)
+	var pts := brook_points()
+	if pts.size() < 2:
+		pts = PackedVector2Array([c + Vector2(-half.x - 30.0, 0.0), c + Vector2(-half.x - 30.0, 1.0)])
 	var pth := path_points(String(area.get("vid", "millbrook")), area)
 	var bi := 0   # the path point nearest the brook, and the brook point nearest it: the bridge is centred on the brook
 	var bd := INF
@@ -700,56 +664,6 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 			_plank(br, dead_wood, Vector3(sx, 0.2, sz), Vector3(0.12, 0.9, 0.12), Vector3.ZERO)
 	# falling ash over the whole field
 	_emitter(root, c3 + Vector3(0, 4.0, 0), Vector3(half.x, 3.0, half.y), 90, 8.0, 0.12, Color(0.7, 0.7, 0.7, 0.7), false, 0.3, -0.35)
-
-
-## The brook: a murky ribbon of shallow water on the ground (its surface just above the bed), registered with
-## the hub's WaterFx so heroes wade it.
-static func _stream(root: Node3D, g: Callable, pts: PackedVector2Array, hw: float) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var prev: Array = []
-	var dist := 0.0
-	var region: Node3D = root.get_parent()
-	var ys := PackedFloat32Array()
-	var ws := PackedFloat32Array()
-	for k in pts.size():
-		var gy: Vector3 = g.call(pts[k])
-		ys.append(gy.y + region.position.y + 0.06)
-		ws.append(hw + 0.4)
-		var tg := (pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]).normalized()
-		var nrm := Vector2(-tg.y, tg.x)
-		var w := hw + 0.4
-		if k > 0:
-			dist += pts[k].distance_to(pts[k - 1])
-		var l: Vector3 = g.call(pts[k] + nrm * w)
-		var rr: Vector3 = g.call(pts[k] - nrm * w)
-		l.y = gy.y + 0.12
-		rr.y = gy.y + 0.12
-		var cur := [l, rr, dist, tg]
-		if not prev.is_empty():
-			for q in [[prev[0], 0.0, prev[2], prev[3]], [prev[1], 1.0, prev[2], prev[3]], [rr, 1.0, dist, tg],
-					[prev[0], 0.0, prev[2], prev[3]], [rr, 1.0, dist, tg], [l, 0.0, dist, tg]]:
-				st.set_normal(Vector3.UP)
-				st.set_uv(Vector2(q[1], q[2]))
-				st.set_uv2(q[3])
-				st.add_vertex(q[0])
-		prev = cur
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var m := StandardMaterial3D.new()   # (river.gdshader foams on water this shallow: a murky glossy sheet instead)
-	m.albedo_color = Color(0.07, 0.075, 0.055, 0.93)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.roughness = 0.08
-	m.metallic_specular = 0.8
-	mi.material_override = m
-	root.add_child(mi)
-	var wfx = (region.get("world") as Object).get("water_fx") if region.get("world") != null else null
-	if wfx != null:
-		var wy := PackedFloat32Array()
-		for y in ys:
-			wy.append(y)
-		wfx.add_river(pts, wy, ws)
 
 
 # ------------------------------------------------------------------ cabbages

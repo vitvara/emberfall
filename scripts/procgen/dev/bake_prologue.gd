@@ -38,6 +38,18 @@ func _init() -> void:
 	print("  huts %d, lookouts %d, mountains %d, roads %d, rivers %d (%s m), fords %d, bridges %d" % [g.huts.size(), g.lookouts.size(),
 		g.mountains.size(), g.trunk.roads.size(), g.rivers.size(),
 		str(g.rivers.map(func(r): return "%s %d" % [r["kind"], (r["pts"] as PackedVector2Array).size() * 2])), g.fords.size(), g.bridges.size()])
+	var bad_water := g.river_errors()   # (rule, docs/PROCGEN.md §3: water never flows uphill)
+	for e in bad_water:
+		printerr("  WATER FLOWS UP: " + e)
+	if not bad_water.is_empty():
+		printerr("prologue: %d river level errors, nothing saved" % bad_water.size())
+		quit(1)
+		return
+	for r in g.rivers:
+		if r.has("parent"):
+			var ys: PackedFloat32Array = r["y"]
+			print("  branch %s off river %d (points %d to %d): %d m, water %.2f -> %.2f m" % [r.get("brook", r["kind"]),
+				r["parent"], r["from_k"], r["to_k"], (r["pts"] as PackedVector2Array).size() * 2, ys[0], ys[ys.size() - 1]])
 	for lk in g.lookouts:
 		print("  lookout on mountain %d at %s, %.0f m up" % [lk["mountain"], str(lk["at"]), lk["y"]])
 	var img := _map()

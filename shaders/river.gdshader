@@ -3,7 +3,8 @@ render_mode cull_disabled, depth_draw_never, specular_schlick_ggx;
 // The prologue's rivers (PrologueWorld): a ribbon along each river, painted like the sea. Clear over the
 // shallow gravel beds, deepening in the deep one; soft ripples that flow downstream, faster mid-stream; a
 // ragged foam line where it laps the banks; a bow wave and wake where heroes wade (water_ripples.gdshaderinc).
-//   UV.x = 0..1 across the ribbon, UV.y = metres downstream, UV2 = the downstream direction (world x, z)
+//   UV.x = 0..1 across the ribbon, UV.y = metres downstream, UV2 = the downstream direction (world x, z),
+//   COLOR.a = opacity (a branch fades in across its parent's edge where it leaves or rejoins it)
 //
 // Flow is "two-phase" texture distortion (Catlike Coding's Flow tutorial; the Waterways add-on's river
 // shader): two copies of the ripples slide downstream half a cycle apart, each fading out as it resets,
@@ -24,6 +25,7 @@ uniform float width = 8.0;        // ribbon width (m): UV.x in metres
 uniform float cycle = 1.6;        // seconds per flow phase
 uniform float bump = 0.55;        // ripple strength
 uniform float detail_end = 45.0;  // metres: the fine ripple octave fades out by here
+uniform float foam_depth = 1.0;   // scales the bank foam band: < 1 for brooks (shallow all over, else all foam)
 
 varying vec3 wpos;
 varying vec2 fdir;
@@ -89,12 +91,12 @@ void fragment() {
 	col *= 0.94 + 0.12 * cn;
 	col *= 1.0 + clamp(rip.w, -0.6, 0.8) * 0.28;   // (the heroes' wake: lighter crests, darker troughs)
 	// Foam: a soft ragged line along the banks, a few flecks where it runs fast, the heroes' wakes
-	float edge = (1.0 - smoothstep(0.0, 0.08 + 0.12 * cn, down)) * (0.65 + 0.35 * cn);
+	float edge = (1.0 - smoothstep(0.0, (0.08 + 0.12 * cn) * foam_depth, down)) * (0.65 + 0.35 * cn);
 	float fleck = smoothstep(0.72, 0.86, cn) * mid * 0.25 * spd / max(speed, 0.01);
 	float foam = clamp(edge + fleck + rip.z, 0.0, 1.0);
 	ALBEDO = mix(col, foam_color, foam);
 	ALPHA = clamp(mix(0.5, 0.94, smoothstep(0.0, 2.0, down)) + foam, 0.0, 1.0)
-		* smoothstep(0.0, 0.06, min(UV.x, 1.0 - UV.x) * 2.0 + 0.02);
+		* smoothstep(0.0, 0.06, min(UV.x, 1.0 - UV.x) * 2.0 + 0.02) * COLOR.a;
 	ROUGHNESS = mix(0.14, 0.6, foam);
 	SPECULAR = 0.4;
 }

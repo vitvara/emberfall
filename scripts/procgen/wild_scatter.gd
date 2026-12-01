@@ -255,7 +255,7 @@ func _reeds() -> void:
 				continue
 			if skip.any(func(q): return p.distance_to(q) < 14.0):
 				continue
-			var d := (pts[k - 1] - pts[maxi(k - 3, 0)]).normalized()
+			var d := (pts[mini(k - 1, pts.size() - 1)] - pts[maxi(k - 3, 0)]).normalized()
 			var side := 1.0 if rng.randf() < 0.5 else -1.0
 			var q: Vector2 = p + Vector2(-d.y, d.x) * side * (float(r["hw"][mini(k, pts.size() - 1)]) + rng.randf_range(0.4, 1.4))
 			var g := _ground(q)

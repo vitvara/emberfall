@@ -916,14 +916,22 @@ func _mmi(mesh: Mesh, inner: Transform3D, xforms: Array) -> MultiMeshInstance3D:
 
 # ------------------------------------------------------------------ water, bridges, fords, lookouts
 
-## A ribbon of water along each river, a little wider than the bed (its edges tuck under the banks).
+## A ribbon of water along each river, a little wider than the bed (its edges tuck under the banks). One
+## system for rivers and their branches (brooks, PrologueGen._branch): the same mesh, river.gdshader and
+## palette (a branch takes its parent's), registered with WaterFx so heroes wade it. Where a branch leaves or
+## rejoins its parent it starts inside the parent's water and fades in across the parent's edge (vertex
+## alpha), so the two surfaces blend with no seam; both stand at the same level there (PrologueGen._levels).
 func _rivers() -> void:
-	for r in layout.get("rivers", []):
+	var all: Array = layout.get("rivers", [])
+	for r in all:
 		var pts: PackedVector2Array = r["pts"]
 		var ys: PackedFloat32Array = r["y"]
 		var hws: PackedFloat32Array = r["hw"]
 		if pts.size() < 2:
 			continue
+		var branch: bool = r.has("parent")
+		var par: Dictionary = all[int(r["parent"])] if branch else r
+		var tuck := 0.45 if branch else 0.7
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var dist := 0.0
@@ -932,18 +940,19 @@ func _rivers() -> void:
 		for k in pts.size():
 			var tg := (pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]).normalized()
 			var nrm := Vector2(-tg.y, tg.x)
-			var w := hws[k] + 0.7   # (tucks just under the banks)
+			var w := hws[k] + tuck   # (tucks just under the banks)
 			wsum += w * 2.0
 			if k > 0:
 				dist += pts[k].distance_to(pts[k - 1])
 			var y := ys[k] + 0.03
 			var l := Vector3(pts[k].x + nrm.x * w, y, pts[k].y + nrm.y * w)
 			var rr := Vector3(pts[k].x - nrm.x * w, y, pts[k].y - nrm.y * w)
-			var cur := [l, rr, dist, tg]
+			var cur := [l, rr, dist, tg, _fade_in(r, par, Vector2(l.x, l.z)), _fade_in(r, par, Vector2(rr.x, rr.z))]
 			if not prev.is_empty():
-				for q in [[prev[0], 0.0, prev[2], prev[3]], [prev[1], 1.0, prev[2], prev[3]], [rr, 1.0, dist, tg],
-						[prev[0], 0.0, prev[2], prev[3]], [rr, 1.0, dist, tg], [l, 0.0, dist, tg]]:
+				for q in [[prev[0], 0.0, prev[2], prev[3], prev[4]], [prev[1], 1.0, prev[2], prev[3], prev[5]], [rr, 1.0, dist, tg, cur[5]],
+						[prev[0], 0.0, prev[2], prev[3], prev[4]], [rr, 1.0, dist, tg, cur[5]], [l, 0.0, dist, tg, cur[4]]]:
 					st.set_normal(Vector3.UP)
+					st.set_color(Color(1, 1, 1, q[4]))
 					st.set_uv(Vector2(q[1], q[2]))
 					st.set_uv2(q[3])   # (downstream direction: the shader turns its ripples with it)
 					st.add_vertex(q[0])
@@ -956,21 +965,38 @@ func _rivers() -> void:
 		m.shader = load("res://shaders/river.gdshader")
 		m.set_shader_parameter("noise_tex", Vfx.noise_tex())
 		m.set_shader_parameter("normal_tex", WaterFx.normal_tex())
-		var mid := pts[pts.size() / 2]
-		var pal := Palettes.biome(_biome_near(mid))
+		var pp: PackedVector2Array = par["pts"]
+		var pal := Palettes.biome(_biome_near(pp[pp.size() / 2]))
 		m.set_shader_parameter("shallow", pal["water"][1])
 		m.set_shader_parameter("deep", pal["water"][0])
 		m.set_shader_parameter("width", wsum / pts.size())
-		m.set_shader_parameter("speed", 1.0 if String(r["kind"]) == "deep" else 1.6)
+		m.set_shader_parameter("speed", 1.0 if String(r["kind"]) == "deep" else (1.2 if branch else 1.6))
+		m.set_shader_parameter("foam_depth", 0.4 if branch else 1.0)   # (a brook is shallow all over: foam only at the very edge)
 		mi.material_override = m
 		add_child(mi)
 		var wy := PackedFloat32Array()
 		var ww := PackedFloat32Array()
 		for k in pts.size():
 			wy.append(ys[k] + 0.03)
-			ww.append(hws[k] + 0.7)
+			ww.append(hws[k] + tuck)
 		world.water_fx.add_river(pts, wy, ww)
 		world.water_fx.add_material(m)
+
+
+## A branch's ribbon opacity at point p: 0 inside its parent's water, 1 once past the parent's edge (where the
+## parent's own ribbon ends), so the branch fades in across the bank opening. 1 for a plain river.
+func _fade_in(r: Dictionary, par: Dictionary, p: Vector2) -> float:
+	if not r.has("parent"):
+		return 1.0
+	var pp: PackedVector2Array = par["pts"]
+	var phw: PackedFloat32Array = par["hw"]
+	var a := 1.0
+	for k0 in [int(r["from_k"]), int(r["to_k"])]:
+		if k0 < 0:
+			continue
+		for k in range(maxi(k0 - 12, 0), mini(k0 + 13, pp.size())):
+			a = minf(a, smoothstep(phw[k] - 1.0, phw[k] + 0.7, p.distance_to(pp[k])))
+	return a
 
 
 func _biome_near(p: Vector2) -> String:

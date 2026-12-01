@@ -73,12 +73,26 @@ for castles, Emilien et al. for villages):
   wander gently, bend round obstacles and the slope, widen and fray at junctions, and meet other paths at
   an angle, the way people's feet wear them. The same goes for water: a brook branches off a real river
   and drains back out (see the rivers in `PrologueGen.layout()`).
-  The East Field's brook follows this: `PrologueGen._spur_river()` adds a small wadeable spur river (`"spur": true`
-  in `layout["rivers"]`) from the mountain nearest Millbrook, down past the field and on to the sea; its meander is
-  swayed so no run is straight. `AreaDress.brook_points()` branches the brook off the spur upstream of the field,
-  round its north, west and south sides (the footpath crosses it on the plank bridge) and back into the spur
-  downstream. Footpaths (`AreaDress.path_points`) start on the nearest village road, wander in slow waves
+  The East Field's brook is one (see the water rule below).
+  Footpaths (`AreaDress.path_points`) start on the nearest village road, wander in slow waves
   and end at the area's gate; `AreaDress.farm_track` curves from the gate to the shack door.
+- **Rule (user, 2026-12-01): water only flows down or level, never up.** One water system: every river and
+  every branch (brook, mill race) is an entry of `layout["rivers"]`, drawn by `PrologueWorld._rivers` with
+  `shaders/river.gdshader`, carved by `PrologueGen._carve_rivers` and waded via `WaterFx`. Along each one the
+  surface is monotonic non-increasing (`PrologueGen._levels`); a branch starts no higher than its parent at
+  the fork and meets the water it drains into exactly at its level. Where the ground rises the bed is cut
+  deeper (its banks eased back further), the water is never lifted. `bake_prologue.gd` checks this
+  (`PrologueGen.river_errors()`) and refuses to save a bake that breaks it.
+  Branches come from `PrologueGen._branch(parent, from_k, to, hw, via, wander)`: the branch starts on the
+  parent's centre line, inside its water, leaves its SIDE at about 45° downstream (one carved bank opening),
+  wanders through the via points and rejoins the parent downstream the same way (or runs to the sea). It
+  fades in across the parent's edge (vertex alpha), so the two waters blend without a seam.
+  The East Field's brook is the first user: `PrologueGen._spur_river()` adds a small wadeable spur river
+  (`"spur": true`) from the mountain nearest Millbrook, down past the field and on to the sea; its meander is
+  swayed so no run is straight. `_east_field_brook()` branches the brook (`"kind": "brook"`,
+  `"brook": "east_field"`) off the spur north-east of the field, round its north, west and south sides along
+  the fence (the footpath crosses it on the west) and back into the spur downstream. The field lies in a
+  shallow basin with a low ridge to the south, so the brook runs in a 1-2 m cutting there.
 - Smooth the result (Chaikin or Catmull-Rom). **Carve** it into the terrain: level the road across its
   width, but keep the slope along it. Where the grade is above the cap inside the village, put in
   **stairs** (a stair mesh plus a terrace wall) instead of a ramp.

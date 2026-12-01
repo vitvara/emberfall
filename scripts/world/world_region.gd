@@ -134,12 +134,15 @@ func _spawn_quest_things(vid: String) -> void:
 		rng.seed = hash(vid + String(area["id"]))
 		var c := Vector2(float(area["at"][0]), float(area["at"][1]))
 		var rad := float(area["radius"])
+		var ad: Dictionary = area.duplicate()
+		ad["vid"] = vid
+		AreaDress.dress_path(self, vid, ad)
 		if area.has("theme"):
 			var pks: Array = []
 			for pe in qs.get("pickups", []):
 				if Vector2(pe[1], pe[2]).distance_to(c) < rad * 1.5:
 					pks.append(WorldLayout.quest_point(vid, [pe[1], pe[2]]))
-			AreaDress.dress(self, String(area["theme"]), WorldLayout.quest_point(vid, [c.x, c.y]), rad, pks)
+			AreaDress.dress(self, String(area["theme"]), WorldLayout.quest_point(vid, [c.x, c.y]), rad, pks, ad)
 		for e in area["monsters"]:
 			var qid := String(e[0])
 			var st: Dictionary = WHELP.duplicate()
@@ -153,7 +156,7 @@ func _spawn_quest_things(vid: String) -> void:
 				var off := c if big else c + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * rad * 0.8
 				var m := Unit.new()
 				m.world = world
-				m.setup_mob(String(e[1]), float(st["hp"]), float(st["armor"]), 0.9, Models.make_dragon(0.36 if big else 0.26),
+				m.setup_mob(String(e[1]), float(st["hp"]), float(st["armor"]), 0.9, Models.make_monster(String(ros.get("model", "")), 2.0 if big else 1.0, big),
 						2.6, 1.7, int(st["level"]), String(st["rank"]), String(st["arch"]))
 				_add_mob(m, st, _quest_local(WorldLayout.quest_point(vid, [off.x, off.y])), rng.randf() * TAU, 300 + mobs.size())
 				m.set_meta("quest_id", qid)
@@ -290,7 +293,7 @@ func _add_mob(u: Unit, stats: Dictionary, p: Vector3, yaw: float, group: int) ->
 	u.rotation.y = yaw
 	if u.model != null:
 		# (each rig part is its own draw call: fade far ones out, small bits sooner; whelps fly with a blob shadow)
-		Lod.parts(u.model, 95.0, 28.0, 0.35, not (u.model is DragonRig and (u.model as DragonRig).is_whelp))
+		Lod.parts(u.model, 95.0, 28.0, 0.35, not (u.model is DragonRig and (u.model as DragonRig).is_whelp) and not u.model is CreatureRig)
 	world.add_child(u)
 	world.units.append(u)
 	world.by_id[u.net_id] = u

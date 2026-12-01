@@ -14,6 +14,76 @@ static func ground_tex(theme: String) -> int:
 	return -1
 
 
+## Half extents (m) of a rectangular area ("rect": [w, h] in QUEST_SPAWNS).
+static func rect_half(area: Dictionary) -> Vector2:
+	return Vector2(float(area["rect"][0]), float(area["rect"][1])) * 0.5
+
+
+## The village's hub-local centre.
+static func village_centre(vid: String) -> Vector2:
+	for v in PrologueData.layout.get("villages", []):
+		if String(v["id"]) == vid:
+			return v["centre"]
+	return Vector2.ZERO
+
+
+## The dirt footpath to an area, hub-local: from just inside the village edge, gently winding, to the area's
+## edge (a rectangle's gate in its west side). `area` needs "at", "radius" (+ "rect").
+static func path_points(vid: String, area: Dictionary) -> PackedVector2Array:
+	var vc := village_centre(vid)
+	var c := vc + Vector2(float(area["at"][0]), float(area["at"][1]))
+	var end: Vector2
+	if area.has("rect"):
+		end = c + Vector2(-rect_half(area).x, 8.0)
+	else:
+		end = c - (c - vc).normalized() * float(area["radius"]) * 0.85
+	var start := vc + (end - vc).normalized() * 76.0
+	var out := PackedVector2Array()
+	var n := maxi(int(start.distance_to(end) / 5.0), 3)
+	var dir := (end - start).normalized()
+	var nrm := Vector2(-dir.y, dir.x)
+	var ph := float(hash(str(area["at"][0]) + vid)) * 0.001
+	for i in n + 1:
+		var t := float(i) / n
+		out.append(start.lerp(end, t) + nrm * sin(t * 7.0 + ph) * 3.0 * sin(t * PI))
+	return out
+
+
+## Sparse path decorations: a fingerpost near the village end, a few stones, one fence bit at the end.
+static func dress_path(region: Node3D, vid: String, area: Dictionary) -> void:
+	var pts := path_points(vid, area)
+	var root := Node3D.new()
+	root.name = "AreaPath_" + String(area["id"])
+	region.add_child(root)
+	var g := func(p: Vector2) -> Vector3: return region.call("_quest_local", p)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(area["id"]))
+	var wood := _rp("timber", 0.85, 0.2, 0.0)
+	var board := _rp("plank", 1.0, 0.2, 0.0)
+	var i0 := mini(4, pts.size() - 1)
+	var side := Vector2(-(pts[i0 + 1 if i0 + 1 < pts.size() else i0] - pts[i0 - 1]).normalized().y, (pts[i0 + 1 if i0 + 1 < pts.size() else i0] - pts[i0 - 1]).normalized().x)
+	var fp := Node3D.new()
+	fp.position = g.call(pts[i0] + side * 2.2)
+	fp.rotation.y = rng.randf() * 0.6
+	root.add_child(fp)
+	_plank(fp, wood, Vector3(0, 1.1, 0), Vector3(0.16, 2.2, 0.16), Vector3(0, 0, 0.03))
+	_plank(fp, board, Vector3(0.35, 1.9, 0), Vector3(0.9, 0.22, 0.05), Vector3(0, 0, 0.05))
+	_plank(fp, board, Vector3(-0.3, 1.55, 0), Vector3(0.8, 0.22, 0.05), Vector3(0, 0.15, -0.06))
+	var stones: Array = []
+	var smesh := Models.cyl(0.35, 0.5, 0.35)
+	smesh.radial_segments = 6
+	for i in range(3, pts.size() - 1, 3):
+		var nm := Vector2(-(pts[i + 1] - pts[i - 1]).normalized().y, (pts[i + 1] - pts[i - 1]).normalized().x)
+		if rng.randf() < 0.6:
+			var q: Vector2 = pts[i] + nm * rng.randf_range(1.4, 2.6) * (1.0 if rng.randf() < 0.5 else -1.0)
+			stones.append(_xf((g.call(q) as Vector3) + Vector3(0, 0.1, 0), rng.randf() * TAU, Vector3.ZERO, Vector3(1, 0.7, 1) * rng.randf_range(0.5, 1.2)))
+	_multi(root, smesh, _rp("stone", 0.8, 0.3, 0.0), stones)
+	if pts.size() > 6:
+		var e := pts.size() - 4
+		var nm2 := Vector2(-(pts[e + 1] - pts[e - 1]).normalized().y, (pts[e + 1] - pts[e - 1]).normalized().x)
+		_fence(root, g, rng, pts[e] + nm2 * 2.4, pts[e + 2] + nm2 * 2.4, wood)
+
+
 ## Themed monster areas as [hub-local centre, radius] (the baked trees keep out of them; WorldTerrain paints them).
 static func areas() -> Array:
 	var out: Array = []
@@ -24,13 +94,13 @@ static func areas() -> Array:
 				vc = v["centre"]
 		for a in WorldData.QUEST_SPAWNS[vid].get("areas", []):
 			if a.has("theme"):
-				out.append([vc + Vector2(float(a["at"][0]), float(a["at"][1])), float(a["radius"])])
+				out.append([vc + Vector2(float(a["at"][0]), float(a["at"][1])), (rect_half(a).length() + 8.0) if a.has("rect") else float(a["radius"])])
 	return out
 
 
 ## `region` is the WorldRegion (local space), `c` the area's hub-local x/z, `pickups` the hub-local x/z of
 ## its quest pickups.
-static func dress(region: Node3D, theme: String, c: Vector2, rad: float, pickups: Array) -> void:
+static func dress(region: Node3D, theme: String, c: Vector2, rad: float, pickups: Array, area := {}) -> void:
 	var root := Node3D.new()
 	root.name = "AreaDress_" + theme
 	region.add_child(root)
@@ -39,7 +109,7 @@ static func dress(region: Node3D, theme: String, c: Vector2, rad: float, pickups
 	rng.seed = hash(theme)
 	match theme:
 		"rotting_granary": _granary(root, g, rng, c, rad)
-		"blighted_field": _field(root, g, rng, c, rad, pickups)
+		"blighted_field": _field(root, g, rng, c, rad, pickups, area)
 
 
 # ------------------------------------------------------------------ helpers
@@ -373,54 +443,51 @@ static func _granary(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: V
 
 # ------------------------------------------------------------------ the Blighted Field
 
-static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vector2, rad: float, pickups: Array) -> void:
+static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vector2, rad: float, pickups: Array, area := {}) -> void:
 	var dead_wood := _rp("timber", 0.7, 0.75, 0.0)
 	var wood_l := _rp("plank", 0.9, 0.7, 0.0)
 	var cloth := _rp("cloth", 0.8, 0.7, 0.0, Color.BLACK, 0.8)
-	var mud := _m(Color(0.1, 0.07, 0.05), 0.9)
 	var nest_m := _m(Color(0.12, 0.1, 0.08))
 	var black_hay := _rp("thatch", 0.3, 0.7, 0.0, Color.BLACK, 0.7)
 	var stone := _rp("stone", 0.8, 0.5, 0.0)
 	var c3: Vector3 = g.call(c)
-	var hut_at := c + Vector2(rad * 0.45, -rad * 0.55)
-	var well_at := c + Vector2(rad * 0.15, -rad * 0.62)
-	var tree_at := c + Vector2(-rad * 0.6, -rad * 0.35)
+	var half := rect_half(area) if area.has("rect") else Vector2(rad, rad) * 0.9
+	var hut_at := c + Vector2(half.x * 0.68, -half.y * 0.78)
+	var well_at := c + Vector2(half.x * 0.2, -half.y * 0.8)
+	var tree_at := c + Vector2(-half.x * 0.62, -half.y * 0.55)
+	var gate := c + Vector2(-half.x, 8.0)
+	var row_z0 := -half.y * 0.62   # rows leave the north strip free for the farm track and the hut
 	# ash-grey dead patches (flat, just above the ground)
 	var ash := _m(Color(0.3, 0.3, 0.29))
 	var patch := Models.cyl(1.0, 1.0, 0.04)
 	patch.radial_segments = 9
 	var ash_xf: Array = []
 	for i in 20:
-		var ap: Vector3 = g.call(_spot(c, rad * 0.95, rng, 0.1))
+		var ap: Vector3 = g.call(c + Vector2(rng.randf_range(-half.x, half.x) * 0.9, rng.randf_range(row_z0, half.y) * 0.9))
 		ash_xf.append(_xf(ap + Vector3(0, 0.05, 0), rng.randf() * TAU, Vector3.ZERO, Vector3(rng.randf_range(1.2, 3.5), 1.0, rng.randf_range(1.0, 2.8))))
 	_multi(root, patch, ash, ash_xf)
-	# furrows: dark soil strips between the rows
+	# straight furrows and rows of withered cabbages
 	var furrow: Array = []
 	var cab: Array = []
 	var cab_b: Array = []
-	var pk: Array = []
-	for p in pickups:
-		pk.append(p)
-	var rows := int(rad * 0.9 / 1.3)
-	for k in range(-rows, rows + 1):
-		var rz := c.y + k * 2.6
-		var half := sqrt(maxf(rad * rad * 0.9 - (rz - c.y) * (rz - c.y), 0.0))
-		var ix := -half
-		while ix < half:
-			var mid := Vector2(c.x + ix + 1.2, rz + 1.3)
-			if mid.distance_to(hut_at) > 6.0 and mid.distance_to(well_at) > 3.5 and mid.distance_to(tree_at) > 2.5 and mid.distance_to(c) < rad * 0.93:
-				furrow.append(_xf((g.call(mid) as Vector3) + Vector3(0, 0.04, 0), 0.0, Vector3.ZERO, Vector3(2.5, 1.0, 0.55)))
+	var zr := row_z0
+	while zr < half.y - 1.5:
+		var ix := -half.x + 2.0
+		while ix < half.x - 2.0:
+			var mid := Vector2(c.x + ix + 1.2, c.y + zr + 1.3)
+			furrow.append(_xf((g.call(mid) as Vector3) + Vector3(0, 0.04, 0), 0.0, Vector3.ZERO, Vector3(2.5, 1.0, 0.55)))
 			ix += 2.4
-		ix = -half + 0.7
-		while ix < half:
-			var q := Vector2(c.x + ix + rng.randf_range(-0.15, 0.15), rz + rng.randf_range(-0.12, 0.12))
+		ix = -half.x + 2.7
+		while ix < half.x - 2.0:
+			var q := Vector2(c.x + ix + rng.randf_range(-0.15, 0.15), c.y + zr + rng.randf_range(-0.12, 0.12))
 			ix += 1.5
-			if q.distance_to(hut_at) < 5.5 or q.distance_to(well_at) < 3.0 or q.distance_to(tree_at) < 2.0 or rng.randf() < 0.22:
+			if rng.randf() < 0.22:
 				continue
 			var flop := rng.randf() < 0.18
 			var t := _xf((g.call(q) as Vector3) + Vector3(0, 0.02, 0), rng.randf() * TAU, Vector3(rng.randf_range(-0.12, 0.12) + (0.55 if flop else 0.0), 0, rng.randf_range(-0.12, 0.12)), Vector3.ONE * rng.randf_range(1.2, 1.9))
 			(cab_b if flop or rng.randf() < 0.3 else cab).append(t)
-	for p in pk:   # the quest cabbages, a little bigger
+		zr += 2.6
+	for p in pickups:   # the quest cabbages, a little bigger
 		cab.append(_xf(g.call(p), rng.randf() * TAU, Vector3.ZERO, Vector3.ONE * 2.1))
 	var furm := _m(Color(0.07, 0.055, 0.045), 1.0)
 	_multi(root, Models.box(1.0, 0.04, 1.0), furm, furrow)
@@ -435,7 +502,7 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 	var lump := _m(Color(0.12, 0.08, 0.06), 0.85)
 	var lumps: Array = []
 	for i in 4:
-		var wp: Vector3 = g.call(_spot(c + Vector2(0, rad * 0.25), rad * 0.6, rng, 0.4))
+		var wp: Vector3 = g.call(c + Vector2(rng.randf_range(-half.x, half.x) * 0.7, rng.randf_range(0.0, half.y) * 0.8))
 		var wr := rng.randf_range(2.2, 3.4)
 		var yaw := rng.randf() * TAU
 		Models.part(root, Models.cyl(1.0, 1.0, 0.1), wet, wp + Vector3(0, 0.1, 0), Vector3(0, yaw, 0), Vector3(wr, 1, wr * 0.7))
@@ -444,8 +511,8 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 			var ex := Vector3(cos(an) * wr, 0.0, sin(an) * wr * 0.7).rotated(Vector3.UP, yaw)
 			lumps.append(_xf(wp + ex * 1.05 + Vector3(0, 0.12, 0), yaw + an, Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), Vector3(0.8, 0.5, 0.7) * rng.randf_range(0.8, 1.4)))
 	_multi(root, Models.box(1.0, 0.5, 1.0), lump, lumps)
-	# the abandoned farmer's shack
-	_shack(root, g.call(hut_at), 2.6, Vector3(5.5, 2.8, 4.2), rng, wood_l, dead_wood, null, _rp("thatch", 0.4, 0.7, 0.0, Color.BLACK, 0.6))
+	# the abandoned farmer's shack at the end of the farm track
+	_shack(root, g.call(hut_at), PI, Vector3(5.5, 2.8, 4.2), rng, wood_l, dead_wood, null, _rp("thatch", 0.4, 0.7, 0.0, Color.BLACK, 0.6))
 	# the well: stone ring, two posts, beam, a hanging bucket
 	var wl := Node3D.new()
 	wl.position = g.call(well_at)
@@ -457,8 +524,7 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 		_plank(wl, dead_wood, Vector3(sx, 1.2, 0), Vector3(0.14, 2.4, 0.14), Vector3(0, 0, 0.05 * sx))
 	_plank(wl, dead_wood, Vector3(0, 2.3, 0), Vector3(2.0, 0.12, 0.12), Vector3(0, 0, 0.1))
 	_plank(wl, dead_wood, Vector3(0.2, 1.3, 0), Vector3(0.35, 0.3, 0.35), Vector3.ZERO)
-	# a water trough beside it, one end cracked
-	var tr := Node3D.new()
+	var tr := Node3D.new()   # a water trough beside it, one end cracked
 	tr.position = g.call(well_at + Vector2(-4.0, 1.5))
 	tr.rotation.y = 0.4
 	root.add_child(tr)
@@ -467,39 +533,44 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 	_plank(tr, dead_wood, Vector3(0, 0.55, -0.4), Vector3(2.4, 0.5, 0.1), Vector3(-0.05, 0, 0))
 	_plank(tr, dead_wood, Vector3(1.2, 0.5, 0), Vector3(0.1, 0.5, 0.8), Vector3(0, 0, 0.5))
 	Models.part(tr, Models.box(2.1, 0.04, 0.6), Models.mat(Color(0.05, 0.05, 0.04), 0.0, 0.1), Vector3(0, 0.46, 0))
-	# haystacks gone black with rot
-	for i in 3:
-		var hp: Vector3 = g.call(hut_at + Vector2(-6.5 + i * 3.2, 5.0 + rng.randf() * 2.0))
+	for i in 3:   # haystacks gone black with rot, by the hut
+		var hp: Vector3 = g.call(hut_at + Vector2(-7.5 - i * 3.4, -1.0 + rng.randf() * 3.0))
 		var hs := Models.part(root, Models.cyl(0.4, 1.5, 2.3), black_hay, hp + Vector3(0, 1.1, 0))
 		hs.scale = Vector3.ONE * rng.randf_range(0.9, 1.3)
 		hs.rotation.z = rng.randf_range(-0.08, 0.08)
 		var cap := Models.part(root, Models.cyl(0.0, 0.8, 0.7), _rp("thatch", 0.55, 0.6, 0.0, Color.BLACK, 0.7), hp + Vector3(0, 2.6 * hs.scale.y, 0))
 		cap.scale = hs.scale * 0.8
-	# a broken cart: tilted bed, one wheel off, shafts on the ground
+	# a broken cart on the farm track: tilted bed, one wheel off, shafts on the ground
 	var ct := Node3D.new()
-	ct.position = g.call(c + Vector2(rad * 0.55, rad * 0.25))
-	ct.rotation = Vector3(0, 0.6, 0.0)
+	ct.position = g.call(c + Vector2(-half.x * 0.25, -half.y * 0.72))
+	ct.rotation = Vector3(0, 0.3, 0.0)
 	root.add_child(ct)
 	_plank(ct, wood_l, Vector3(0, 0.85, 0), Vector3(2.6, 0.14, 1.4), Vector3(0, 0, 0.22))
 	_plank(ct, dead_wood, Vector3(0, 1.25, 0.7), Vector3(2.6, 0.5, 0.08), Vector3(0, 0, 0.22))
 	_plank(ct, dead_wood, Vector3(-0.4, 1.2, -0.7), Vector3(1.4, 0.4, 0.08), Vector3(0.1, 0, 0.22))
 	_plank(ct, dead_wood, Vector3(-2.6, 0.06, 0.2), Vector3(2.8, 0.12, 0.12), Vector3(0, 0.15, 0.12))
 	_plank(ct, dead_wood, Vector3(-2.6, 0.06, -0.4), Vector3(2.8, 0.12, 0.12), Vector3(0, 0.0, 0.1))
-	for sp in 8:   # the one wheel still on: spokes + rim boards
-		_plank(ct, dead_wood, Vector3(1.0, 0.55, 0.78), Vector3(0.08, 1.0, 0.05), Vector3(sp * PI / 8.0, 0, 0)).rotation.x = sp * PI / 4.0 * 0.5
-	_plank(ct, dead_wood, Vector3(1.2, 0.2, -1.8), Vector3(0.9, 0.08, 0.9), Vector3(0, 0.6, 0))   # a fallen-off wheel (flat)
-	# broken fences along the edges
-	for arc in [[150.0, 210.0], [250.0, 300.0], [20.0, 70.0]]:
-		var pts: Array = []
-		for k in 8:
-			var an := deg_to_rad(lerpf(float(arc[0]), float(arc[1]), k / 7.0))
-			pts.append(c + Vector2.from_angle(an) * rad * 0.97)
-		for k in 7:
-			_fence(root, g, rng, pts[k], pts[k + 1], dead_wood)
+	for sp in 4:   # the one wheel still on (spokes)
+		_plank(ct, dead_wood, Vector3(1.0, 0.55, 0.78), Vector3(0.08, 1.0, 0.05), Vector3(sp * PI / 4.0, 0, 0))
+	_plank(ct, dead_wood, Vector3(1.2, 0.2, -1.8), Vector3(0.9, 0.08, 0.9), Vector3(0, 0.6, 0))
+	# the boundary: a broken fence round the rectangle, a gate gap in the west side where the path comes in
+	var nw := c + Vector2(-half.x, -half.y)
+	var ne := c + Vector2(half.x, -half.y)
+	var se := c + Vector2(half.x, half.y)
+	var sw := c + Vector2(-half.x, half.y)
+	_fence(root, g, rng, nw, ne, dead_wood)
+	_fence(root, g, rng, ne, se, dead_wood)
+	_fence(root, g, rng, se, sw, dead_wood)
+	_fence(root, g, rng, sw, gate + Vector2(0, 3.0), dead_wood)
+	_fence(root, g, rng, gate + Vector2(0, -3.0), nw, dead_wood)
+	for gz in [-3.0, 3.0]:   # gate posts, one gate leaning off
+		var gp: Vector3 = g.call(gate + Vector2(0, gz))
+		_plank(root, dead_wood, gp + Vector3(0, 1.1, 0), Vector3(0.28, 2.2, 0.28), Vector3(0, 0, 0.05 * gz))
+	_plank(root, wood_l, (g.call(gate + Vector2(1.5, 2.5)) as Vector3) + Vector3(0, 0.5, 0), Vector3(0.1, 1.0, 2.8), Vector3(0.2, 0, 1.2))
 	# dead trees, the first with the crows' nests, with the scarecrow beside it
 	_dead_tree(root, g.call(tree_at), 6.0, 3, rng, dead_wood, nest_m)
 	for i in 5:
-		_dead_tree(root, g.call(_spot(c, rad * 0.95, rng, 0.7)), rng.randf_range(3.5, 5.5), 1 if i == 2 else 0, rng, dead_wood, nest_m)
+		_dead_tree(root, g.call(c + Vector2(rng.randf_range(-half.x, half.x) * 0.95, rng.randf_range(-half.y, half.y) * 0.95)), rng.randf_range(3.5, 5.5), 1 if i == 2 else 0, rng, dead_wood, nest_m)
 	var sc := Node3D.new()
 	sc.position = g.call(tree_at + Vector2(3.2, 2.8))
 	sc.rotation = Vector3(0.0, 0.9, 0.3)
@@ -510,10 +581,88 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 	_plank(sc, cloth, Vector3(0, 1.45, 0), Vector3(0.7, 0.95, 0.12), Vector3(0, 0, 0.05))
 	_plank(sc, cloth, Vector3(0.65, 1.05, 0.02), Vector3(0.18, 0.7, 0.04), Vector3(0, 0, 0.15))
 	_plank(sc, cloth, Vector3(-0.7, 1.1, 0.02), Vector3(0.2, 0.55, 0.04), Vector3(0, 0, -0.2))
-	_plank(sc, _m(Color(0.34, 0.3, 0.22)), Vector3(0.05, 2.5, 0), Vector3(0.36, 0.4, 0.34), Vector3(0, 0, 0.3))
+	_plank(sc, cloth, Vector3(0.05, 2.5, 0), Vector3(0.36, 0.4, 0.34), Vector3(0, 0, 0.3))
 	_plank(sc, dead_wood, Vector3(0.05, 2.78, 0), Vector3(0.6, 0.06, 0.6), Vector3(0, 0, 0.3))
+	# the irrigation brook along the west side, with a plank footbridge where the path crosses it
+	var pts := PackedVector2Array()
+	var k := 0
+	for z in range(int(-half.y - 14), int(half.y + 24), 4):
+		pts.append(Vector2(c.x - half.x - 9.0 + sin(z * 0.11) * 2.2, c.y + z))
+		k += 1
+	_stream(root, g, pts, 1.6)
+	var pth := path_points(String(area.get("vid", "millbrook")), area)
+	var bx := c.x - half.x - 9.0
+	var bi := 0
+	var bd := INF
+	for i in pth.size():
+		var d := absf(pth[i].x - bx)
+		if d < bd:
+			bd = d
+			bi = i
+	var bp: Vector2 = pth[bi]
+	var tg: Vector2 = (pth[mini(bi + 1, pth.size() - 1)] - pth[maxi(bi - 1, 0)]).normalized()
+	var br := Node3D.new()
+	br.position = (g.call(bp) as Vector3) + Vector3(0, 0.35, 0)
+	br.rotation.y = -tg.angle()
+	root.add_child(br)
+	for i in 6:
+		_plank(br, wood_l, Vector3(-2.2 + i * 0.9, 0.0, 0), Vector3(0.8, 0.1, 1.7), Vector3(0, 0, rng.randf_range(-0.03, 0.03)))
+	for sz in [-0.8, 0.8]:
+		_plank(br, dead_wood, Vector3(0, 0.45, sz), Vector3(4.8, 0.08, 0.1), Vector3.ZERO)
+		for sx in [-2.2, 0.0, 2.2]:
+			_plank(br, dead_wood, Vector3(sx, 0.2, sz), Vector3(0.12, 0.9, 0.12), Vector3.ZERO)
 	# falling ash over the whole field
-	_emitter(root, c3 + Vector3(0, 4.0, 0), Vector3(rad, 3.0, rad), 90, 8.0, 0.12, Color(0.7, 0.7, 0.7, 0.7), false, 0.3, -0.35)
+	_emitter(root, c3 + Vector3(0, 4.0, 0), Vector3(half.x, 3.0, half.y), 90, 8.0, 0.12, Color(0.7, 0.7, 0.7, 0.7), false, 0.3, -0.35)
+
+
+## The brook: a murky ribbon of shallow water on the ground (its surface just above the bed), registered with
+## the hub's WaterFx so heroes wade it.
+static func _stream(root: Node3D, g: Callable, pts: PackedVector2Array, hw: float) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var prev: Array = []
+	var dist := 0.0
+	var region: Node3D = root.get_parent()
+	var ys := PackedFloat32Array()
+	var ws := PackedFloat32Array()
+	for k in pts.size():
+		var gy: Vector3 = g.call(pts[k])
+		ys.append(gy.y + region.position.y + 0.06)
+		ws.append(hw + 0.4)
+		var tg := (pts[mini(k + 1, pts.size() - 1)] - pts[maxi(k - 1, 0)]).normalized()
+		var nrm := Vector2(-tg.y, tg.x)
+		var w := hw + 0.4
+		if k > 0:
+			dist += pts[k].distance_to(pts[k - 1])
+		var l: Vector3 = g.call(pts[k] + nrm * w)
+		var rr: Vector3 = g.call(pts[k] - nrm * w)
+		l.y = gy.y + 0.1
+		rr.y = gy.y + 0.1
+		var cur := [l, rr, dist, tg]
+		if not prev.is_empty():
+			for q in [[prev[0], 0.0, prev[2], prev[3]], [prev[1], 1.0, prev[2], prev[3]], [rr, 1.0, dist, tg],
+					[prev[0], 0.0, prev[2], prev[3]], [rr, 1.0, dist, tg], [l, 0.0, dist, tg]]:
+				st.set_normal(Vector3.UP)
+				st.set_uv(Vector2(q[1], q[2]))
+				st.set_uv2(q[3])
+				st.add_vertex(q[0])
+		prev = cur
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := StandardMaterial3D.new()   # (river.gdshader foams on water this shallow: a murky glossy sheet instead)
+	m.albedo_color = Color(0.13, 0.12, 0.09, 0.88)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.08
+	m.metallic_specular = 0.8
+	mi.material_override = m
+	root.add_child(mi)
+	var wfx = (region.get("world") as Object).get("water_fx") if region.get("world") != null else null
+	if wfx != null:
+		var wy := PackedFloat32Array()
+		for y in ys:
+			wy.append(y)
+		wfx.add_river(pts, wy, ws)
 
 
 # ------------------------------------------------------------------ cabbages

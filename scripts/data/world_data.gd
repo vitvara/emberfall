@@ -214,7 +214,7 @@ const QUEST_SPAWNS := {
 		"areas": [
 			{"id": "granary", "name": "Granary Rats", "at": [-92.0, 77.0], "radius": 24.0, "theme": "rotting_granary",
 				"monsters": [["giant_rat", "Giant rat", 4], ["rat_queen", "Rat Queen", 1]]},
-			{"id": "east_field", "name": "The East Field", "at": [150.0, 20.0], "radius": 38.0, "theme": "blighted_field",
+			{"id": "east_field", "name": "The East Field", "at": [150.0, 20.0], "radius": 32.0, "rect": [70.0, 55.0], "theme": "blighted_field",
 				"monsters": [["crow", "Crow", 3], ["wild_boar", "Wild boar", 2]]},
 		],
 		"pickups": [["wheel", -20.0, 35.0], ["cabbage", 147.0, 16.0], ["cabbage", 153.0, 23.0], ["cabbage", 151.0, 13.0]],

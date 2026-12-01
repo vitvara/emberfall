@@ -863,8 +863,16 @@ func _trees() -> void:
 	var t0 := Time.get_ticks_msec()
 	var groups := {}
 	var trunk_r: Dictionary = HubWorld.TRUNK
+	var cleared := AreaDress.areas()   # (the corrupted monster areas are clearings)
 	for e in layout.get("trees", []):
 		var p: Vector3 = e[1]
+		var skip := false
+		for ar in cleared:
+			if Vector2(p.x, p.z).distance_to(ar[0]) < float(ar[1]) * 1.1:
+				skip = true
+				break
+		if skip:
+			continue
 		var key := "%s|%s|%d|%d" % [e[0], e[4], floori(p.x / TREE_PATCH), floori(p.z / TREE_PATCH)]
 		if not groups.has(key):
 			groups[key] = []

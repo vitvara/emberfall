@@ -118,7 +118,7 @@ const MILLBROOK := [
 			"You are the one who cleared Hal's mill? Good. Crows and boars are wrecking the cabbage fields at the edge of the meadow.",
 			"Take this pitchfork. If the Reeves will not guard us, we guard ourselves. That is all I am saying. For now."]},
 		{"type": "kill", "goal": "Drive off the crows and wild boars", "targets": {"crow": 3, "wild_boar": 2}},
-		{"type": "collect", "goal": "Gather the ruined cabbages for the pigs", "item": "cabbage", "count": 3, "at": [[120.0, 0.0]]},
+		{"type": "collect", "goal": "Gather the ruined cabbages for the pigs", "item": "cabbage", "count": 3, "at": [[150.0, 20.0]]},
 		{"type": "talk", "goal": "Report to Odo", "npc": "odo", "pages": [
 			"Fields safe, and nobody asked a Reeve for permission. Feels good, does it not?",
 			"Marta wants a word with you. Something about the tithe wagon at the north gate."]},
@@ -212,12 +212,12 @@ const HOLLOWMERE := [
 const QUEST_SPAWNS := {
 	"millbrook": {
 		"areas": [
-			{"id": "granary", "name": "Granary Rats", "at": [-92.0, 77.0], "radius": 12.0, "theme": "rotting_granary",
+			{"id": "granary", "name": "Granary Rats", "at": [-92.0, 77.0], "radius": 24.0, "theme": "rotting_granary",
 				"monsters": [["giant_rat", "Giant rat", 4], ["rat_queen", "Rat Queen", 1]]},
-			{"id": "east_field", "name": "The East Field", "at": [120.0, 0.0], "radius": 12.0, "theme": "blighted_field",
+			{"id": "east_field", "name": "The East Field", "at": [150.0, 20.0], "radius": 38.0, "theme": "blighted_field",
 				"monsters": [["crow", "Crow", 3], ["wild_boar", "Wild boar", 2]]},
 		],
-		"pickups": [["wheel", -20.0, 35.0], ["cabbage", 117.0, -4.0], ["cabbage", 123.0, 3.0], ["cabbage", 121.0, -7.0]],
+		"pickups": [["wheel", -20.0, 35.0], ["cabbage", 147.0, 16.0], ["cabbage", 153.0, 23.0], ["cabbage", 151.0, 13.0]],
 	},
 	"hollowmere": {
 		"areas": [

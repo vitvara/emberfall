@@ -196,7 +196,7 @@ func _blight(cimg: Image, pr: Rect2i, w: int) -> void:
 			if tex < 0:
 				continue
 			var c: Vector2 = vc + Vector2(float(area["at"][0]), float(area["at"][1]))
-			var r := float(area["radius"]) * 1.5
+			var r := float(area["radius"])
 			var lo := Vector2i(((c - Vector2(r, r) * 1.5) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
 			var hi := Vector2i(((c + Vector2(r, r) * 1.5) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
 			for py in range(lo.y, hi.y + 1):

@@ -126,7 +126,7 @@ look check (O + you).
 | ☐ A1.5 | **Boar** on the rat skeleton (A1.1 params): shape, texture, clips *(Millbrook slice)* | S | A1.3 | A1.6, MS3 | Look check passes |
 | ☐ A1.6 | Variants: Old Greymuzzle, pumpkin boar *(Rat Queen moved to A1.4b)* | H | A1.2, A1.5, A1.8 | MS3, MS4, MS5 | Scale + palette variants exported |
 | ☐ A1.8 | *(moved from A1.1–A1.3, user 2026-12-01)* **Wolf** on the rat skeleton: shape, texture, clips incl. howl *(Hollowmere)* | S | A1.3 | MS4 | Look check passes |
-| ☐ A1.7 | **Code:** `MobRig` builds creature rigs (today it only builds humanoids) | S | A1.3, C2.1 | D3, A2, A4, A5 | A rat spawns, walks, bites and dies in game |
+| ☑ A1.7 | **Code:** `MobRig` builds creature rigs (today it only builds humanoids) | S | A1.3, C2.1 | D3, A2, A4, A5 | A rat spawns, walks, bites and dies in game |
 | ☐ A2 | **Crow** (shape, bird rig O; flying movement code S) | O+S | A0, A1.7 | MS3 | Crows fly, dive and peck |
 | ☐ A3 | **Black Reeve kit** (shape O, texture S, dye variants H) | O+S+H | A0 | MS4 | Guards wear it in game |
 | ☐ A4 | **Spider** + 8-leg rig (O); Broodmother variant (H) | O+H | A0, A1.7 | MS5 | Look check passes |

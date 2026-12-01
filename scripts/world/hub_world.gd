@@ -1577,8 +1577,16 @@ func on_unit_died(u: Unit) -> void:
 func _grant_kill_xp(u: Unit) -> void:
 	if online or not HeroProgress.active or player == null or u.team != "enemy" or not u.damage_by.has(player):
 		return
-	var xp := Progression.mob_xp(u.level, "dungeon_boss" if u.is_boss else "normal")
-	if HeroProgress.add_xp(xp) <= 0:
+	grant_xp(Progression.mob_xp(u.level, "dungeon_boss" if u.is_boss else "normal"), "kill")
+
+
+## Offline: add XP to the hero (n in XP units); on level-up heal, announce and chime once. source is for the log.
+func grant_xp(n: float, source := "") -> void:
+	if online or not HeroProgress.active or player == null:
+		return
+	if source != "":
+		print("[xp] %s +%.1f" % [source, n])
+	if HeroProgress.add_xp(n) <= 0:
 		return
 	player.level = HeroProgress.level
 	player._compute_stats()
@@ -1588,6 +1596,37 @@ func _grant_kill_xp(u: Unit) -> void:
 		player.resource = player.max_resource
 	emote.emit("Level %d!" % player.level)
 	_say("You reached level %d." % player.level, Color(1, 0.85, 0.3))
+	_play_level_chime()
+	Vfx.burst(player, Vector3(0, 1.2, 0), {"amount": 24, "lifetime": 0.9, "vmin": 1.0, "vmax": 2.5,
+		"damping": 1.0, "gravity": Vector3(0, 2.5, 0), "size": 0.12, "streak": true, "stretch": 2.5,
+		"colors": [Color(1, 1, 0.8, 1), Color(1, 0.8, 0.3, 1), Color(1, 0.6, 0.1, 0)]})
+
+
+## One short rising chime (C5 E5 G5 C6, sine, generated in memory: the project has no audio assets yet).
+func _play_level_chime() -> void:
+	var rate := 22050
+	var notes := [523.25, 659.25, 783.99, 1046.5]
+	var step := 0.09
+	var total := int(rate * (step * notes.size() + 0.35))
+	var data := PackedByteArray()
+	data.resize(total * 2)
+	for i in total:
+		var t := float(i) / rate
+		var k := mini(int(t / step), notes.size() - 1)
+		var lt := t - k * step
+		var env := minf(1.0, lt * 200.0) * exp(-lt * 9.0)
+		var s := sin(TAU * notes[k] * t) * env * 0.35
+		data.encode_s16(i * 2, int(clampf(s, -1.0, 1.0) * 32767.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.stereo = false
+	wav.data = data
+	var p := AudioStreamPlayer.new()
+	p.stream = wav
+	add_child(p)
+	p.finished.connect(p.queue_free)
+	p.play()
 
 
 # ------------------------------------------------------------------ the raid portal

@@ -222,6 +222,16 @@ func _beast(beast_id: String) -> Unit:
 	return null
 
 
+## Quest XP (docs/GEAR_PROGRESSION.md Phase 1): reward.xp is a fraction of a level; 0 or missing = a main quest (25%).
+func _grant_quest_xp(q: Dictionary) -> void:
+	if hub == null:
+		return
+	var frac := float((q.get("reward", {}) as Dictionary).get("xp", 0.0))
+	var lvl: int = HeroProgress.level
+	var n: float = Progression.xp_to_next(lvl) * frac if frac > 0.0 else Progression.quest_xp(lvl)
+	hub.grant_xp(n, "quest")
+
+
 ## The current step is done: next step, or finish the quest (reward signal, chain unlocks the next one).
 func _advance() -> void:
 	var q := active_quest()
@@ -240,6 +250,7 @@ func _advance() -> void:
 	done.append(q["id"])
 	_sync_step()
 	quest_completed.emit(q)
+	_grant_quest_xp(q)
 	progressed.emit(step)
 	progress_changed.emit(save_data())
 	_refresh()

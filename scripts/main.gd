@@ -88,6 +88,7 @@ func _play_hero(hero: Dictionary, autoplay: bool) -> void:
 	_playing = String(hero["name"])
 	Races.player = Races.of(hero)                           # (how this hero looks: race and body)
 	Wardrobe.select(_playing, cid, Races.player)           # (their own bag and what they wear)
+	HeroProgress.select(_playing)                          # (their level and XP)
 	menu.remember("hero", cid)
 	var pos: Array = hero.get("pos", [])
 	if menu.offline:

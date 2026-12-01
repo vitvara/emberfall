@@ -224,6 +224,11 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	player.is_player = true
 	add_child(player)
 	player.setup_class(class_id, display_name)
+	if not online and HeroProgress.active:   # (offline hero: the saved level; dev/sim paths stay at 20)
+		player.level = HeroProgress.level
+		player._compute_stats()
+		player.max_hp = player.max_hp_base
+		player.hp = player.max_hp
 	player.position = SPAWN
 	player.rotation.y = 0.0
 	if start_farm or not camp:   # (no Outpost: every hero starts in the first village)
@@ -1563,8 +1568,26 @@ func mob_nova(u: Unit, dmg: float) -> void:
 
 func on_unit_died(u: Unit) -> void:
 	super.on_unit_died(u)
+	_grant_kill_xp(u)
 	for r in regions:
 		(r as WorldRegion).on_unit_died(u)
+
+
+## Offline: a mob the hero hurt gives XP by its level and rank (Progression.mob_xp); level-ups heal and announce.
+func _grant_kill_xp(u: Unit) -> void:
+	if online or not HeroProgress.active or player == null or u.team != "enemy" or not u.damage_by.has(player):
+		return
+	var xp := Progression.mob_xp(u.level, "dungeon_boss" if u.is_boss else "normal")
+	if HeroProgress.add_xp(xp) <= 0:
+		return
+	player.level = HeroProgress.level
+	player._compute_stats()
+	player.max_hp = player.max_hp_base
+	player.hp = player.max_hp
+	if player.resource_type == "mana":
+		player.resource = player.max_resource
+	emote.emit("Level %d!" % player.level)
+	_say("You reached level %d." % player.level, Color(1, 0.85, 0.3))
 
 
 # ------------------------------------------------------------------ the raid portal

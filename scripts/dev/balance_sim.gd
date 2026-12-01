@@ -13,8 +13,10 @@ extends Node
 ## lost per second in the same fight (after armour, dodge and absorbs).
 ## TTD: a second run where the hero stands still and does nothing: seconds until the mob kills it.
 ## Targets follow the level gap: mob HP scales by P(mob level), hero DPS by P(hero level), so
-## ttk_target = TTK[rank] x G^(mob - hero) and ttd_target = TTD[rank] x G^(hero - mob).
-## TTD targets are for a lone damage hero (arms, blademaster, arcanist); the dungeon boss's is the tank's 20 s.
+## ttk_target = TTK[rank] x arch.hp x TTK_ROLE x G^(mob - hero) and ttd_target = TTD[rank] x TTD_ARMOR[class]
+## / arch.dmg x G^(hero - mob), each with the G5 armour shift of the gap (Progression.ttk_target / ttd_target, C2.6).
+## TTD targets are for a lone damage hero (arms plate, blademaster leather, arcanist cloth); the dungeon boss's
+## is the tank's 20 s.
 
 const CLASSES := ["warden", "arms", "blademaster", "oracle", "arcanist"]
 const LEVELS := [1, 5, 10, 15, 20]
@@ -28,8 +30,24 @@ var _rows: Array = []
 var _archetypes: Array = []
 
 
+## Counts the hero's damage on the mob by school: the TTK target's armour part (G5) needs the physical share.
+class SimWorld extends RaidWorld:
+	var phys := 0.0
+	var other := 0.0
+
+	func on_damage(target: Unit, source: Unit, amount: float, absorbed: float, crit: bool, _label: String,
+			school := "physical") -> void:
+		super(target, source, amount, absorbed, crit, _label, school)
+		if target.team == "enemy" and source != null and source.team == "party":
+			if school == "physical":
+				phys += amount
+			else:
+				other += amount
+
+
 ## A party bot fighting alone in the open: the class rotations of BotBrain, but no raid positioning
-## (melee walk into reach, casters stand and cast), and the healer fights with Smite, healing itself when low.
+## (melee walk into reach, casters stand and cast and blink out of melee with Flicker), and the healer fights
+## with Smite, healing itself when low.
 class SoloBrain extends BotBrain:
 	var foe: Unit
 
@@ -43,6 +61,14 @@ class SoloBrain extends BotBrain:
 	func _position(delta: float) -> bool:
 		if not foe.alive:
 			return false
+		# Played well (C2.6): a caster blinks out of melee when Flicker is ready, then casts again
+		if unit.role == GameData.ROLE_RANGED and not unit.is_casting() and unit.in_range(foe, GameData.MELEE_RANGE) \
+				and unit.can_use("flicker", null) == "":
+			var away := unit.flat_pos() - foe.flat_pos()
+			if away.length() > 0.01:
+				unit.rotation.y = atan2(-away.x, -away.z)
+			if _try("flicker"):
+				return true
 		var reach := GameData.SPELL_RANGE - 2.0
 		if unit.role == GameData.ROLE_TANK or unit.role == GameData.ROLE_MELEE:
 			reach = GameData.MELEE_RANGE - 1.0
@@ -51,6 +77,15 @@ class SoloBrain extends BotBrain:
 			return false
 		unit.move_toward_point(foe.flat_pos(), delta, GameData.MOVE_SPEED)
 		return true
+
+	## Played well: the tank also spends Shield Bash and Thunder Leap (in place) on a lone foe.
+	func _act_tank() -> void:
+		super()
+		if not foe.alive or not unit.in_range(foe, GameData.MELEE_RANGE):
+			return
+		if unit.resource >= 40.0 and _try("shield_bash", foe):
+			return
+		_try_ground("thunder_leap", foe.flat_pos())
 
 	func _act_healer(moving: bool) -> void:
 		if not foe.alive:
@@ -100,6 +135,8 @@ func _cell(cid: String, hl: int, ml: int, rank: String, seeds: int, arch: String
 	var ttd_sum := 0.0
 	var hero_dps_sum := 0.0
 	var mob_dps_sum := 0.0
+	var phys_sum := 0.0
+	var other_sum := 0.0
 	for s in seeds:
 		seed(7000 + s * 131 + hl * 7 + ml)
 		var f := _run(cid, hl, ml, rank, true, arch)
@@ -108,17 +145,16 @@ func _cell(cid: String, hl: int, ml: int, rank: String, seeds: int, arch: String
 		ttk_sum += float(f["ttk"])
 		hero_dps_sum += float(f["hero_dps"])
 		mob_dps_sum += float(f["mob_dps"])
+		phys_sum += float(f["phys"])
+		other_sum += float(f["other"])
 		seed(9000 + s * 131 + hl * 7 + ml)
 		ttd_sum += float(_run(cid, hl, ml, rank, false, arch)["ttd"])
 	var gap := ml - hl
 	var n := float(seeds)
-	var ttk_t: float = float(Progression.TTK[rank]) * pow(Progression.G, gap)
+	var ttk_t: float = Progression.ttk_target(cid, rank, arch, hl, ml, phys_sum / maxf(phys_sum + other_sum, 1.0))
 	var ttd_t := -1.0
-	if rank == "dungeon_boss":
-		if cid == "warden":
-			ttd_t = Progression.BOSS_TANK_SURVIVE * pow(Progression.G, -gap)
-	elif cid in DAMAGE_CLASSES:
-		ttd_t = float(Progression.TTD[rank]) * pow(Progression.G, -gap)
+	if (rank == "dungeon_boss" and cid == "warden") or (rank != "dungeon_boss" and cid in DAMAGE_CLASSES):
+		ttd_t = Progression.ttd_target(cid, rank, arch, hl, ml)
 	var ttk := ttk_sum / n
 	var ttd := ttd_sum / n
 	return {"class": cid, "hero_level": hl, "mob_level": ml, "gap": gap, "rank": rank, "archetype": arch,
@@ -129,7 +165,7 @@ func _cell(cid: String, hl: int, ml: int, rank: String, seeds: int, arch: String
 
 ## fight = true: the hero's bot fights until one of them dies. false: the hero stands idle (TTD).
 func _run(cid: String, hl: int, ml: int, rank: String, fight: bool, arch: String) -> Dictionary:
-	var w := RaidWorld.new()
+	var w := SimWorld.new()
 	w.visuals = false
 	w.instant_spells = true
 	add_child(w)
@@ -174,7 +210,7 @@ func _run(cid: String, hl: int, ml: int, rank: String, fight: bool, arch: String
 	var hero_dps := dealt / tt
 	var out := {"won": not mob.alive, "hero_dps": hero_dps, "mob_dps": taken / tt,
 		"ttk": t if not mob.alive else (mob.max_hp / hero_dps if hero_dps > 0.0 else 99999.0),
-		"ttd": t}
+		"ttd": t, "phys": w.phys, "other": w.other}
 	stand_in.free()
 	w.free()
 	return out

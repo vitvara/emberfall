@@ -22,14 +22,20 @@ const ARMOR_A := {"plate": 65.0, "leather": 30.0, "cloth": 13.0}
 const D20 := 350.0  ## reference DPS of a damage hero at level 20
 const HD20 := 2800.0  ## reference HP of a damage hero
 const HT20 := 4700.0  ## reference HP of a tank
-const MOB_ARMOR20 := 800.0
+const MOB_ARMOR20 := 3000.0
 const ARMOR_K20 := 4000.0
 
 ## Seconds one on-level hero needs to kill a mob of this rank
-const TTK := {"normal": 8.0, "elite": 25.0, "miniboss": 60.0, "dungeon_boss": 450.0}
+const TTK := {"normal": 8.0, "elite": 20.0, "miniboss": 60.0, "dungeon_boss": 450.0}
 ## Seconds a lone damage hero survives a mob of this rank
-const TTD := {"normal": 30.0, "elite": 12.0, "miniboss": 8.0}
+const TTD := {"normal": 30.0, "elite": 24.0, "miniboss": 8.0}
 const BOSS_TANK_SURVIVE := 20.0
+## TTD per armour type (user decision C2.6): TTD[rank] is the leather hero's; plate lasts longer, cloth less
+const TTD_ARMOR := {"plate": 1.3, "leather": 1.0, "cloth": 0.6}
+## TTK per role: a tank's solo damage is a fraction of a damage hero's (C2.6, measured)
+const TTK_ROLE := {"tank": 1.0}
+const CLASS_ARMOR := {"warden": "plate", "arms": "plate", "blademaster": "leather", "oracle": "cloth",
+	"arcanist": "cloth"}
 
 ## Archetypes move power around: hp x dmg stays about 1
 const ARCHETYPE := {
@@ -115,6 +121,28 @@ static func mob(level: float, rank: String, archetype: String = "balanced") -> D
 		hit = HD20 * p / TTD[rank] * a["swing"] / (1.0 - 0.40) * a["dmg"]
 	return {"hp": D20 * p * TTK[rank] * a["hp"], "hit": hit, "swing": a["swing"],
 		"armor": MOB_ARMOR20 * p, "ranged": a["ranged"]}
+
+
+## Balance-test target (T1): seconds a lone hero of this class (level hl) survives a mob of level ml.
+## TTD[rank] is the leather hero's on-level time; armour type, archetype damage, the level gap (G^-gap) and the
+## G5 armour shift (mitigation follows the attacker's level) move it.
+static func ttd_target(cid: String, rank: String, archetype: String, hl: float, ml: float) -> float:
+	var a: Dictionary = ARCHETYPE[archetype]
+	var base: float = BOSS_TANK_SURVIVE if rank == "dungeon_boss" \
+		else float(TTD[rank]) * float(TTD_ARMOR[CLASS_ARMOR.get(cid, "leather")])
+	var armor: float = float(GameData.CLASSES[cid]["stats"]["armor"]) * P(hl)
+	var shift := (1.0 - mitigation(armor, ml)) / (1.0 - mitigation(armor, hl))
+	return base / a["dmg"] * pow(G, hl - ml) / shift
+
+
+## Balance-test target (T1): seconds one hero of this class (level hl) needs to kill a mob of level ml.
+## phys = share of the hero's damage that is physical (meets the mob's armour, which follows the mob's level).
+static func ttk_target(cid: String, rank: String, archetype: String, hl: float, ml: float, phys: float) -> float:
+	var on := 1.0 - mitigation(MOB_ARMOR20 * P(ml), ml)
+	var gap := 1.0 - mitigation(MOB_ARMOR20 * P(ml), hl)
+	var shift := phys * on / gap + (1.0 - phys)
+	return float(TTK[rank]) * float(ARCHETYPE[archetype]["hp"]) * float(TTK_ROLE.get(GameData.CLASSES[cid]["role"], 1.0)) \
+		* pow(G, ml - hl) * shift
 
 
 ## XP needed to go from this level to the next.

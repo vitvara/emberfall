@@ -161,12 +161,15 @@ func _compute_stats() -> void:
 	# Level 20 is the class line as it is. Gear is not wired yet, so the hero is taken as wearing a full
 	# on-level rare set: that is exactly Progression.reference_stats (= hero_stats with that set).
 	var s: Dictionary = Progression.reference_stats(class_id, level) if class_id != "" else base_stats
-	max_hp_base = 200.0 + float(s["sta"]) * 10.0
+	# C2.6: the flat 200 HP and the agi/int -> crit/dodge ratings follow P(level) too (as WoW's rating
+	# conversion), so a hero is the same fighter at every level; level 20 unchanged.
+	var p := Progression.P(level) if class_id != "" else 1.0
+	max_hp_base = 200.0 * p + float(s["sta"]) * 10.0
 	attack_power = float(s["str"]) * 2.0 + float(s["agi"])
 	spell_power = float(s["int"])
-	crit_phys = float(s["crit"]) + float(s["agi"]) * 0.05
-	crit_spell = float(s["crit"]) + float(s["int"]) * 0.03
-	dodge = float(s["agi"]) * 0.04
+	crit_phys = float(s["crit"]) + float(s["agi"]) / p * 0.05
+	crit_spell = float(s["crit"]) + float(s["int"]) / p * 0.03
+	dodge = float(s["agi"]) / p * 0.04
 	mana_regen = float(s["spi"]) * 0.2
 	armor = float(s["armor"])
 	base_haste = float(s["haste"])

@@ -52,7 +52,8 @@ B0 and B1 block **every** task below.
 | ☑ C2.5 | Headless balance test → `art/out/balance.csv` | **O** | C1.2, C2.3 | C2.6 | new `scenes/dev/balance_sim.tscn` + script | CSV for 5 classes × 5 levels × 4 ranks × 3 gaps |
 | ☑ C2.5b | *(found in C2.5)* Resource economy by level: mana costs × P(L), rage gain ÷ P(L); level 20 unchanged | S | C2.5 | C2.6 | `unit.gd` (+ ability data) | DPS/D(L) flat ±15% across levels; casters win at L1 |
 | ☑ C2.5c | *(found in C2.5)* Balance sim loops every archetype; RaidWorld `damage_done` without overkill (new raid-sim baseline) | H | C2.5 (after C2.5b) | C2.6 | `balance_sim.gd`, `raid_world.gd` | CSV has every archetype; raid wins/times unchanged |
-| ☐ C2.6 | **Gate: numbers frozen.** Calibrate D20 and constants to the CSV | **O** | C2.5 | D2, C4.1, MS1 | `progression.gd`, the doc | TTK/TTD within ±20% of §4 everywhere |
+| ☑ C2.6 | **Gate: numbers frozen.** Calibrate D20 and constants to the CSV | **O** | C2.5 | D2, C4.1, MS1 | `progression.gd`, the doc | Rough pass only (user 2026-12-01): constants set by hand, no full sim sweep |
+| ☐ C2.6b | *(found in C2.6)* Fine calibration: full sim sweep, every cell ±20% of §4. Later, once real players | **O** | C2.6 | | `progression.gd` | |
 
 ## Lane 2: items and loot (can start after C0.1; joins Lane 1 at C3.3)
 

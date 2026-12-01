@@ -131,9 +131,10 @@ static func make_dragon(scale_factor := 1.0) -> Node3D:
 	return DragonRig.new().build(scale_factor, scale_factor < 0.5)
 
 
-## A quest monster by WorldData.MONSTERS "model" id: M1 rat, M1Q the Rat Queen (own glb, bloated + crown; elite x2 on the rat scale = 2x a rat); no model yet for the rest,
+## A quest monster by WorldData.MONSTERS "model" id: M1 rat, M1Q the Rat Queen (own glb, bloated + crown; elite x2 on the rat scale = 2x a rat), M3 the boar; no model yet for the rest,
 ## so those keep the whelp stand-in (big: the larger one).
 const RAT_K := 0.85   # the glb rat is 0.65 m high; as a giant rat it stands ~0.55 m
+const BOAR_K := 1.0   # the glb boar is 1.1 m at the mane (0.95 at the hump): about hip-high on the 1.8 m hero, 2x a rat in height
 
 
 static func make_monster(model_id: String, scale_factor := 1.0, big := false) -> Node3D:
@@ -141,6 +142,8 @@ static func make_monster(model_id: String, scale_factor := 1.0, big := false) ->
 		return CreatureRig.new().build("res://assets/models/quaternius/monsters/rat/rat.glb", scale_factor * RAT_K, 0.5)   # (a giant rat: knee-to-thigh on the hero, elite x2 = waist)
 	if model_id == "M1Q":
 		return CreatureRig.new().build("res://assets/models/quaternius/monsters/rat_queen/rat_queen.glb", scale_factor * RAT_K, 0.5)   # (clips incl. "lash": CreatureRig mixes it in)
+	if model_id == "M3":   # boar (wild + pumpkin boar; the pumpkin look is A1.6): clips idle / run / bite (= tusk gore) / die
+		return CreatureRig.new().build("res://assets/models/quaternius/monsters/boar/boar.glb", scale_factor * BOAR_K, 0.75)
 	return make_dragon(0.36 if big else 0.26)
 
 

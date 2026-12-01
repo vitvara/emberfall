@@ -53,6 +53,25 @@ PALETTES["rat_queen"] = dict(
     eye=(0.55, 0.72, 0.08), eye_glow=4.0,       # sickly yellow-green, bright enough to read as a glow
 )
 
+# Boar (A1.5): mangy dark brown / grey-black bristle, a darker ridge down the mane, dark hoof + nose (the pink
+# slot), pale yellowed tusks. Same painter; the belly band is higher because the boar stands higher.
+PALETTES["boar"] = {
+    "res": 1024,
+    "fur": ["#0e0c0b", "#14110f", "#1b1714", "#231d18", "#2c241d", "#362c23", "#41352a", "#4e4033", "#5c4c3d"],
+    "belly": ["#2c2723", "#383029", "#443b32", "#51473c"],
+    "ridge": ["#080706", "#0d0b0a", "#130f0d"],
+    "skin": ["#2f2a28", "#3b3431", "#483f3b", "#564b46", "#645852", "#72655d"],
+    "scab": ["#2a1512", "#38201a", "#47291f"],
+    "pink": ["#1c1715", "#262019", "#322a23", "#40362c", "#51453a", "#63554a"],
+    "grime": ["#0f0c0a", "#18130f"],
+    "teeth": ["#6e6548", "#8a8060", "#a69c78", "#c0b690"],
+    "mouth": ["#1a0a0c", "#2a1013", "#3b171a"],
+    "eye": (0.6, 0.07, 0.03), "eye_glow": 1.0,
+    "lift": 2.7,
+    "mange": 0.67,
+    "belly_z": 0.32, "belly_top": 0.55,
+}
+
 
 # ------------------------------------------------------------------ helpers
 

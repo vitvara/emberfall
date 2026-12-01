@@ -18,9 +18,12 @@ for a in args:
     bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets/models/quaternius/monsters", kind, kind + ".glb"))
     top = [o for o in bpy.context.selected_objects if o.parent is None][0]
     top.scale = (k, k, k)
-    x += 0.45 * k + 0.2
+    bpy.context.view_layer.update()
+    half = max(o.dimensions.y for o in bpy.context.selected_objects if o.type == "MESH") * 0.45 * k
+    half = max(0.45 * k, half, 0.4)
+    x += half + 0.3
     top.location = (x, 0, 0)
-    x += 0.45 * k
+    x += half
 scn = bpy.context.scene
 scn.render.engine = "BLENDER_WORKBENCH"
 sh = scn.display.shading

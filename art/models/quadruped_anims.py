@@ -11,7 +11,7 @@ Clips (30 fps, every bone keyed in every clip so nothing leaks between clips):
   run   loop, one stride (rat: 0.40 s): half-bound gallop, spine flex + pitch, body bob, tail trails.
         In place: the game moves the node. Natural ground speed = run_speed(R) (rat ~1.7 m/s); for no foot
         slide set the AnimationPlayer speed_scale = move speed / run_speed.
-  bite  0.6 s: rear back, lunge, jaw snaps shut. HIT FRAME at 0.35 s (apply damage then).
+  bite  0.6 s: rear back, lunge, jaw snaps shut (STYLE["bite"]["gore"]: a boar's head-sweep tusk gore instead). HIT FRAME at 0.35 s (apply damage then).
   die   1.3 s: recoil, legs buckle, flop onto the left side, legs curl, a last twitch; hold the last frame.
 Godot: glTF has no loop flag; set loop_mode on idle and run when the clips are played (A1.7 MobRig).
 
@@ -332,10 +332,20 @@ def bite_pose(rig, R, S, t):
     root = (ry, rz)
     th["hips"] = _d(_keys([(0, 0), (0.22, -9), (hit, 5), (0.6, 0)], t))
     th["chest"] = _d(_keys([(0, 0), (0.22, -4), (hit, 6), (0.6, 0)], t))
+    for n in ("hips", "chest"):                                  # a long body (boar) tilts less: the front feet stay reachable
+        th[n] *= S.get("tilt", 1.0)
     th["neck"] = _d(_keys([(0, 0), (0.22, -18), (0.3, -10), (hit, 10), (0.45, 8), (0.6, 0)], t))
     th["head"] = _d(_keys([(0, 0), (0.22, -14), (0.3, -12), (hit, 8), (0.45, 4), (0.6, 0)], t))
     th["jaw"] = _d(_keys([(0, 0), (0.18, S["jaw"] * 0.8), (0.29, S["jaw"]), (hit, 0), (0.39, 6), (0.44, 0)], t))
     z["head"] = _d(_keys([(0, 0), (0.22, -6), (hit, 4), (0.6, 0)], t))
+    if S.get("gore"):
+        # tusk gore: the head drops and cocks to one side, then the whole neck scoops up and across at `hit`
+        # (the tusks sweep through the target); the lunge and the front stamp come from the bite below.
+        th["neck"] = _d(_keys([(0, 0), (0.14, -6), (0.26, 20), (hit, 22), (hit + 0.07, -16), (0.53, -4), (0.6, 0)], t))
+        th["head"] = _d(_keys([(0, 0), (0.14, -8), (0.26, 30), (hit, 34), (hit + 0.07, -24), (0.53, -6), (0.6, 0)], t))
+        z["neck"] = _d(_keys([(0, 0), (0.14, 0), (0.26, -14), (hit, -14), (hit + 0.07, 16), (0.53, 5), (0.6, 0)], t))
+        z["head"] = _d(_keys([(0, 0), (0.14, 0), (0.26, -26), (hit, -28), (hit + 0.07, 30), (0.53, 8), (0.6, 0)], t))
+        z["chest"] = _d(_keys([(0, 0), (0.26, -4), (hit, -4), (hit + 0.07, 5), (0.6, 0)], t))
     for s in ("L", "R"):
         if "ear." + s in rig.B:
             th["ear." + s] = _d(_keys([(0, 0), (0.15, -35), (0.45, -35), (0.6, 0)], t))

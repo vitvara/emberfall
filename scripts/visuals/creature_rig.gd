@@ -1,7 +1,7 @@
 class_name CreatureRig
 extends Node3D
 ## A creature monster from a generated glb (art/models/quadruped.py): its AnimationPlayer clips idle / run /
-## bite / die (+ lash for the Rat Queen), driven from the Unit like MobRig. Run speed follows how fast the unit actually moves.
+## bite / die (+ lash for the Rat Queen; the boar's "bite" is a tusk gore), driven from the Unit like MobRig. Run speed follows how fast the unit actually moves.
 ## Without the glb (headless realm, pack not built) it is a plain stand-in blob.
 
 const RUN_SPEED := 1.7   # m/s the "run" clip was made for

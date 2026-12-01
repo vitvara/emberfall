@@ -5,6 +5,7 @@ Writes assets/models/quaternius/monsters/<kind>/<kind>.glb (git-ignored: built f
 previews art/out/<kind>_body/<kind>_{34,side,pose,bones}.png (pose = bite test of the weights, bones = x-ray).
 Clips idle / run / bite / die (A1.3) come from quadruped_anims.py, built from the same params; a kind lists
 extra clips in cfg["clips"] (rat_queen: "lash").
+The boar (A1.5) has no pack mesh: its body is made from code (boar_body.py), same rig builder, clips and painter.
 
 A kind can be a variant of another: rat_queen = deep copy of the rat dict + "variant" (bloat, crown, tail
 scars, eye size; prep_rat reads it) + its own palette in rat_paint.PALETTES. Same source, same rig params.
@@ -106,6 +107,38 @@ QUADRUPEDS["rat_queen"] = _variant(
              "tail_thick": 1.5, "eye_scale": 1.5, "crown": True},
     clips=["lash"],
 )
+
+
+# Boar (A1.5): same builder, its own rig; the body is made from code (boar_body.py), no pack mesh. Heavy barrel, high
+# shoulder hump, short thick legs (hooves), a long wedge snout, a short tail. Gore = the bite clip as a head sweep.
+QUADRUPEDS["boar"] = {
+    "src": {"scale": 1.0, "origin_y": 0.0, "tris": 0},
+    "builder": "boar",
+    "colors": {"Grey": (0.10, 0.085, 0.07), "Pink": (0.2, 0.15, 0.13), "Teeth": (0.7, 0.65, 0.5),
+               "Eye": (0.6, 0.08, 0.03)},
+    "rig": {
+        "spine": {"pelvis": (0.40, 0.66), "chest": (-0.30, 0.70), "arch": 0.03, "count": 4},
+        "neck": {"end": (-0.62, 0.69)},
+        "head": {"length": 0.66, "pitch": -22.0},
+        "jaw": {"pivot": (-0.82, 0.52), "length": 0.44, "pitch": -22.0, "mouth": (0.50, 0.36)},
+        "legs": {
+            "front": {"root": (0.19, -0.30, 0.555),
+                      "bones": [(0.23, -28), (0.21, 34), (0.12, -6), (0.09, 62)]},
+            "hind": {"root": (0.21, 0.36, 0.54),
+                     "bones": [(0.26, 42), (0.25, -52), (0.15, 32), (0.10, 62)]},
+        },
+        "tail": {"base": (0.62, 0.64), "length": 0.42, "pitch": [-50, -25, 0]},
+        "ears": {"root": (0.13, -0.74, 0.80), "tip": (0.215, -0.79, 0.975)},
+    },
+    "anim": {
+        "idle": {"look": 10.0, "nod": 4.0, "sniff": 2.0, "tail_sway": 5.0},
+        "run": {"froude": 2.8, "duty": 0.42, "sweep": 0.88, "lift": (0.3, 0.2), "flex": 5.0, "pitch": 3.0,
+                "bob": 0.03, "surge": 0.02, "tail": [-30, -10, 14], "ears": -20.0, "jaw": 2.0},
+        "bite": {"length": 0.6, "hit": 0.36, "rear": 0.03, "lunge": 0.16, "jaw": 4.0, "step": 0.06, "tilt": 0.3, "gore": 1},
+        "die": {"length": 1.3, "roll": 90.0, "bounce": 5.0},
+    },
+    "clips": [],
+}
 
 
 # ------------------------------------------------------------------ skeleton
@@ -514,8 +547,35 @@ def cut_mouth(ob, J, mouth_mat):
     bm.free()
 
 
+def build_boar(kind, cfg):
+    """A1.5: the body from boar_body.py (metres already), flat placeholder materials, triangulated, UV'd."""
+    import boar_body
+    ob = boar_body.build(kind, cfg, skeleton_points)
+    for nm in ("Grey", "Pink", "Teeth", "Eye"):
+        mat = bpy.data.materials.new("%s_%s" % (kind, nm.lower()))
+        mat.diffuse_color = (*cfg["colors"][nm], 1)
+        mat.roughness = 0.9
+        ob.data.materials.append(mat)
+    me = ob.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(me)
+    bm.free()
+    for p in me.polygons:
+        p.use_smooth = False
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.01)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return ob
+
+
 def build_body(kind, cfg, args):
     S = cfg["src"]
+    if cfg.get("builder") == "boar":
+        return build_boar(kind, cfg)
     ob = import_obj(find_src(S, args))
     ob.name = kind
     parts = prep_rat(ob, cfg.get("variant")) if kind.startswith("rat") else {}
@@ -773,10 +833,13 @@ def _pose_test(arm):
     rot = {"jaw": 30, "head": -14, "neck": -8, "front_upper.L": -40, "front_lower.L": 60, "front_cannon.L": -30,
            "hind_upper.R": 25, "hind_lower.R": -20, "tail_1": 25, "tail_2": 20, "tail_3": 20, "tail_4": 15}
     for n, a in rot.items():
+        if n not in pb:
+            continue
         pb[n].rotation_mode = "XYZ"
         pb[n].rotation_euler = (math.radians(a), 0, 0)
-    pb["tail_2"].rotation_euler.z = math.radians(25)
-    pb["tail_3"].rotation_euler.z = math.radians(25)
+    for n in ("tail_2", "tail_3"):
+        if n in pb:
+            pb[n].rotation_euler.z = math.radians(25)
 
 
 def previews(kind, ob, arm, B):

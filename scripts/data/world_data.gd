@@ -208,12 +208,13 @@ const HOLLOWMERE := [
 ## Points as in QUESTS. Areas lie OUTSIDE the villages (baked villages are 85 m round: keep areas ~120 m out,
 ## off the roads); no monsters inside a village. Quest monsters come back a while after they fall (killed too early, they would block
 ## the chain).
+## Each area also has a "theme" (AreaDress builds it: every spawn area shows something corrupted).
 const QUEST_SPAWNS := {
 	"millbrook": {
 		"areas": [
-			{"id": "granary", "name": "Granary Rats", "at": [-92.0, 77.0], "radius": 12.0,
+			{"id": "granary", "name": "Granary Rats", "at": [-92.0, 77.0], "radius": 12.0, "theme": "rotting_granary",
 				"monsters": [["giant_rat", "Giant rat", 4], ["rat_queen", "Rat Queen", 1]]},
-			{"id": "east_field", "name": "The East Field", "at": [120.0, 0.0], "radius": 12.0,
+			{"id": "east_field", "name": "The East Field", "at": [120.0, 0.0], "radius": 12.0, "theme": "blighted_field",
 				"monsters": [["crow", "Crow", 3], ["wild_boar", "Wild boar", 2]]},
 		],
 		"pickups": [["wheel", -20.0, 35.0], ["cabbage", 117.0, -4.0], ["cabbage", 123.0, 3.0], ["cabbage", 121.0, -7.0]],

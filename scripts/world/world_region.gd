@@ -134,6 +134,12 @@ func _spawn_quest_things(vid: String) -> void:
 		rng.seed = hash(vid + String(area["id"]))
 		var c := Vector2(float(area["at"][0]), float(area["at"][1]))
 		var rad := float(area["radius"])
+		if area.has("theme"):
+			var pks: Array = []
+			for pe in qs.get("pickups", []):
+				if Vector2(pe[1], pe[2]).distance_to(c) < rad * 1.5:
+					pks.append(WorldLayout.quest_point(vid, [pe[1], pe[2]]))
+			AreaDress.dress(self, String(area["theme"]), WorldLayout.quest_point(vid, [c.x, c.y]), rad, pks)
 		for e in area["monsters"]:
 			var qid := String(e[0])
 			var st: Dictionary = WHELP.duplicate()

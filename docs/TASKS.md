@@ -87,7 +87,8 @@ B0 and B1 block **every** task below.
 | ☑ Q1.3 | Quest XP (§8 P1: 25% of a level per main quest) | H | Q1.1, C1.3 | MS3 | `quest_log.gd` | Finishing a quest gives the XP |
 | ☑ Q2.1 | Millbrook: 5 quests, NPC data and dialogue from `STORY.md` | S | Q1.1, Q1.2 | MS3 | `world_data.gd` | The Millbrook chain plays start to end |
 | ☑ Q2.1b | *(found after Q2.1)* Activate the Millbrook chain in game: `QuestLog.use_chains(WorldData.QUESTS)`, report_kill/collect hooks for giant_rat, rat_queen, crow, wild_boar, wheel, cabbage; check the guessed NPC spots | S | Q2.1 | MS3 | `quest_log.gd`, `place_region.gd`, `world_data.gd` | New hero: chain starts in game, NPCs in Millbrook, kills/pickups advance steps |
-| ☐ Q2.2 | Hollowmere quests | S | Q2.1 | MS4 | same | Chain plays |
+| ☑ Q2.2 | Hollowmere quests | S | Q2.1 | MS4 | same | Chain plays |
+| ☐ Q2.2b | *(found after Q2.2)* Hollowmere has no PLACES entry/region: add the place + road from Millbrook, place NPCs (brenna, bram, lissa, will, garrick), stand-ins (wolf, old_greymuzzle, garrison_guard), pickup (levy_ledger), replace the placeholder coords around [420,400] in HOLLOWMERE | S | Q2.2 | MS4 | `world_data.gd`, `place_region.gd` | After Millbrook, the Hollowmere chain plays in game |
 | ☐ Q2.3 | Emberleaf quests | S | Q2.2 | MS5 | same | Chain plays |
 | ☐ Q2.4 | Glimmerwood quests + the Prologue ending | S | Q2.3 | MS6 | same | Ending plays, title card shows |
 

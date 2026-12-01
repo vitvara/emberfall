@@ -980,7 +980,7 @@ func _process(delta: float) -> void:
 	_update_taunt_warning()
 	_update_boss()
 	_update_unit_frame(player_ui, world.player)
-	var t: Unit = world.player.target
+	var t: Unit = _selected()
 	target_ui["panel"].visible = t != null
 	if t != null:
 		_update_unit_frame(target_ui, t)
@@ -1009,7 +1009,7 @@ func _process_training(delta: float) -> void:
 	msg_label.modulate.a = clampf(_msg_t, 0.0, 1.0)
 	error_label.modulate.a = clampf(_error_t, 0.0, 1.0)
 	_update_unit_frame(player_ui, world.player)
-	var t: Unit = world.player.target
+	var t: Unit = _selected()
 	target_ui["panel"].visible = t != null
 	if t != null:
 		_update_unit_frame(target_ui, t)
@@ -1041,10 +1041,24 @@ func _update_boss() -> void:
 		_set_fill(boss_cast, Color(0.3, 0.8, 1.0) if tag != "" else Color(1, 0.55, 0.1))
 
 
+## The clicked monster / NPC, else the current target (null if none).
+func _selected() -> Unit:
+	var s = controller.get("selected") if controller != null else null
+	if s != null and is_instance_valid(s):
+		return s
+	return world.player.target
+
+
 func _update_unit_frame(f: Dictionary, u: Unit) -> void:
 	var title := u.unit_name
 	if u.class_id != "":
 		title += "  —  " + String(GameData.CLASSES[u.class_id]["name"])
+	elif u.team == "npc":
+		for v in PrologueWorld.PEOPLE.values():
+			for e in v:
+				if String(e[1]) == u.unit_name:
+					title += "  —  " + String(e[2]).capitalize()
+	title += "   Lv %d" % u.level
 	f["name"].text = title
 	f["name"].add_theme_color_override("font_color", u.color)
 	f["hp"].value = u.hp_pct()
@@ -1053,7 +1067,7 @@ func _update_unit_frame(f: Dictionary, u: Unit) -> void:
 	if absorb > 0.0:
 		hp_txt += "  +%s shield" % _k(absorb)
 	f["hp_t"].text = hp_txt if u.alive else "DEAD"
-	_set_fill(f["hp"], Color(0.2, 0.8, 0.3) if u.team == "party" else Color(0.8, 0.2, 0.15))
+	_set_fill(f["hp"], Color(0.2, 0.8, 0.3))
 	f["res"].visible = u.max_resource > 0.0
 	if u.max_resource > 0.0:
 		f["res"].value = u.resource_pct()

@@ -178,6 +178,13 @@ static func _make_orb() -> Node3D:
 func _process(delta: float) -> void:
 	if unit == null:
 		return
+	if selected != null and (not is_instance_valid(selected) or (not selected.alive and selected.team == "enemy")):
+		_set_selected(null)
+	if _dev_select != "" and selected == null:   # dev: --select=<name part> picks that unit (screenshots)
+		for n in get_tree().get_nodes_in_group("units"):
+			if n is Unit and n != unit and n.is_visible_in_tree() and n.unit_name.containsn(_dev_select):
+				_set_selected(n)
+				break
 	var tg := unit.target
 	if tg != null and ((not tg.alive and tg.team != unit.team) or tg.untargetable):
 		unit.target = null
@@ -359,9 +366,29 @@ func use_slot(i: int) -> void:
 		error_message.emit(err)
 
 
+var _dev_select := _cmd_select()
+var selected: Unit = null   # the clicked monster / NPC (the HUD target frame, the highlighted plate)
+
+
+static func _cmd_select() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--select="):
+			return a.substr(9)
+	return ""
+
+
+func _set_selected(u: Unit) -> void:
+	if selected != null and is_instance_valid(selected) and selected != u:
+		selected.set_selected(false)
+	selected = u
+	if u != null:
+		u.set_selected(true)
+
+
 ## Changes our target and tells the server when we are a network client.
 func set_target(u: Unit) -> void:
 	unit.target = u
+	_set_selected(u)
 	if Net.is_client() and not local_only:
 		Net.send_target(u)
 
@@ -461,11 +488,16 @@ func _cycle_enemy() -> void:
 func _pick(screen_pos: Vector2) -> void:
 	var best := _unit_at(screen_pos)
 	if best != null:
-		set_target(best)
+		if best.untargetable:   # (a person to talk to: selected, not a target for skills)
+			_set_selected(best)
+		else:
+			set_target(best)
 		return
 	var k := _well_under(screen_pos)   # (a village well: bind it as the respawn point)
 	if k >= 0:
 		world.prologue.bind_well(k)
+	else:
+		set_target(null)   # empty ground: deselect
 
 
 ## The prologue village whose well is under the screen point (index), -1 if none.
@@ -501,8 +533,12 @@ func _well_tip(show: bool) -> void:
 func _unit_at(screen_pos: Vector2) -> Unit:
 	var best: Unit = null
 	var best_d := INF
-	for u in world.units:
-		if not u.alive or u.untargetable:
+	var cands: Array = world.units.duplicate()
+	for n in get_tree().get_nodes_in_group("units"):   # (plus the people, who are not in world.units)
+		if n is Unit and n.team == "npc" and n.is_visible_in_tree():
+			cands.append(n)
+	for u in cands:
+		if not u.alive or (u.untargetable and u.team != "npc"):
 			continue
 		var p: Vector3 = u.global_position + Vector3(0, 3.0 if u.is_boss else 1.0, 0)  # world space for the camera
 		if camera.is_position_behind(p):

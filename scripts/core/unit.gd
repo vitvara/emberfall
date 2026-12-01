@@ -11,6 +11,7 @@ var nameplate: Label3D
 var _bar_bg: Sprite3D       # hostile units: a small health bar under the nameplate (made by _refresh_bar)
 var _bar_fill: Sprite3D
 var _bar_pct := -1.0
+var selected := false       # the player's clicked unit: plate and bar are highlighted (set_selected)
 
 # Identity
 var unit_name := ""
@@ -225,6 +226,7 @@ func _make_nameplate(height: float) -> void:
 	nameplate.font_size = 22
 	nameplate.outline_size = 6
 	nameplate.modulate = color if team == "party" else Color(1, 0.4, 0.3)
+	add_to_group("units")
 	nameplate.position = Vector3(0, height, 0)
 	nameplate.visibility_range_end = 70.0   # (drawn through walls, so don't show names from across the map)
 	add_child(nameplate)
@@ -268,6 +270,16 @@ func _refresh_plate(force := false) -> void:
 		nameplate.modulate = PLATE_RED
 
 
+## Highlight (or not) as the clicked unit: a warm gold outline on the plate, a gold frame round the health bar.
+func set_selected(on: bool) -> void:
+	selected = on
+	if nameplate != null:
+		nameplate.outline_modulate = Color(0.95, 0.72, 0.25, 1.0) if on else Color(0, 0, 0, 1)
+		nameplate.outline_size = 12 if on else 6
+	if _bar_bg != null:
+		_bar_bg.modulate = Color(1.0, 0.8, 0.35, 1.0) if on else Color.WHITE
+
+
 const BAR_W := 100           # health bar fill, in plate pixels (the plate's pixel_size, fixed on screen)
 const BAR_H := 8
 static var _bar_tex: ImageTexture
@@ -290,6 +302,8 @@ func _refresh_bar() -> void:
 		_bar_fill = _bar_sprite(Color(0.78, 0.16, 0.1), 1, Rect2(1, 1, BAR_W, BAR_H))
 		_bar_fill.offset.x += 1.0
 		_bar_fill.offset.y += 1.0
+		if selected:
+			_bar_bg.modulate = Color(1.0, 0.8, 0.35, 1.0)
 	_bar_bg.visible = show
 	_bar_fill.visible = show
 	var pct := clampf(hp_pct(), 0.0, 1.0)

@@ -67,7 +67,8 @@ B0 and B1 block **every** task below.
 | ☑ C3.3 | Equip/unequip → `Unit.refresh_gear()` | S | C3.2, C1.1 *(and after C2.3, same file)* | C3.5, C3.6, C5.1 | `unit.gd`, `wardrobe.gd` | Wearing Emberguard raises armour by the formula |
 | ☑ C3.4 | Who can wear what (plate / leather / cloth) + greyed-out items | H | C3.2 | none | `wardrobe.gd`, `inventory_ui.gd` | A cloth class can't equip plate |
 | ☑ C3.5 | Tooltips: ilvl, armour, stats, green/red compared with what's worn | S | C3.3 | MS2 | `item_slot.gd`, `inventory_ui.gd` | Tooltip numbers match the formula |
-| ☐ C3.6 | **Weapon slot** (W = 1.5): today there is none, weapons come with the class | S | C3.3 | A7.3 | `wardrobe.gd`, `items.gd`, `hero_rig.gd` | A weapon item changes stats and the held model |
+| ☑ C3.6 | **Weapon slot** (W = 1.5): today there is none, weapons come with the class | S | C3.3 | A7.3 | `wardrobe.gd`, `items.gd`, `hero_rig.gd` | A weapon item changes stats and the held model |
+| ☐ C3.6b | *(found after C3.6)* Weapon leak + gaps: the hero's equipped weapon is applied at build to every same-class rig (AI party members get it too); oracle/arcanist weapons swap no model (procedural staff/orb); Arms without the Sword_Regular_A clip doesn't swap | S | C3.6 | A7.3 | `hero_rig.gd`, `wardrobe.gd` | Only the hero's rig wears its weapon; every class shows its weapon item |
 | ☑ C4.1 | Loot roll (§4 Loot) + zone item pool (existing items until D1) | S | C2.6, C2.2, C3.2, C3.2b | C4.2, C4.3 | new `scripts/core/loot.gd` | A level-5 elite drops a level-6 piece |
 | ☑ C4.2 | Loot sparkle on the corpse, pick up with F, bag full = stays | S | C4.1 | MS2, MS3 | `world_region.gd` + regions, HUD | Pick-up lands in the bag and is saved |
 | ☑ C4.2b *(found in C4.2, user)* | Loot window on F: list drops, click one or Claim all | S | C4.2 | none | `loot_ui.gd`, `hub_world.gd` | Click takes one item to the bag; Claim all leaves leftovers when full |
@@ -85,7 +86,7 @@ B0 and B1 block **every** task below.
 | ☐ W3 | *(user, 2026-12-01)* Townsfolk who walk around each village on its roads (ambient, no nameplate, not talkable); paused when the hero is far | S | Q1.2 | none | `prologue_world.gd` or new `townsfolk.gd` | People stroll between doors and the well, pause, never clip walls/props/hero |
 | ☑ Q1.3 | Quest XP (§8 P1: 25% of a level per main quest) | H | Q1.1, C1.3 | MS3 | `quest_log.gd` | Finishing a quest gives the XP |
 | ☑ Q2.1 | Millbrook: 5 quests, NPC data and dialogue from `STORY.md` | S | Q1.1, Q1.2 | MS3 | `world_data.gd` | The Millbrook chain plays start to end |
-| ☐ Q2.1b | *(found after Q2.1)* Activate the Millbrook chain in game: `QuestLog.use_chains(WorldData.QUESTS)`, report_kill/collect hooks for giant_rat, rat_queen, crow, wild_boar, wheel, cabbage; check the guessed NPC spots | S | Q2.1 | MS3 | `quest_log.gd`, `place_region.gd`, `world_data.gd` | New hero: chain starts in game, NPCs in Millbrook, kills/pickups advance steps |
+| ☑ Q2.1b | *(found after Q2.1)* Activate the Millbrook chain in game: `QuestLog.use_chains(WorldData.QUESTS)`, report_kill/collect hooks for giant_rat, rat_queen, crow, wild_boar, wheel, cabbage; check the guessed NPC spots | S | Q2.1 | MS3 | `quest_log.gd`, `place_region.gd`, `world_data.gd` | New hero: chain starts in game, NPCs in Millbrook, kills/pickups advance steps |
 | ☐ Q2.2 | Hollowmere quests | S | Q2.1 | MS4 | same | Chain plays |
 | ☐ Q2.3 | Emberleaf quests | S | Q2.2 | MS5 | same | Chain plays |
 | ☐ Q2.4 | Glimmerwood quests + the Prologue ending | S | Q2.3 | MS6 | same | Ending plays, title card shows |

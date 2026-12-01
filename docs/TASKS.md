@@ -102,6 +102,7 @@ look check (O + you).
 |---|---|---|---|---|---|
 | ☐ A0 | Search the Quaternius packs for usable animals and monsters; build or reuse per model | H | B0 | A1.1, A2, A3, A4, A5 | A list: reuse / build for M1–M14 |
 | ☑ W1 | *(user, 2026-12-01)* One walk-in building per village (the inn): door gap, interior props, per-wall collision, roof fades when inside | O | none | indoor quests | `building_gen.gd`, `prologue_world.gd` | The hero walks into each village's inn; walls block; camera shows him inside |
+| ☐ W1b | *(found in W1)* Inn polish: innkeeper behind each bar (Rosalind inside), clear door-step grass/brazier, stone hearth top, no outer window over the hearth, public solids API in hub_world | S | W1 (after H1/W2/W3, same file) | none | `building_gen.gd`, `prologue_world.gd`, `hub_world.gd` | Innkeeper at each bar; clean steps |
 | ☐ A1.1 | Four-legged rig + **wolf** shape | O | A0 | A1.2, A1.3 | Preview passes the look check |
 | ☐ A1.2 | Wolf texture | S | A1.1 | A1.6 | Painted from a 20+ colour palette |
 | ☐ A1.3 | Wolf animations: idle, run, bite, howl, die | O | A1.1 | A1.4, A1.5, A1.7 | Animations play in the preview |

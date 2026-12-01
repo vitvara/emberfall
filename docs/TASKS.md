@@ -49,7 +49,7 @@ B0 and B1 block **every** task below.
 | ☑ C2.3 | Armour mitigation by attacker level | S | C2.1 | C2.5 | `unit.gd` | On-level plate blocks ~60% at every level |
 | ☑ C2.3b | *(found in C2.3)* Character sheet armour % = `Progression.mitigation(armor, level)` instead of the flat 4000 | H | C2.3 (after X1, same file) | none | `hud.gd` | Level-1 warden in on-level plate shows ~60% |
 | ☑ C2.4 | Nameplate level and colour by level gap | H | C2.1, C1.3 | none | `unit.gd` (nameplate) | Colours follow §8 P2 |
-| ☐ C2.5 | Headless balance test → `art/out/balance.csv` | **O** | C1.2, C2.3 | C2.6 | new `scenes/dev/balance_sim.tscn` + script | CSV for 5 classes × 5 levels × 4 ranks × 3 gaps |
+| ☑ C2.5 | Headless balance test → `art/out/balance.csv` | **O** | C1.2, C2.3 | C2.6 | new `scenes/dev/balance_sim.tscn` + script | CSV for 5 classes × 5 levels × 4 ranks × 3 gaps |
 | ☐ C2.6 | **Gate: numbers frozen.** Calibrate D20 and constants to the CSV | **O** | C2.5 | D2, C4.1, MS1 | `progression.gd`, the doc | TTK/TTD within ±20% of §4 everywhere |
 
 ## Lane 2: items and loot (can start after C0.1; joins Lane 1 at C3.3)

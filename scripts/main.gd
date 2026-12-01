@@ -143,6 +143,7 @@ func _watch_island() -> void:
 	if hub.prologue == null or hub.online:
 		return
 	var q := hub.quests
+	print("[xp] hero %s level %d xp %d/%d" % [HeroProgress.hero, HeroProgress.level, HeroProgress.xp, Progression.xp_to_next(HeroProgress.level)])
 	if _args.has("quest"):
 		var before: Array = []
 		for c in WorldData.QUESTS:
@@ -1298,7 +1299,13 @@ func _farm_dev() -> void:
 						var b := q._beast(String(t))
 						if b != null and b.alive:
 							foe = b
+							if _args.has("xpbot"):   # dev (H6): hop to the target and one-shot it (the walk to the mill gets stuck)
+								pl.position = b.position + Vector3(1.5, 0.2, 0)
+								b.take_damage(1e9, "physical", pl, "dev")
 							break
+				elif String(q.current().get("type", "")) == "talk" and tgt != Vector3.INF and _args.has("xpbot") and pl.position.distance_to(tgt) >= 4.5:
+					pl.position = tgt + Vector3(2.0, 0.5, 0)   # dev (H6): hop to the talker
+					return
 				elif String(q.current().get("type", "")) == "talk" and tgt != Vector3.INF and pl.position.distance_to(tgt) < 4.5:
 					q.talk()
 					return
@@ -1365,6 +1372,12 @@ func _farm_dev() -> void:
 
 func _dev_flags() -> void:
 	var args := _args
+	if args.has("devhero"):
+		# Dev (H6): --devhero=<name> [--freshhero]: a real saved hero in user://devhero.cfg (level, XP, quests persist)
+		HeroProgress.path = "user://devhero.cfg"
+		if args.has("freshhero"):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(HeroProgress.path))
+		HeroProgress.select(String(args["devhero"]))
 	if args.has("race"):
 		# Dev: --race=human|elf|orc [--sex=Female]: the hero's look in the dev worlds (--prologue etc.)
 		Races.player = Races.of({"race": args["race"], "sex": args.get("sex", "Male"), "look": String(args.get("look", ""))})

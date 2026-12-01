@@ -6,9 +6,8 @@ extends RefCounted
 
 const CFG := "user://client.cfg"
 ## Level of a hero with no [hero:] section: new heroes and every save from before levels existed.
-## The doc plans level 1 for Millbrook, but mobs are level 20 until C2.x, so a level 1 hero would be
-## unplayable: flip this to 1 when the monsters get their levels.
-const NEW_HERO_LEVEL := 20
+## H6: level 1 now that the island's monsters have levels (WorldData.MONSTERS level_min..max).
+const NEW_HERO_LEVEL := 1
 
 static var active := false
 static var path := CFG             # (tests point this at a temp file)

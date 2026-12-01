@@ -496,6 +496,10 @@ func _draw_mini() -> void:
 		if d.length() < r - 20.0:
 			_icon(_mini, "castle", c + d, 0.6)
 			_text(_mini, font, c + d + Vector2(0, 18), String(l[1]), 14, INK)
+	for a in _hunt():   # (the kill step's monster areas, when they fit inside the rim)
+		var d: Vector2 = (a["c"] - p) * k
+		if d.length() + float(a["r"]) * k < r - 6.0:
+			_draw_area(_mini, c + d, float(a["r"]) * k, String(a["name"]), 0.8)
 	_draw_quest(_mini, func(q: Vector2) -> Vector2:
 		var d := (q - p) * k
 		return c + d.limit_length(r - 9.0), 1.0)
@@ -721,6 +725,8 @@ func _draw_ink() -> void:
 ## The hero and the quest (every frame: the hero keeps walking with the map open).
 func _draw_live() -> void:
 	var off := _live.position
+	for a in _hunt():
+		_draw_area(_live, _to_screen(a["c"]) - off, float(a["r"]) * _scale(), String(a["name"]), 1.1)
 	_draw_quest(_live, func(q: Vector2) -> Vector2: return _to_screen(q) - off, 1.3)
 	var p := Vector2(hub.player.position.x, hub.player.position.z)
 	_draw_arrow(_live, _to_screen(p) - off, hub.player.rotation.y, 12.0)
@@ -1075,6 +1081,23 @@ func _draw_arrow(ci: CanvasItem, at: Vector2, rot_y: float, s: float) -> void:
 	for q in pts:
 		inner.append(at + (q - at) * 0.72)
 	ci.draw_colored_polygon(inner, Color(0.95, 0.78, 0.3))
+
+
+## The monster areas the current kill step wants hunted (QuestLog.hunt_areas).
+func _hunt() -> Array:
+	return hub.quests.hunt_areas() if hub.quests != null else []
+
+
+## A hunting ground: a red-ochre wash with a dashed ink rim (at least 10 px across) and its name under it.
+func _draw_area(ci: CanvasItem, at: Vector2, rad: float, nm: String, s: float) -> void:
+	rad = maxf(rad, 10.0 * s)
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
+	ci.draw_circle(at, rad, Color(0.62, 0.16, 0.08, 0.2 + 0.1 * pulse))
+	var n := 18
+	for i in n:   # dashes
+		var a0 := TAU * i / n
+		ci.draw_arc(at, rad, a0, a0 + TAU / n * 0.6, 4, Color(0.45, 0.1, 0.05, 0.9), 2.0 * s, true)
+	_text(ci, UITheme.body_font(), at + Vector2(0, rad + 11.0 * s), nm, int(13 * s), Color(0.45, 0.1, 0.05))
 
 
 ## The quest's goal: an inked ring with a "!" (where QuestLog.target_position() says).

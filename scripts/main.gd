@@ -119,7 +119,8 @@ func _farm_done() -> bool:
 ## Hook the farm's quest and the story after it to the player's saved progress (dev runs never save).
 func _watch_farm() -> void:
 	if hub.farm == null:
-		return   # (the prologue's island: its story comes later)
+		_watch_island()
+		return
 	var dev := _args.has("farm") or _args.has("farmbot") or _args.has("story")
 	hub.farm.completed.connect(func():
 		if not dev:
@@ -134,6 +135,39 @@ func _watch_farm() -> void:
 		hub.quests.start(int(menu.cfg_value("story_step", 0)))
 		if hub.quests.current() != {} and not hub.online:
 			hub.player.position = hub.farm.position + FarmRegion.FARM_SPAWN   # the journey goes on from the farm
+
+
+## The island (the baked prologue), offline: the quest chains (WorldData.QUESTS) from Millbrook on, progress
+## kept per hero in client.cfg ([hero:<name>] quests). Dev: --quest=<quest id> starts at that quest (no saving).
+func _watch_island() -> void:
+	if hub.prologue == null or hub.online:
+		return
+	var q := hub.quests
+	if _args.has("quest"):
+		var before: Array = []
+		for c in WorldData.QUESTS:
+			for qq in c:
+				if String(qq["id"]) == String(_args["quest"]):
+					q.load_data({"done": before})
+					q._show_banner("New quest: " + String(qq["title"]))
+					return
+				before.append(String(qq["id"]))
+		push_warning("--quest: no quest " + String(_args["quest"]))
+	var saved: Variant = null
+	if HeroProgress.active:
+		var cf := ConfigFile.new()
+		cf.load(HeroProgress.path)
+		saved = cf.get_value("hero:" + HeroProgress.hero, "quests", null)
+	if saved is Dictionary:
+		q.load_data(saved)
+	else:
+		q.start(0)
+	if HeroProgress.active:
+		q.progress_changed.connect(func(d: Dictionary):
+			var cf := ConfigFile.new()
+			cf.load(HeroProgress.path)   # (keep the file's other keys and sections)
+			cf.set_value("hero:" + HeroProgress.hero, "quests", d)
+			cf.save(HeroProgress.path))
 
 
 ## Offline: the open world; walking through the Outpost's portal starts the raid.
@@ -1095,7 +1129,7 @@ static func _arc(pts: PackedVector2Array, a: float, b: float) -> PackedVector2Ar
 func _farm_dev() -> void:
 	var h := hub
 	var farm: FarmRegion = h.farm
-	if _args.get("farmstage", "") in ["leader", "saved"]:
+	if farm != null and _args.get("farmstage", "") in ["leader", "saved"]:
 		farm._accept_quest()
 		for m in farm._wave:
 			m.take_damage(1e9, "physical", h.player, "dev")
@@ -1103,18 +1137,22 @@ func _farm_dev() -> void:
 			farm.leader.take_damage(1e9, "physical", h.player, "dev")
 	if not _args.has("farmbot"):
 		return
-	# A crude autopilot: talk to the farmer, fight the nearest raider with every skill, walk to the Outpost
+	# A crude autopilot: talk to the farmer, fight the nearest raider with every skill, walk to the Outpost;
+	# then the story's quests (on the island, with no farm, straight to the quests)
 	var slot := [0, 0.0, PackedVector2Array(), 0.0]   # skill rotation, cooldown, route, route age
 	get_tree().process_frame.connect(func():
-		if hub != h or not is_instance_valid(h) or (farm.stage == FarmRegion.Stage.DONE and h.quests.current() == {}):
+		if hub != h or not is_instance_valid(h):
+			return
+		var stage: int = farm.stage if farm != null else FarmRegion.Stage.DONE
+		if stage == FarmRegion.Stage.DONE and h.quests.current() == {}:
 			return
 		var d := get_process_delta_time()
 		var pl := h.player
 		var q := h.quests
 		if _args.has("botlog") and fmod(_clock, 10.0) < d:
-			print("[bot] t=%.0f stage=%d story=%d pos=%s hp=%d alive=%s" % [_clock, farm.stage, q.step,
+			print("[bot] t=%.0f stage=%d story=%d pos=%s hp=%d alive=%s" % [_clock, stage, q.step,
 				pl.position.snapped(Vector3.ONE), pl.hp, pl.alive])
-		if farm._dialog.visible:
+		if farm != null and farm._dialog.visible:
 			farm._close_dialog()
 		if q._dialog_open:
 			q.next_page()
@@ -1124,7 +1162,7 @@ func _farm_dev() -> void:
 			return
 		var goal := Vector3.INF
 		var foe: Unit = null
-		match farm.stage:
+		match stage:
 			FarmRegion.Stage.ARRIVE, FarmRegion.Stage.SAVED:
 				goal = farm.farmer.position
 			FarmRegion.Stage.DONE:
@@ -1293,6 +1331,8 @@ func _dev_flags() -> void:
 			_on_surrender())
 	if args.has("hub"):
 		await _enter_hub(args["hub"], false)
+		if args.has("farmbot"):   # (Dev: --hub=<class> --farmbot [--quest=<id>] plays the island's quests)
+			_farm_dev()
 		_hub_dev()
 	if args.has("prologue"):
 		# Dev: --prologue=<class> [--at=<village id>|lookout<N>|bridge|ford|huts] [--prologuebot [--pshots=<dir>] [--quit]]:

@@ -88,6 +88,33 @@ static func place(id: String) -> Dictionary:
 	return p
 
 
+static var _qp_cache := {}   # "village|x|z" → Vector2
+
+
+## A quest point (WorldData.QUESTS / QUEST_SPAWNS: [x, z] metres from the village's centre) as hub-local x/z.
+## On the island the centre is the baked village's and the point slides to the nearest clear walkable spot
+## (off houses and decorations); otherwise the PLACES entry's centre. Village "" (or unknown): [x, z] as is.
+static func quest_point(village: String, off: Variant) -> Vector2:
+	var o := Vector2(float(off[0]), float(off[1]))
+	if village == "":
+		return o
+	var key := "%s|%s|%s" % [village, o.x, o.y]
+	if _qp_cache.has(key):
+		return _qp_cache[key]
+	var out := o
+	if PrologueData.active():
+		for v in PrologueData.layout.get("villages", []):
+			if String(v["id"]) == village:
+				out = PrologueWorld.clear_spot(v, (v["centre"] as Vector2) + o)
+				break
+	else:
+		var pl := place(village)
+		if not pl.is_empty():
+			out = (pl["c"] as Vector2) + o
+	_qp_cache[key] = out
+	return out
+
+
 ## A jungle's walkable trail: north entrance -> each beast's clearing -> south exit (smoothed points).
 static func jungle_trail(pl: Dictionary) -> PackedVector2Array:
 	var pts: Array = [pl["entry_n"], pl["c"] + Vector2(0, -float(pl["size"][1]) * 0.25)]

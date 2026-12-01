@@ -49,7 +49,9 @@ const PEOPLE := {
 	"hollowmere": [["brenna", "Headwoman Brenna Flint", "elder", "Idle_Talking", "well"],
 		["lissa", "Lissa Flint", "villager", "Idle_Talking", "with:brenna"],
 		["bram", "Bram Cotter", "farmer", "Idle_FoldArms", "door"],
-		["agna", "Mother Agna Cotter", "priest", "Farm_Harvest", "door"]],
+		["agna", "Mother Agna Cotter", "priest", "Farm_Harvest", "door"],
+		["garrick", "Sergeant Garrick Slade", "guard", "Idle_FoldArms", "door"],
+		["will", "Will Ashby", "villager", "Idle", "door"]],
 	"emberleaf": [["rosalind", "Rosalind Thorne", "merchant", "Idle_FoldArms", "inn"],
 		["pruett", "Guildmaster Aldous Pruett", "noble", "Idle_Talking", "well"],
 		["fenn", "Fenn Pruett", "villager", "Idle_Talking", "with:pruett"],
@@ -129,7 +131,9 @@ func start_near(p: Vector3) -> void:
 		< Vector2(p.x, p.z).distance_to(layout["villages"][b]["centre"]))
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if world != null and world.player != null:
+		_tick_region(minf(delta, 0.1))   # (quest monsters' corpses and comebacks, quest pickups)
 	if _props_task >= 0 and WorkerThreadPool.is_task_completed(_props_task):
 		WorkerThreadPool.wait_for_task_completion(_props_task)
 		_props_task = -1
@@ -316,6 +320,8 @@ func _finish_village(k: int, patches: Array) -> void:
 	_kit_mmis(node, placed, city)
 	_decor_lights(node, v)
 	_village_people(v)
+	if not world.online:   # (the quest chains run offline: QuestLog on the island, see main._watch_island)
+		_spawn_quest_things(String(v["id"]))
 	print("[world] %s built (%d patches, %d ms on the main thread)" % [v["name"], patches.size(), Time.get_ticks_msec() - t0])
 
 
@@ -562,8 +568,22 @@ func _person_look(nm: String, role: String) -> Dictionary:
 	return OutfitDye.npc(role if OutfitDye.ROLES.has(role) else "villager", hash(nm))
 
 
+## The clear walkable spot nearest `q` in or round village `v` (rings 1.5 m apart, out to 30 m), else `q`.
+static func clear_spot(v: Dictionary, q: Vector2) -> Vector2:
+	if _spot_clear(v, q, [], 1.5):
+		return q
+	for ring in range(1, 21):
+		var n := 8 + ring * 4
+		for k in n:
+			var a := TAU * k / n
+			var p := q + Vector2(cos(a), sin(a)) * ring * 1.5
+			if _spot_clear(v, p, [], 1.5):
+				return p
+	return q
+
+
 ## Clear of the village's houses (their footprint plus `pad`), decorations and the people already placed.
-func _spot_clear(v: Dictionary, q: Vector2, taken: Array, pad := 2.0) -> bool:
+static func _spot_clear(v: Dictionary, q: Vector2, taken: Array, pad := 2.0) -> bool:
 	for b in v["buildings"]:
 		var yaw := float(b.get("yaw", 0.0))
 		var rel: Vector2 = q - (b["at"] as Vector2)

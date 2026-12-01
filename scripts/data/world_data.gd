@@ -35,19 +35,6 @@ const PLACES := {
 			"slade": {"name": "Reeve Corvin Slade", "look": "guard", "at": [-12.0, -15.0]},
 			"edric": {"name": "Captain Edric Vane", "look": "guard", "at": [3.0, -20.0]},
 		},
-		# Test stand-ins until the real Millbrook monsters (A1.4): [quest id, name, x, z] from the village centre
-		"stand_ins": [
-			["giant_rat", "Giant rat", -22.0, -14.0], ["giant_rat", "Giant rat", -24.0, -11.0],
-			["giant_rat", "Giant rat", -21.0, -18.0], ["giant_rat", "Giant rat", -25.0, -16.0],
-			["rat_queen", "Rat Queen", -27.0, -14.0],
-			["crow", "Crow", 22.0, -8.0], ["crow", "Crow", 24.0, -12.0], ["crow", "Crow", 19.0, -14.0],
-			["wild_boar", "Wild boar", 25.0, -6.0], ["wild_boar", "Wild boar", 21.0, -16.0],
-		],
-		# Pickups the chain asks for (quest item id, x, z from the village centre)
-		"pickups": [
-			["wheel", -20.0, 35.0],
-			["cabbage", 20.0, -10.0], ["cabbage", 23.0, -12.0], ["cabbage", 18.0, -13.0],
-		],
 		"villagers": 6,
 	},
 	"thornwood": {
@@ -98,17 +85,19 @@ const STORY := [
 ##   step types (all have "type" and "goal"): talk {npc, pages}; kill {targets: {name: count}};
 ##   collect {item, count, at?: [[x, z], ...]}; reach {place} or {at: [x, z], radius}; escort {npc, to: [x, z], radius};
 ##   sneak {to, radius, watchers: [{at, radius}]}; cutscene {pages, speaker?}
+## Points ([x, z]) are metres from the centre of the quest's village (WorldLayout.quest_point: the baked prologue
+## village, else the PLACES entry; on the island they slide to clear walkable ground). village "" = hub-local.
 ## (The old STORY above still plays as a legacy chain.)
 const QUESTS := [MILLBROOK, HOLLOWMERE]
 
-## Millbrook (docs/STORY.md section 1): 5 quests. Coordinates are hub-local (village centre 235, 405; north gate ~ z 370).
+## Millbrook (docs/STORY.md section 1): 5 quests. Points are offsets from the village centre (see QUESTS).
 const MILLBROOK := [
 	{"id": "mb_stranger", "title": "A Stranger on the Road", "village": "millbrook", "giver": "tobin", "reward": {"xp": 0.0, "item": ""}, "steps": [
 		{"type": "talk", "goal": "Talk to Tobin and his broken cart", "npc": "tobin", "pages": [
 			"Oh! A traveller! Mind the cart, the wheel came off in the ditch. I am Tobin. Tobin Ashby. I deliver hay. Mostly.",
 			"Could you fetch the wheel? It rolled down the ditch just there. I will talk the whole way, I always do."]},
-		{"type": "collect", "goal": "Pick up the cart wheel in the ditch", "item": "wheel", "count": 1, "at": [[215.0, 440.0]]},
-		{"type": "escort", "goal": "Walk Tobin to the village square", "npc": "tobin", "to": [235.0, 405.0], "radius": 8.0},
+		{"type": "collect", "goal": "Pick up the cart wheel in the ditch", "item": "wheel", "count": 1, "at": [[-20.0, 35.0]]},
+		{"type": "escort", "goal": "Walk Tobin to the village square", "npc": "tobin", "to": [0.0, 0.0], "radius": 8.0},
 		{"type": "talk", "goal": "Meet Elder Marta on the square", "npc": "elder", "pages": [
 			"Tobin, you are late again. And you have brought a stranger. Welcome to Millbrook, friend. Armed, I see.",
 			"We are a poor place now. The Black Reeve took the tithe, and the seed grain went with it. Without seed there is no harvest next year.",
@@ -129,7 +118,7 @@ const MILLBROOK := [
 			"You are the one who cleared Hal's mill? Good. Crows and boars are wrecking the cabbage fields at the edge of the meadow.",
 			"Take this pitchfork. If the Reeves will not guard us, we guard ourselves. That is all I am saying. For now."]},
 		{"type": "kill", "goal": "Drive off the crows and wild boars", "targets": {"crow": 3, "wild_boar": 2}},
-		{"type": "collect", "goal": "Gather the ruined cabbages for the pigs", "item": "cabbage", "count": 3, "at": [[255.0, 395.0]]},
+		{"type": "collect", "goal": "Gather the ruined cabbages for the pigs", "item": "cabbage", "count": 3, "at": [[20.0, -10.0]]},
 		{"type": "talk", "goal": "Report to Odo", "npc": "odo", "pages": [
 			"Fields safe, and nobody asked a Reeve for permission. Feels good, does it not?",
 			"Marta wants a word with you. Something about the tithe wagon at the north gate."]},
@@ -138,8 +127,8 @@ const MILLBROOK := [
 		{"type": "talk", "goal": "Speak with Elder Marta", "npc": "elder", "pages": [
 			"The tithe wagon stands at the north gate, with our seed sacks on it. Without them Millbrook starves by spring.",
 			"Take the sacks back. Quietly, no bloodshed. Reeve Slade's men are watching the road. Do not be seen."]},
-		{"type": "sneak", "goal": "Sneak to the tithe wagon, unseen", "to": [235.0, 372.0], "radius": 3.0,
-			"watchers": [{"at": [227.0, 376.0], "radius": 6.0}, {"at": [244.0, 380.0], "radius": 6.0}]},
+		{"type": "sneak", "goal": "Sneak to the tithe wagon, unseen", "to": [0.0, -33.0], "radius": 3.0,
+			"watchers": [{"at": [-8.0, -29.0], "radius": 6.0}, {"at": [9.0, -25.0], "radius": 6.0}]},
 		{"type": "cutscene", "goal": "Captain Edric Vane", "speaker": "Captain Edric Vane", "pages": [
 			"Hold. You, with the sack in your hand.",
 			"...",
@@ -163,9 +152,7 @@ const MILLBROOK := [
 	]},
 ]
 
-## Hollowmere (docs/STORY.md section 2): 5 quests. NOTE: Hollowmere has no PLACES entry yet, so the NPC ids
-## (brenna, bram, lissa, garrick, will) are not placed and the coordinates below are PLACEHOLDERS (assumed village
-## centre ~ [420, 400], hub-local) to fix once the place exists. Kill ids need stand-ins in its PLACES entry.
+## Hollowmere (docs/STORY.md section 2): 5 quests. Points are offsets from the village centre (see QUESTS).
 const HOLLOWMERE := [
 	{"id": "hm_wool", "title": "Wool and Warnings", "village": "hollowmere", "giver": "brenna", "reward": {"xp": 0.0, "item": ""}, "steps": [
 		{"type": "talk", "goal": "Present the petition to Headwoman Brenna", "npc": "brenna", "pages": [
@@ -176,7 +163,7 @@ const HOLLOWMERE := [
 		{"type": "talk", "goal": "Talk to Bram Cotter", "npc": "bram", "pages": [
 			"Wolves. Taking my ewes from the high pastures, one a night. Pip knows the pack's trail. He will follow you.",
 			"Kill the wolves, then Old Greymuzzle, the alpha. He holds the lookout up the mountain."]},
-		{"type": "kill", "goal": "Hunt the wolves of the high pastures", "targets": {"wolf": 4}},
+		{"type": "kill", "goal": "Hunt the wolves of the high pastures", "targets": {"grey_wolf": 4}},
 		{"type": "kill", "goal": "Slay Old Greymuzzle at the lookout", "targets": {"old_greymuzzle": 1}},
 		{"type": "talk", "goal": "Return to Bram", "npc": "bram", "pages": [
 			"The flock sleeps easy tonight. Pip likes you, and he is a fine judge.",
@@ -186,9 +173,9 @@ const HOLLOWMERE := [
 		{"type": "talk", "goal": "Speak with Headwoman Brenna", "npc": "brenna", "pages": [
 			"Not one son has written home. Not one, in all the years of the Levy.",
 			"Sergeant Garrick keeps the garrison ledger in his office. Search it. Quietly. He enjoys his work too much."]},
-		{"type": "sneak", "goal": "Sneak into Sergeant Garrick's office, unseen", "to": [440.0, 380.0], "radius": 3.0,
-			"watchers": [{"at": [432.0, 386.0], "radius": 6.0}, {"at": [447.0, 388.0], "radius": 6.0}]},
-		{"type": "collect", "goal": "Take the Levy Ledger", "item": "levy_ledger", "count": 1, "at": [[440.0, 378.0]]},
+		{"type": "sneak", "goal": "Sneak into Sergeant Garrick's office, unseen", "to": [28.0, -34.0], "radius": 3.0,
+			"watchers": [{"at": [20.0, -26.0], "radius": 6.0}, {"at": [35.0, -24.0], "radius": 6.0}]},
+		{"type": "collect", "goal": "Take the Levy Ledger", "item": "levy_ledger", "count": 1, "at": [[28.0, -36.0]]},
 		{"type": "talk", "goal": "Show the ledger to Brenna", "npc": "brenna", "pages": [
 			"Every boy's name. And beside each, the same words: Shipped. Ashenhold Quay.",
 			"Shipped where? Nobody here can say. Keep it hidden, stranger."]},
@@ -197,8 +184,8 @@ const HOLLOWMERE := [
 		{"type": "talk", "goal": "Talk to Lissa Flint", "npc": "lissa", "pages": [
 			"Will is marched out at dawn. Tobin and I have begged every door in the hold. Please, you must free him tonight.",
 			"Break the lock on the pen. Run with him to the ford south of the hold."]},
-		{"type": "kill", "goal": "Fight the guards at the Levy pen", "targets": {"garrison_guard": 3}},
-		{"type": "escort", "goal": "Run with Will to the ford", "npc": "will", "to": [420.0, 440.0], "radius": 6.0},
+		{"type": "kill", "goal": "Fight the guards at the Levy pen", "targets": {"black_reeve_guard": 3}},
+		{"type": "escort", "goal": "Run with Will to the ford", "npc": "will", "to": [10.0, 125.0], "radius": 6.0},
 		{"type": "cutscene", "goal": "Captain Edric Vane at the ford", "speaker": "Captain Edric Vane", "pages": [
 			"He looks at Will. Then at you. He is alone on his horse.",
 			"The Levy counts by name. I will write that this one drowned in the ford.",
@@ -211,15 +198,60 @@ const HOLLOWMERE := [
 	]},
 ]
 
-## Dev test chain using every step type; not active unless QuestLog.use_chains(WorldData.QUEST_TEST) is called.
+## What the quest chains need in the world, per village:
+##   areas    monster spawn areas: {id, name, at: [x, z], radius, monsters: [[id, name, count], ...]}. The
+##            monsters roam inside the area (level/rank/archetype from MONSTERS when the id is there; stand-in
+##            models until the real ones, A1.x). While a kill step needs an area's monsters, the area (not
+##            each monster) is marked on the minimap and the world map for the hero to go and hunt in.
+##            Later: each area gets its own decoration / terrain (dens, pens, trampled pasture).
+##   pickups  [item id, x, z]; one shows only while a collect step wants it.
+## Points as in QUESTS. Quest monsters come back a while after they fall (killed too early, they would block
+## the chain).
+const QUEST_SPAWNS := {
+	"millbrook": {
+		"areas": [
+			{"id": "granary", "name": "Granary Rats", "at": [-24.0, -14.0], "radius": 9.0,
+				"monsters": [["giant_rat", "Giant rat", 4], ["rat_queen", "Rat Queen", 1]]},
+			{"id": "east_field", "name": "The East Field", "at": [22.0, -11.0], "radius": 9.0,
+				"monsters": [["crow", "Crow", 3], ["wild_boar", "Wild boar", 2]]},
+		],
+		"pickups": [["wheel", -20.0, 35.0], ["cabbage", 20.0, -10.0], ["cabbage", 23.0, -12.0], ["cabbage", 18.0, -13.0]],
+	},
+	"hollowmere": {
+		"areas": [
+			{"id": "high_pastures", "name": "The High Pastures", "at": [-116.0, -18.0], "radius": 16.0,
+				"monsters": [["grey_wolf", "Grey wolf", 4]]},
+			{"id": "greymuzzle_lookout", "name": "Greymuzzle's Lookout", "at": [-150.0, -45.0], "radius": 8.0,
+				"monsters": [["old_greymuzzle", "Old Greymuzzle", 1]]},
+			{"id": "levy_pen", "name": "The Levy Pen", "at": [-27.0, 22.0], "radius": 8.0,
+				"monsters": [["black_reeve_guard", "Black Reeve guard", 3]]},
+		],
+		"pickups": [["levy_ledger", 28.0, -36.0]],
+	},
+}
+
+
+## The monster areas whose monsters include `monster_id`, as [village id, area] pairs.
+static func quest_areas(monster_id: String) -> Array:
+	var out: Array = []
+	for vid in QUEST_SPAWNS:
+		for a in (QUEST_SPAWNS[vid] as Dictionary).get("areas", []):
+			for m in a["monsters"]:
+				if String(m[0]) == monster_id:
+					out.append([vid, a])
+					break
+	return out
+
+
+## Dev test chain using every step type (village "": hub-local points); not active unless QuestLog.use_chains(WorldData.QUEST_TEST) is called.
 const QUEST_TEST := [[
-	{"id": "t_one", "title": "Test One", "village": "millbrook", "giver": "elder", "reward": {"xp": 0.25, "item": "", "loot": {"zone": "Millbrook", "rank": "elite", "level": 5}}, "steps": [
+	{"id": "t_one", "title": "Test One", "village": "", "giver": "elder", "reward": {"xp": 0.25, "item": "", "loot": {"zone": "Millbrook", "rank": "elite", "level": 5}}, "steps": [
 		{"type": "cutscene", "goal": "Watch", "pages": ["A", "B"]},
 		{"type": "talk", "goal": "Talk to the elder", "npc": "elder", "pages": ["Hello", "Go on"]},
 		{"type": "kill", "goal": "Kill rats", "targets": {"rat": 2, "crow": 1}},
 		{"type": "collect", "goal": "Gather wheels", "item": "wheel", "count": 2, "at": [[10.0, 10.0]]},
 	]},
-	{"id": "t_two", "title": "Test Two", "village": "millbrook", "giver": "elder", "reward": {"xp": 0.5, "item": "sword"}, "steps": [
+	{"id": "t_two", "title": "Test Two", "village": "", "giver": "elder", "reward": {"xp": 0.5, "item": "sword"}, "steps": [
 		{"type": "reach", "goal": "Go to the well", "at": [50.0, 50.0], "radius": 5.0},
 		{"type": "escort", "goal": "Bring Tobin home", "npc": "tobin", "to": [100.0, 0.0], "radius": 4.0},
 		{"type": "sneak", "goal": "Slip past the guards", "to": [200.0, 0.0], "radius": 4.0,

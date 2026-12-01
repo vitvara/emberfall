@@ -27,6 +27,10 @@ const WHELP := {"level": 2, "rank": "normal", "arch": "swarm",
 const LEADER := {"level": 3, "rank": "miniboss", "arch": "brute",
 	"hp": 8000.0, "armor": 800.0, "damage": 125.0, "interval": 2.2, "speed": 5.0, "nova": 9.0, "nova_dmg": 320.0}
 const RESPAWN_TIME := 75.0     # cleared monsters come back after this long, once no hero is near
+const QUEST_RESPAWN := 30.0    # quest monsters (WorldData.QUEST_SPAWNS) come back sooner, whatever `respawns` says
+
+signal beast_slain(id: String)     # a story beast or a quest monster fell (its id: QuestLog kill targets)
+signal item_picked(item: String)   # a quest pickup was taken
 
 static var _nat_meshes := {}          # nature model -> [mesh, transform inside its scene]
 
@@ -45,6 +49,7 @@ var _t := 0.0
 var _day := false                     # the nature kit is installed: sunny daylight scenery
 var _rng := RandomNumberGenerator.new()
 var _mill_blades: MeshInstance3D
+var _pickups: Array = []              # quest pickups: [Node3D, item id]
 
 var _wood: StandardMaterial3D
 var _wood_dark: StandardMaterial3D
@@ -86,7 +91,8 @@ func _tick_region(d: float) -> void:
 		for i in _fires.size():
 			var l: OmniLight3D = _fires[i]["light"]
 			l.light_energy = float(_fires[i]["base"]) * (1.0 + 0.22 * sin(_t * (5.0 + i * 1.3)) + 0.1 * sin(_t * 11.0 + i))
-	if respawns:
+	_tick_pickups(d)
+	if not _dead.is_empty():   # (only monsters allowed to come back are in _dead)
 		for e in _dead.duplicate():
 			e[3] = float(e[3]) - d
 			var u: Unit = e[0]
@@ -110,9 +116,72 @@ func _tick_region(d: float) -> void:
 func on_unit_died(u: Unit) -> void:
 	if u in mobs:
 		_corpses.append([u, 9.0])
-		if respawns and u.brain is MobBrain and not u.has_meta("unique"):
+		var quest := u.has_meta("quest_id")
+		if u.brain is MobBrain and (quest or respawns and not u.has_meta("unique")):
 			var br := u.brain as MobBrain
-			_dead.append([u, br.home, br.home_yaw, RESPAWN_TIME])
+			_dead.append([u, br.home, br.home_yaw, QUEST_RESPAWN if quest else RESPAWN_TIME])
+		if quest:
+			beast_slain.emit(String(u.get_meta("quest_id")))
+
+
+## The quest chains' monster areas and pickups round village `vid` (WorldData.QUEST_SPAWNS): each area's
+## monsters at seeded spots inside it (each slid to clear ground by WorldLayout.quest_point), roaming there.
+## Level, rank and archetype from WorldData.MONSTERS (else a whelp's).
+func _spawn_quest_things(vid: String) -> void:
+	var qs: Dictionary = WorldData.QUEST_SPAWNS.get(vid, {})
+	var rng := RandomNumberGenerator.new()
+	for area in qs.get("areas", []):
+		rng.seed = hash(vid + String(area["id"]))
+		var c := Vector2(float(area["at"][0]), float(area["at"][1]))
+		var rad := float(area["radius"])
+		for e in area["monsters"]:
+			var qid := String(e[0])
+			var st: Dictionary = WHELP.duplicate()
+			var ros := WorldData.monster(qid)
+			if not ros.is_empty():
+				st["level"] = int(ros["level_min"])
+				st["rank"] = String(ros["rank"])
+				st["arch"] = String(ros["archetype"])
+			var big := String(st["rank"]) != "normal"
+			for i in int(e[2]):
+				var off := c if big else c + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * rad * 0.8
+				var m := Unit.new()
+				m.world = world
+				m.setup_mob(String(e[1]), float(st["hp"]), float(st["armor"]), 0.9, Models.make_dragon(0.36 if big else 0.26),
+						2.6, 1.7, int(st["level"]), String(st["rank"]), String(st["arch"]))
+				_add_mob(m, st, _quest_local(WorldLayout.quest_point(vid, [off.x, off.y])), rng.randf() * TAU, 300 + mobs.size())
+				m.set_meta("quest_id", qid)
+				m.set_meta("quest_area", String(area["id"]))
+				m.set_meta("unique", true)
+	for e in qs.get("pickups", []):
+		var pk := Node3D.new()
+		Models.part(pk, Models.box(0.5, 0.5, 0.5), Models.mat(Color(1.0, 0.85, 0.35), 1.5), Vector3(0, 0.8, 0))
+		pk.position = _quest_local(WorldLayout.quest_point(vid, [e[1], e[2]]))
+		pk.visible = false
+		add_child(pk)
+		_pickups.append([pk, String(e[0])])
+
+
+## A hub-local x/z on the ground, in this region's local space.
+func _quest_local(p: Vector2) -> Vector3:
+	var y := PrologueData.walk_y(p.x, p.y) if PrologueData.active() else world.ground_y(p.x, p.y)
+	return Vector3(p.x, y, p.y) - position
+
+
+## Quest pickups show (and can be taken) only while a collect step wants them.
+func _tick_pickups(d: float) -> void:
+	if _pickups.is_empty() or world.quests == null:
+		return
+	for pk in _pickups.duplicate():
+		var n: Node3D = pk[0]
+		n.visible = world.quests.wants_item(String(pk[1]))
+		if not n.visible:
+			continue
+		n.rotation.y += d
+		if world.player.alive and world.player.position.distance_to(position + n.position) < 2.5:
+			_pickups.erase(pk)
+			n.queue_free()
+			item_picked.emit(String(pk[1]))
 
 
 ## A leader's fire nova: a ring of flame erupts around him after a short warning.

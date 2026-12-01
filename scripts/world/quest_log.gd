@@ -53,15 +53,14 @@ var _banner_t := 0.0
 func setup(world: HubWorld, headless := false) -> QuestLog:
 	hub = world
 	_in_game = not headless and world != null
-	chains = [legacy_chain()]
+	chains = WorldData.QUESTS if _in_game else [legacy_chain()]   # (load_data keeps these)
 	if not headless and world != null:
 		_ui = true
 		_build_ui()
 	if hub != null:
-		for r in hub.regions:
-			if r is PlaceRegion:
-				(r as PlaceRegion).beast_slain.connect(_on_beast_slain)
-				(r as PlaceRegion).item_picked.connect(report_collect)
+		for r in hub.regions:   # (Thornwood's beasts; quest monsters and pickups on the island or in the places)
+			(r as WorldRegion).beast_slain.connect(_on_beast_slain)
+			(r as WorldRegion).item_picked.connect(report_collect)
 	return self
 
 
@@ -154,6 +153,7 @@ func current() -> Dictionary:
 	var s: Dictionary = (steps[i] as Dictionary).duplicate()
 	s["title"] = q["title"]
 	s["quest"] = q["id"]
+	s["village"] = String(q.get("village", ""))
 	s["index"] = i
 	s["of"] = steps.size()
 	return s
@@ -183,7 +183,15 @@ func target_position() -> Vector3:
 			var u := _npc(String(q["npc"]))
 			return u.position if u != null else Vector3.INF
 		"kill":
-			for t in q["targets"]:
+			var near := Vector3.INF   # (quest monsters: the nearest area to hunt in, not the monsters themselves)
+			var from := hub.player.position if hub != null and hub.player != null else Vector3.ZERO
+			for a in hunt_areas():
+				var c: Vector2 = a["c"]
+				if near == Vector3.INF or from.distance_to(Vector3(c.x, 0, c.y)) < from.distance_to(near):
+					near = Vector3(c.x, 0, c.y)
+			if near != Vector3.INF:
+				return near
+			for t in q["targets"]:   # (story beasts with no area: Thornwood's)
 				if int(_killed.get(t, 0)) < int(q["targets"][t]):
 					var b := _beast(String(t))
 					if b != null and b.alive:
@@ -195,20 +203,61 @@ func target_position() -> Vector3:
 					var c: Vector2 = pl.get("entry_n", pl["c"])
 					return Vector3(c.x, 0, c.y)
 			elif q.has("at"):
-				return _v3(q["at"])
+				return _at(q, q["at"])
 		"collect":
 			if q.has("at") and (q["at"] as Array).size() > 0:
-				return _v3((q["at"] as Array)[0])
+				return _at(q, (q["at"] as Array)[0])
 		"escort", "sneak":
-			return _v3(q["to"])
+			return _at(q, q["to"])
 	return Vector3.INF
 
 
-func _v3(p: Variant) -> Vector3:
+## The monster areas (WorldData.QUEST_SPAWNS) the current kill step still needs: [{c: hub-local Vector2 centre,
+## r: radius, name, id}]. The minimap and the world map mark these for the hero to go and hunt in.
+func hunt_areas() -> Array:
+	var q := current()
+	if String(q.get("type", "")) != "kill":
+		return []
+	var out: Array = []
+	var seen := {}
+	for t in q["targets"]:
+		if int(_killed.get(t, 0)) >= int(q["targets"][t]):
+			continue
+		for va in WorldData.quest_areas(String(t)):
+			var a: Dictionary = va[1]
+			var key := String(va[0]) + "/" + String(a["id"])
+			if seen.has(key):
+				continue
+			seen[key] = true
+			out.append({"c": WorldLayout.quest_point(String(va[0]), a["at"]), "r": float(a["radius"]),
+				"name": String(a["name"]), "id": String(a["id"])})
+	return out
+
+
+## A display name for a kill target: a story beast's, else the name its quest area gives it, else the id.
+func _target_name(t: String) -> String:
+	var b := _beast(t)
+	if b != null:
+		return b.unit_name
+	for va in WorldData.quest_areas(t):
+		for m in va[1]["monsters"]:
+			if String(m[0]) == t:
+				return String(m[1])
+	return t.replace("_", " ").capitalize()
+
+
+## A step's point ([x, z] from its village's centre: WorldLayout.quest_point) as a hub-local Vector3 (y 0).
+func _at(st: Dictionary, p: Variant) -> Vector3:
 	if p is Vector3:
 		return p
-	var a := p as Array
-	return Vector3(float(a[0]), 0.0, float(a[1]))
+	var v := WorldLayout.quest_point(String(st.get("village", "")), p)
+	return Vector3(v.x, 0.0, v.y)
+
+
+## Does the current step want this item picked up? (Quest pickups show only then.)
+func wants_item(item: String) -> bool:
+	var q := current()
+	return String(q.get("type", "")) == "collect" and String(q["item"]) == item
 
 
 func _npc(npc_id: String) -> Unit:
@@ -228,7 +277,13 @@ func _beast(beast_id: String) -> Unit:
 	for r in hub.regions:
 		if r is PlaceRegion and (r as PlaceRegion).beasts.has(beast_id):
 			return (r as PlaceRegion).beasts[beast_id]["unit"]
-	return null
+	var best: Unit = null   # (else the nearest living quest monster of that id: WorldData.QUEST_SPAWNS)
+	for r in hub.regions:
+		for m in (r as WorldRegion).mobs:
+			if m.alive and String(m.get_meta("quest_id", "")) == beast_id and (best == null
+					or m.position.distance_to(hub.player.position) < best.position.distance_to(hub.player.position)):
+				best = m
+	return best
 
 
 ## Quest XP (docs/GEAR_PROGRESSION.md Phase 1): reward.xp is a fraction of a level; 0 or missing = a main quest (25%).
@@ -361,21 +416,21 @@ func update_positions(player_pos: Vector3, escort_pos := Vector3.INF) -> void:
 						if r is PlaceRegion and (r as PlaceRegion).id == String(q["place"]) and (r as WorldRegion).in_area(player_pos):
 							_advance()
 							return
-			elif _flat(player_pos, _v3(q["at"])) <= float(q["radius"]):
+			elif _flat(player_pos, _at(q, q["at"])) <= float(q["radius"]):
 				_advance()
 		"escort":
 			if escort_pos == Vector3.INF:
 				var u := _npc(String(q["npc"]))
 				if u != null:
 					escort_pos = u.position
-			if escort_pos != Vector3.INF and _flat(escort_pos, _v3(q["to"])) <= float(q["radius"]):
+			if escort_pos != Vector3.INF and _flat(escort_pos, _at(q, q["to"])) <= float(q["radius"]):
 				_advance()
 		"sneak":
 			for w in q.get("watchers", []):
-				if _flat(player_pos, _v3(w["at"])) <= float(w["radius"]):
+				if _flat(player_pos, _at(q, w["at"])) <= float(w["radius"]):
 					_restart_step("Spotted! Slip past unseen.")
 					return
-			if _flat(player_pos, _v3(q["to"])) <= float(q["radius"]):
+			if _flat(player_pos, _at(q, q["to"])) <= float(q["radius"]):
 				_advance()
 
 
@@ -404,7 +459,19 @@ func _process(delta: float) -> void:
 		if ty == "cutscene" and not _dialog_open:
 			talk()
 		elif hub.player.alive:
+			if ty == "escort":
+				_follow(_npc(String(q["npc"])), delta)
 			update_positions(hub.player.position)
+
+
+## The escorted NPC keeps a couple of steps behind the hero.
+func _follow(u: Unit, delta: float) -> void:
+	if u == null:
+		return
+	var to := hub.player.position - u.position
+	to.y = 0.0
+	if to.length() > 3.0:
+		u.move_toward_point(hub.player.position - to.normalized() * 2.5, delta, 6.5)
 
 
 ## Press F next to the NPC (also used by the dev autopilot). Cutscene steps open anywhere.
@@ -500,10 +567,9 @@ func _refresh() -> void:
 	match String(q["type"]):
 		"kill":
 			for t in q["targets"]:
-				var b := _beast(String(t))
 				var need := int(q["targets"][t])
 				var got := int(_killed.get(t, 0))
-				line += "\n   %s %s%s" % ["✓" if got >= need else "–", b.unit_name if b != null else String(t),
+				line += "\n   %s %s%s" % ["✓" if got >= need else "–", _target_name(String(t)),
 					"" if need <= 1 else " %d/%d" % [got, need]]
 		"collect":
 			line += "\n   – %s %d/%d" % [String(q["item"]), _collected, int(q["count"])]

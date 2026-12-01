@@ -7,9 +7,6 @@ extends WorldRegion
 ##             clearings are walkable), beasts in the clearings, wildlife along the way
 ## Beasts say their last words when nearly dead; their deaths are reported for the story (beast_slain).
 
-signal beast_slain(id: String)
-signal item_picked(item: String)   # a quest pickup was taken
-
 ## Thornwood beasts: zone bosses of the Millbrook band (levels 1-3)
 const BEAST := {"level": 3, "rank": "miniboss", "arch": "brute", "hp": 15000.0, "armor": 900.0, "damage": 160.0, "interval": 2.3, "speed": 5.0}
 const BRUTE_LOOK := {"race": "Orc_Male", "outfit": "Peasant", "opts": {"tint": Color(0.3, 0.38, 0.22),
@@ -21,7 +18,6 @@ var id := ""
 var spec: Dictionary
 var npcs := {}          # npc id -> Unit
 var beasts := {}        # beast id -> {"unit": Unit, "words": String, "said": bool}
-var _pickups: Array = []   # [Node3D, item id]
 var _bubbles: Array = []   # [Label3D, seconds left]
 
 
@@ -69,13 +65,6 @@ func _process(delta: float) -> void:
 		var u: Unit = b["unit"]
 		if not b["said"] and u.alive and u.hp_pct() < 0.2:
 			_last_words(b)
-	for pk in _pickups.duplicate():
-		var n: Node3D = pk[0]
-		n.rotation.y += d
-		if world.player.alive and world.player.position.distance_to(position + n.position) < 2.5:
-			_pickups.erase(pk)
-			n.queue_free()
-			item_picked.emit(String(pk[1]))
 	for bb in _bubbles.duplicate():
 		bb[1] = float(bb[1]) - d
 		(bb[0] as Label3D).modulate.a = clampf(float(bb[1]), 0.0, 1.0)
@@ -93,8 +82,6 @@ func on_unit_died(u: Unit) -> void:
 				_last_words(b)
 			print("[story] %s slain" % u.unit_name)
 			beast_slain.emit(bid)
-	if u.has_meta("quest_id"):
-		beast_slain.emit(String(u.get_meta("quest_id")))
 
 
 func _last_words(b: Dictionary) -> void:
@@ -233,20 +220,7 @@ func _build_village() -> void:
 		var u := _person(String(e["name"]), _npc_look(e), Vector3(float(e["at"][0]), 0, float(e["at"][1])), "Idle_Talking")
 		u.rotation.y = atan2(-u.position.x + position.x, -u.position.z + position.z) + PI
 		npcs[nid] = u
-	for e in spec.get("stand_ins", []):
-		var m := Unit.new()
-		m.world = world
-		m.setup_mob(String(e[1]), float(WHELP["hp"]), float(WHELP["armor"]), 0.9, Models.make_dragon(0.26), 2.6, 1.7,
-				int(WHELP["level"]), String(WHELP["rank"]), String(WHELP["arch"]))
-		_add_mob(m, WHELP, Vector3(float(e[2]), 0, float(e[3])), _rng.randf() * TAU, 300 + mobs.size())
-		m.set_meta("quest_id", String(e[0]))
-		m.set_meta("unique", true)
-	for e in spec.get("pickups", []):
-		var pk := Node3D.new()
-		Models.part(pk, Models.box(0.5, 0.5, 0.5), Models.mat(Color(1.0, 0.85, 0.35), 1.5), Vector3(0, 0.8, 0))
-		pk.position = Vector3(float(e[1]), 0, float(e[2]))
-		add_child(pk)
-		_pickups.append([pk, String(e[0])])
+	_spawn_quest_things(id)
 	for i in int(spec.get("villagers", 4)):
 		var a := _rng.randf() * TAU
 		var p := Vector3(cos(a), 0, sin(a)) * _rng.randf_range(6.0, r * 0.55)

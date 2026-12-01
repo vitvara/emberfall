@@ -144,6 +144,7 @@ Godot --path . --resolution 1600x900 res://scenes/dev/char_poc.tscn      # look 
 | `scripts/dev/progression_check.gd` | C0.2 (run: `Godot --headless --path . --script res://scripts/dev/progression_check.gd`) |
 | `scripts/core/loot.gd` | C4.1 (`Loot.roll(level, rank, armor_type, rng, zone)` → `["id@ilvl:rarity"]`; `TIERS` = zone gear tiers) |
 | `scripts/dev/loot_pickup_check.gd` | C4.2 (bag pickup: `Wardrobe.take_into_bag`; hub_world `_drop_loot`/`_try_pickup`, F key) |
+| `scripts/ui/loot_ui.gd` | C4.2b (loot window: F opens it on a corpse, `LootUI.take_one`; hub_world `loot_take`/`loot_take_all`; pickup check covers take one / claim all / full bag) |
 | `scripts/dev/loot_check.gd` | C4.1 (run: `Godot --headless --path . --script res://scripts/dev/loot_check.gd`) |
 | `scripts/core/hero_progress.gd` | C1.3 |
 | `scenes/dev/balance_sim.tscn` + script | C2.5 |

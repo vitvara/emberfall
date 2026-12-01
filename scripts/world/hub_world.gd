@@ -61,6 +61,7 @@ var inventory_ui: InventoryUI   # I: equipment and bag
 var inv_open := false
 var char_open := false
 var character_ui: CharacterUI   # C: level, stats, gear score
+var loot_ui: LootUI             # F near a corpse: the loot window
 var dialog_open := false       # a quest dialog is open (the hero stands still)
 var _title: Label
 var _zone := ""
@@ -224,6 +225,9 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	character_ui = CharacterUI.new()
 	add_child(character_ui)
 	character_ui.setup(self)
+	loot_ui = LootUI.new()
+	add_child(loot_ui)
+	loot_ui.setup(self)
 	player = Unit.new()
 	player.world = self
 	player.is_player = true
@@ -1147,7 +1151,7 @@ func _append_chat(from: String, text: String, c: Color) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	var fk := event as InputEventKey
 	if fk != null and fk.pressed and not fk.echo and fk.keycode == KEY_F and not online and player != null \
-			and not _drops.is_empty() and not dialog_open and _try_pickup():
+			and not dialog_open and ((loot_ui != null and loot_ui.is_open()) or not _drops.is_empty()) and _try_pickup():
 		get_viewport().set_input_as_handled()
 		return
 	if not online or chat_input == null or ui_blocked:
@@ -1685,14 +1689,20 @@ func _tick_loot(d: float) -> void:
 		_loot_prompt.pixel_size = 0.006
 		_loot_prompt.outline_size = 8
 		add_child(_loot_prompt)
-	_loot_prompt.visible = not near.is_empty()
+	_loot_prompt.visible = not near.is_empty() and not loot_ui.is_open()
+	if loot_ui.is_open() and (not _drops.has(loot_ui.drop) or loot_ui.drop != near):
+		loot_ui.close()
 	if not near.is_empty():
 		var u: Unit = near["unit"]
 		_loot_prompt.global_position = u.global_position + Vector3(0, 1.8, 0)
 		_loot_prompt.text = "[F] Loot"
 
 
+## F: closes the loot window if it is open, else opens it on the nearest corpse with loot in range.
 func _try_pickup() -> bool:
+	if loot_ui.is_open():
+		loot_ui.close()
+		return true
 	var best := LOOT_PICKUP_R
 	var pick: Dictionary = {}
 	for dr in _drops:
@@ -1702,19 +1712,42 @@ func _try_pickup() -> bool:
 			pick = dr
 	if pick.is_empty():
 		return false
-	var res := loot_pickup(pick["items"])
+	loot_ui.open(pick)
+	return true
+
+
+## Loot window: take item idx of this drop into the bag.
+func loot_take(dr: Dictionary, idx: int) -> void:
+	var res := LootUI.take_one(dr["items"], idx)
+	if bool(res[0]):
+		dr["items"] = res[1]
+		_say("Looted an item.", Color(0.9, 0.85, 0.5))
+		Sfx.play("level_up")
+	else:
+		_say("Bag full.", Color(1, 0.5, 0.4))
+	_loot_after(dr)
+
+
+## Loot window: take everything that fits; the rest stays on the corpse.
+func loot_take_all(dr: Dictionary) -> void:
+	var res := loot_pickup(dr["items"])
 	var left: Array[String] = []
 	left.assign(res[1])
 	if int(res[0]) > 0:
 		_say("Looted %d item%s." % [res[0], "" if res[0] == 1 else "s"], Color(0.9, 0.85, 0.5))
 		Sfx.play("level_up")
-	if left.is_empty():
-		(pick["node"] as Node3D).queue_free()
-		_drops.erase(pick)
-	else:
-		pick["items"] = left
+	dr["items"] = left
+	if not left.is_empty():
 		_say("Bag full.", Color(1, 0.5, 0.4))
-	return true
+	_loot_after(dr)
+
+
+func _loot_after(dr: Dictionary) -> void:
+	if (dr["items"] as Array).is_empty():   # emptied: the sparkle goes, the window closes
+		(dr["node"] as Node3D).queue_free()
+		_drops.erase(dr)
+	if loot_ui.is_open():
+		loot_ui.refresh()
 
 
 ## Offline: add XP to the hero (n in XP units); on level-up heal, announce and chime once. source is for the log.

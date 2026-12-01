@@ -30,11 +30,24 @@ const PLACES := {
 			"tobin": {"name": "Tobin Ashby", "look": "villager", "at": [-3.0, 14.0]},
 			"hal": {"name": "Hal Brannock", "look": "villager", "at": [-14.0, -10.0]},
 			"elsie": {"name": "Elsie Brannock", "look": "villager", "at": [-10.0, -4.0]},
-			"odo": {"name": "Odo Pike", "look": "farmer", "at": [16.0, 10.0]},
+			"odo": {"name": "Odo Pike", "look": "farmer", "at": [14.0, 5.0]},
 			"nan": {"name": "Old Nan Hollis", "look": "elder", "at": [12.0, 14.0]},
-			"slade": {"name": "Reeve Corvin Slade", "look": "guard", "at": [-8.0, -26.0]},
-			"edric": {"name": "Captain Edric Vane", "look": "guard", "at": [3.0, -32.0]},
+			"slade": {"name": "Reeve Corvin Slade", "look": "guard", "at": [-12.0, -15.0]},
+			"edric": {"name": "Captain Edric Vane", "look": "guard", "at": [3.0, -20.0]},
 		},
+		# Test stand-ins until the real Millbrook monsters (A1.4): [quest id, name, x, z] from the village centre
+		"stand_ins": [
+			["giant_rat", "Giant rat", -22.0, -14.0], ["giant_rat", "Giant rat", -24.0, -11.0],
+			["giant_rat", "Giant rat", -21.0, -18.0], ["giant_rat", "Giant rat", -25.0, -16.0],
+			["rat_queen", "Rat Queen", -27.0, -14.0],
+			["crow", "Crow", 22.0, -8.0], ["crow", "Crow", 24.0, -12.0], ["crow", "Crow", 19.0, -14.0],
+			["wild_boar", "Wild boar", 25.0, -6.0], ["wild_boar", "Wild boar", 21.0, -16.0],
+		],
+		# Pickups the chain asks for (quest item id, x, z from the village centre)
+		"pickups": [
+			["wheel", -20.0, 35.0],
+			["cabbage", 20.0, -10.0], ["cabbage", 23.0, -12.0], ["cabbage", 18.0, -13.0],
+		],
 		"villagers": 6,
 	},
 	"thornwood": {

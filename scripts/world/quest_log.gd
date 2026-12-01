@@ -28,6 +28,7 @@ var _started := false
 var _ui := false
 var _killed := {}
 var _collected := 0
+var _in_game := false   # set up for a real game (not a headless test): start() runs WorldData.QUESTS
 var _pages: Array = []
 var _page := 0
 var _dialog_open := false
@@ -51,6 +52,7 @@ var _banner_t := 0.0
 ## `headless` (or no world) skips all UI, for tests.
 func setup(world: HubWorld, headless := false) -> QuestLog:
 	hub = world
+	_in_game = not headless and world != null
 	chains = [legacy_chain()]
 	if not headless and world != null:
 		_ui = true
@@ -59,6 +61,7 @@ func setup(world: HubWorld, headless := false) -> QuestLog:
 		for r in hub.regions:
 			if r is PlaceRegion:
 				(r as PlaceRegion).beast_slain.connect(_on_beast_slain)
+				(r as PlaceRegion).item_picked.connect(report_collect)
 	return self
 
 
@@ -89,7 +92,7 @@ func use_chains(c: Array) -> void:
 
 ## Begin (or resume) the legacy story at a step (old saves: a single step number; -1 = not started).
 func start(at_step: int) -> void:
-	chains = [legacy_chain()]
+	chains = WorldData.QUESTS if _in_game else [legacy_chain()]   # (in the game: the Millbrook chain; the step number counts its finished quests)
 	progress.clear()
 	done.clear()
 	var lc: Array = chains[0]

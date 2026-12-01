@@ -246,8 +246,10 @@ func _on_preview_input(ev: InputEvent) -> void:
 func _refresh() -> void:
 	for i in _bag.size():
 		(_bag[i] as ItemSlot).set_item(String(Wardrobe.bag[i]))
+		(_bag[i] as ItemSlot).dimmed = Wardrobe.valid(Wardrobe.bag[i]) and not Wardrobe.can_wear(Wardrobe.bag[i], Wardrobe.hero_class)
 	for sl in _equip:
 		(_equip[sl] as ItemSlot).set_item(String(Wardrobe.worn.get(sl, "")))
+		(_equip[sl] as ItemSlot).dimmed = Wardrobe.valid(Wardrobe.worn.get(sl, "")) and not Wardrobe.can_wear(Wardrobe.worn.get(sl, ""), Wardrobe.hero_class)
 	for b in _body_btns:      # (a hero with a race has their body; the toggle is for heroes made before races)
 		(_body_btns[b] as Button).button_pressed = b == Wardrobe.body
 		(_body_btns[b] as Button).get_parent().visible = Races.player.is_empty()
@@ -313,7 +315,7 @@ func _can_drop(from: ItemSlot, to: ItemSlot) -> bool:
 	if from.kind == "bag" and to.kind == "bag":
 		return true
 	if from.kind == "bag" and to.kind == "equip":
-		return Items.slot_of(Wardrobe.base_id(from.item)) == to.slot_name
+		return Items.slot_of(Wardrobe.base_id(from.item)) == to.slot_name and Wardrobe.can_wear(from.item, Wardrobe.hero_class)
 	if from.kind == "equip" and to.kind == "bag":
 		return to.item == "" or Items.slot_of(Wardrobe.base_id(to.item)) == from.slot_name
 	return false

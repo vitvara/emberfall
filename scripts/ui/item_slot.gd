@@ -11,6 +11,7 @@ var kind := "bag"          # "bag" | "equip"
 var index := -1            # bag slot number
 var slot_name := ""        # equipment slot ("chest", "legs", ...)
 var item := ""
+var dimmed := false        # the hero can't wear this item: greyed, tooltip says so
 var can_accept: Callable   # (from: ItemSlot, to: ItemSlot) -> bool
 var _hover := false
 var _dragging := false
@@ -99,6 +100,8 @@ func _make_custom_tooltip(_for_text: String) -> Object:
 		l.text = "[b][color=#%s]%s[/color][/b]\n%s · %s\n%s · Item level %d\n[i]%s[/i]\n\n%s" % [rc.to_html(false), it["name"],
 			Items.SLOT_NAMES.get(it["slot"], ""), it["type"], String(inst["rarity"]).capitalize(), int(inst["ilvl"]), it["desc"],
 			"Click to take it off." if kind == "equip" else "Click to wear it."]
+		if dimmed:
+			l.text += "\n[color=#b03a2e]Can't wear: %s[/color]" % Items.armor_type_of(Wardrobe.base_id(item)).capitalize()
 	return l
 
 
@@ -107,8 +110,10 @@ func _draw() -> void:
 	draw_style_box(UITheme.slot(), r)
 	if item != "":
 		var rc := rarity_color_of(item)
-		draw_rect(r.grow(-3), Color(rc, 0.75), false, 2.0)
+		draw_rect(r.grow(-3), Color(rc, 0.75) if not dimmed else Color(0.45, 0.45, 0.45, 0.8), false, 2.0)
 		draw_icon(self, r.grow(-8), item)
+		if dimmed:      # (can't wear it: a grey veil over the icon)
+			draw_rect(r.grow(-8), Color(0.3, 0.3, 0.3, 0.6))
 	elif kind == "equip":
 		draw_ghost(self, r.grow(-12), slot_name)
 	if _hover:

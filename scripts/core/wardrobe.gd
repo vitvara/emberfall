@@ -61,6 +61,25 @@ static func make(id: String, ilvl: int, rarity: String) -> String:
 	return "%s@%d:%s" % [id, ilvl, rarity]
 
 
+## Armour types each class may wear (who wears what, GEAR_PROGRESSION §8 Phase 3). Plate classes: all three;
+## the Blademaster: leather and cloth; the cloth classes: cloth only.
+const WEARS := {
+	"warden": ["plate", "leather", "cloth"],
+	"arms": ["plate", "leather", "cloth"],
+	"blademaster": ["leather", "cloth"],
+	"oracle": ["cloth"],
+	"arcanist": ["cloth"],
+}
+
+
+## Whether the class can wear this bag/worn entry. Items without an armor_type (trinkets) and unknown classes: true.
+static func can_wear(inst, class_id: String) -> bool:
+	var at := Items.armor_type_of(base_id(String(inst)))
+	if at == "" or not WEARS.has(class_id):
+		return true
+	return at in WEARS[class_id]
+
+
 ## Whether the bag/worn entry is a real item (not empty, template known).
 static func valid(inst) -> bool:
 	return Items.has(base_id(String(inst)))
@@ -193,7 +212,7 @@ static func equip(i: int) -> bool:
 	ensure_loaded()
 	var id := String(bag[i])
 	var slot := Items.slot_of(base_id(id))
-	if slot == "":
+	if slot == "" or not can_wear(id, hero_class):
 		return false
 	bag[i] = String(worn.get(slot, ""))
 	worn[slot] = id

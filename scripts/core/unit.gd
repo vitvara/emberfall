@@ -640,7 +640,8 @@ func take_damage(amount: float, school: String, source: Unit, label: String, cri
 		return 0.0
 	var amt := amount
 	if school == "physical":
-		amt *= 1.0 - armor / (armor + 4000.0)
+		# G5: the armour constant follows the attacker's level (no source: our own level)
+		amt *= 1.0 - Progression.mitigation(armor, float(source.level if source != null else level))
 	if school == "fire":
 		amt *= 1.0 + fire_taken_bonus()
 	amt *= get_mod("damage_taken")

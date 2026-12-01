@@ -67,6 +67,7 @@ B0 and B1 block **every** task below.
 |---|---|---|---|---|---|---|
 | ☑ Q1.1 | `QuestLog` v2: several quests per village; steps talk / kill / collect / escort / sneak / cutscene; save progress | S | B0 | Q1.2, Q1.3, C4.3, Q2.1 | `quest_log.gd`, `world_data.gd` | A test chain with every step type plays and saves |
 | ☐ Q1.2 | NPC placement: named NPCs at spots in each prologue village | S | Q1.1 | Q2.1 | `prologue_world.gd` | NPCs stand in the village and can be talked to |
+| ☐ W2 | *(user, 2026-12-01)* Village wells are respawn points: click a well (in range) to bind it; death and login start there; saved in client.cfg | S | none | none | `prologue_world.gd`, `hub_controller.gd`/`player_controller.gd`, `main.gd` | Bind Hollowmere's well → die → get up there; restart → start there |
 | ☐ Q1.3 | Quest XP (§8 P1: 25% of a level per main quest) | H | Q1.1, C1.3 | MS3 | `quest_log.gd` | Finishing a quest gives the XP |
 | ☐ Q2.1 | Millbrook: 5 quests, NPC data and dialogue from `STORY.md` | S | Q1.1, Q1.2 | MS3 | `world_data.gd` | The Millbrook chain plays start to end |
 | ☐ Q2.2 | Hollowmere quests | S | Q2.1 | MS4 | same | Chain plays |
@@ -90,6 +91,7 @@ look check (O + you).
 | ID | Task | Model | Needs | Unblocks | Done when |
 |---|---|---|---|---|---|
 | ☐ A0 | Search the Quaternius packs for usable animals and monsters; build or reuse per model | H | B0 | A1.1, A2, A3, A4, A5 | A list: reuse / build for M1–M14 |
+| ☐ W1 | *(user, 2026-12-01)* One walk-in building per village (the inn): door gap, interior props, per-wall collision, roof fades when inside | O | none | indoor quests | `building_gen.gd`, `prologue_world.gd` | The hero walks into each village's inn; walls block; camera shows him inside |
 | ☐ A1.1 | Four-legged rig + **wolf** shape | O | A0 | A1.2, A1.3 | Preview passes the look check |
 | ☐ A1.2 | Wolf texture | S | A1.1 | A1.6 | Painted from a 20+ colour palette |
 | ☐ A1.3 | Wolf animations: idle, run, bite, howl, die | O | A1.1 | A1.4, A1.5, A1.7 | Animations play in the preview |

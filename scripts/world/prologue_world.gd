@@ -285,9 +285,9 @@ func _village_people(v: Dictionary) -> void:
 		npcs[id] = u
 
 
-## A Node3D rotation.y that turns a person at `from` to face `to`.
+## A Unit rotation.y that turns a person at `from` to face `to` (units look down their -Z, see Unit.face_point).
 static func _yaw_to(from: Vector2, to: Vector2) -> float:
-	return atan2(to.x - from.x, to.y - from.y)
+	return atan2(-(to.x - from.x), -(to.y - from.y))
 
 
 ## A building's front (its local +Z, where VillageGen puts the door and the street).

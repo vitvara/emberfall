@@ -444,7 +444,7 @@ func _ability_tooltip(u: Unit, aid: String) -> String:
 	var ab: Dictionary = GameData.ABILITIES[aid]
 	var parts: Array = []
 	if float(ab["cost"]) > 0.0:
-		parts.append("%d %s" % [int(ab["cost"]), u.resource_type])
+		parts.append("%d %s" % [int(round(u.ability_cost(ab))), u.resource_type])
 	parts.append("Instant" if float(ab["cast"]) <= 0.0 else "%.1fs cast" % float(ab["cast"]))
 	if float(ab["cd"]) > 0.0:
 		parts.append("%ds cooldown" % int(ab["cd"]))
@@ -1115,7 +1115,7 @@ func _update_action_bar() -> void:
 		var m := Color(1, 1, 1)
 		if not u.alive:
 			m = Color(0.45, 0.45, 0.45)
-		elif u.resource < float(ab["cost"]):
+		elif u.resource < u.ability_cost(ab):
 			m = Color(0.5, 0.6, 1.0)
 		elif ab["target"] == "enemy":
 			var t := u.target if (u.target != null and u.target.team != u.team) else null

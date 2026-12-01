@@ -301,8 +301,10 @@ has exactly today's stats, and the raid keeps using that reference hero until Ph
 - `Unit.level` (default 20, so nothing that doesn't set it changes).
 - `_compute_stats()` uses `Progression.hero_stats(cid, level, worn)` instead of the raw class line.
 - **Scale the flat numbers:** in `Unit.roll()`, `base × P(level)` (the one choke point for every damage
-  and heal). Absorb shields and other flat amounts in `_apply` the same way. Resource numbers (rage,
-  energy, mana costs as %) stay as they are.
+  and heal). Absorb shields and other flat amounts in `_apply` the same way. Resource flow scales too
+  (C2.5b): mana cost × `P(caster level)` (`Unit.ability_cost`; the pool already scales via INT), rage
+  gained from damage taken/dealt ÷ `P(level)` of the unit gaining it. Energy (fixed 100 pool, 10/s
+  regen, flat costs) is unchanged: its flow is time-based, and per-cast damage already scales. P(20) = 1.
 - Save the level and XP per hero next to the wardrobe in `client.cfg` (`[hero:<name>] level, xp`).
 - XP:
 

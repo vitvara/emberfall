@@ -390,6 +390,15 @@ func _aura_tick(a: Dictionary) -> void:
 		take_damage(r2[0], e["school"], caster, a["def"]["name"], r2[1])
 
 
+## Resource cost of an ability for this unit. Mana pools scale with P(level) (stats), so mana costs
+## do too; rage/energy pools are fixed 100 and keep flat costs. P(20) = 1 -> unchanged at the cap.
+func ability_cost(ab: Dictionary) -> float:
+	var c := float(ab["cost"])
+	if resource_type == "mana":
+		c *= Progression.P(level)
+	return c
+
+
 func _tick_resource(delta: float) -> void:
 	match resource_type:
 		"mana":
@@ -416,7 +425,7 @@ func _tick_cast(delta: float) -> void:
 	var aid: String = c.get("ability_id", "")
 	if aid != "":
 		var ab: Dictionary = GameData.ABILITIES[aid]
-		if resource >= float(ab["cost"]):
+		if resource >= ability_cost(ab):
 			_execute(aid, c["target"], c.get("point"))
 	else:
 		var cb: Callable = c.get("on_complete", Callable())
@@ -480,7 +489,7 @@ func can_use(aid: String, tgt: Unit, point = null) -> String:
 		return "Not ready yet"
 	if ab["gcd"] and gcd_remaining > 0.0:
 		return "GCD"
-	if resource < float(ab["cost"]):
+	if resource < ability_cost(ab):
 		return "Not enough " + resource_type
 	if ab.get("needs_combo", false) and combo <= 0:
 		return "No combo points"
@@ -546,7 +555,7 @@ func _execute(aid: String, t: Unit, point = null) -> void:
 		"dead_ally":
 			if t == null or t.alive:
 				return
-	resource -= float(ab["cost"])
+	resource -= ability_cost(ab)
 	if float(ab["cd"]) > 0.0:
 		cooldowns[aid] = float(ab["cd"])
 	if point != null:
@@ -702,10 +711,10 @@ func take_damage(amount: float, school: String, source: Unit, label: String, cri
 	in_combat = true
 	world.start_combat()
 	if resource_type == "rage":
-		add_resource((amt + absorbed) / 20.0)
+		add_resource((amt + absorbed) / 20.0 / Progression.P(level))
 	if source != null and source != self:
 		if source.resource_type == "rage":
-			source.add_resource(amt / 30.0)
+			source.add_resource(amt / 30.0 / Progression.P(source.level))
 		if team == "enemy" and source.team == "party":
 			add_threat(source, (amt + absorbed) * threat_factor * source.threat_mult)
 			damage_by[source] = float(damage_by.get(source, 0.0)) + amt + absorbed

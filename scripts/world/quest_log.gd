@@ -1,20 +1,35 @@
 class_name QuestLog
 extends Node
-## The story after the farm (WorldData.STORY), one step at a time:
-##   talk  - walk up to an NPC (a "!" floats over them) and press F; their dialog pages play
-##   kill  - defeat the listed beasts (PlaceRegion.beast_slain)
-##   reach - walk into a place
-## Shows a tracker, a "[F] Talk" prompt and the dialog. Progress is reported (progressed) so main can
-## save it; dev runs pass the step to start at.
+## Quests (WorldData.QUESTS: chains of quests; the old WorldData.STORY is one legacy chain), one step at a time.
+## A quest is {id, title, village, giver, steps: [...], reward: {xp, item}}; quests in a chain unlock in order.
+## Step types (each has "type" and a "goal" line):
+##   talk     - {npc, pages}: walk up to an NPC (a "!" floats over them) and press F
+##   cutscene - {pages, speaker?}: dialog only, opens by itself, F advances
+##   kill     - {targets: {name: count}}: report_kill(name) / PlaceRegion.beast_slain
+##   collect  - {item, count, at?}: report_collect(item) per pickup
+##   reach    - {place} or {at, radius}: walk there
+##   escort   - {npc, to, radius}: bring the NPC there; report_escort_failed() restarts the step
+##   sneak    - {to, radius, watchers: [{at, radius}]}: reach `to`, entering a watcher radius restarts the step
+## Shows a tracker, a "[F] Talk" prompt and the dialog. Progress: save_data() / load_data() as
+## {quest_id: step_index, "done": [ids]}; progress_changed carries it, progressed(step) the legacy step number.
 
 signal progressed(step: int)
+signal progress_changed(data: Dictionary)
+signal quest_completed(quest: Dictionary)   # reward: quest["reward"] (Q1.3 pays it out)
 
 var hub: HubWorld
-var step := -1              # index into WorldData.STORY (-1: the farm's quest is still running)
+var step := -1              # legacy chain: index of its current quest (-1: not started, the farm's quest is running)
+var chains: Array = []      # Array of chains; a chain is an Array of quests
+var progress := {}          # quest id -> step index of the quest in progress
+var done: Array = []        # ids of finished quests
+var _started := false
+var _ui := false
 var _killed := {}
+var _collected := 0
 var _pages: Array = []
 var _page := 0
 var _dialog_open := false
+var _dialog_cutscene := false
 var _marker: Label3D
 var _marker_on: Unit
 
@@ -31,28 +46,124 @@ var _banner: Label
 var _banner_t := 0.0
 
 
-func setup(world: HubWorld) -> QuestLog:
+## `headless` (or no world) skips all UI, for tests.
+func setup(world: HubWorld, headless := false) -> QuestLog:
 	hub = world
-	_build_ui()
-	for r in hub.regions:
-		if r is PlaceRegion:
-			(r as PlaceRegion).beast_slain.connect(_on_beast_slain)
+	chains = [legacy_chain()]
+	if not headless and world != null:
+		_ui = true
+		_build_ui()
+	if hub != null:
+		for r in hub.regions:
+			if r is PlaceRegion:
+				(r as PlaceRegion).beast_slain.connect(_on_beast_slain)
 	return self
 
 
-## Begin (or resume) the story at a step.
+## WorldData.STORY as one chain: every old step becomes a one-step quest.
+static func legacy_chain() -> Array:
+	var out: Array = []
+	for s in WorldData.STORY:
+		var st: Dictionary = (s as Dictionary).duplicate(true)
+		if st.get("targets") is Array:
+			var tg := {}
+			for t in st["targets"]:
+				tg[String(t)] = 1
+			st["targets"] = tg
+		out.append({"id": String(st["id"]), "title": String(st["title"]), "village": "", "giver": String(st.get("npc", "")),
+			"steps": [st], "reward": {"xp": 0.0, "item": ""}})
+	return out
+
+
+## Replace the quest chains (the dev test chain, or WorldData.QUESTS) and start from scratch.
+func use_chains(c: Array) -> void:
+	chains = c
+	progress.clear()
+	done.clear()
+	_reset_step()
+	_started = true
+	_refresh()
+
+
+## Begin (or resume) the legacy story at a step (old saves: a single step number; -1 = not started).
 func start(at_step: int) -> void:
-	step = at_step
-	_killed.clear()
+	chains = [legacy_chain()]
+	progress.clear()
+	done.clear()
+	var lc: Array = chains[0]
+	for i in mini(at_step, lc.size()):
+		done.append(lc[i]["id"])
+	_started = at_step >= 0
+	_reset_step()
+	_sync_step()
 	_refresh()
 	if current() != {}:
 		_show_banner("New quest: " + String(current()["title"]))
 
 
-func current() -> Dictionary:
-	if step < 0 or step >= WorldData.STORY.size():
+## Restore saved progress: {quest_id: step_index, "done": [ids]}, or an old single step number.
+func load_data(data: Variant) -> void:
+	if data is int or data is float:
+		start(int(data))
+		return
+	var d := data as Dictionary
+	progress.clear()
+	done = (d.get("done", []) as Array).duplicate()
+	for k in d:
+		if k != "done":
+			progress[String(k)] = int(d[k])
+	_started = true
+	_reset_step()
+	_sync_step()
+	_refresh()
+
+
+func save_data() -> Dictionary:
+	var d := progress.duplicate()
+	d["done"] = done.duplicate()
+	return d
+
+
+## The quest in progress (first unfinished quest of the first chain that has one), or {}.
+func active_quest() -> Dictionary:
+	if not _started:
 		return {}
-	return WorldData.STORY[step]
+	for c in chains:
+		for q in c:
+			if not done.has(q["id"]):
+				return q
+	return {}
+
+
+## The current step, with its quest's "title" and "id" as "quest" merged in; {} when nothing is running.
+func current() -> Dictionary:
+	var q := active_quest()
+	if q.is_empty():
+		return {}
+	var steps: Array = q["steps"]
+	var i := clampi(int(progress.get(q["id"], 0)), 0, steps.size() - 1)
+	var s: Dictionary = (steps[i] as Dictionary).duplicate()
+	s["title"] = q["title"]
+	s["quest"] = q["id"]
+	s["index"] = i
+	s["of"] = steps.size()
+	return s
+
+
+func _sync_step() -> void:
+	if not _started:
+		step = -1
+		return
+	var n := 0
+	for q in chains[0]:
+		if done.has(q["id"]):
+			n += 1
+	step = n
+
+
+func _reset_step() -> void:
+	_killed.clear()
+	_collected = 0
 
 
 ## Where the current step wants the hero (for the dev autopilot and a future map marker), or INF.
@@ -64,19 +175,36 @@ func target_position() -> Vector3:
 			return u.position if u != null else Vector3.INF
 		"kill":
 			for t in q["targets"]:
-				if not _killed.has(t):
+				if int(_killed.get(t, 0)) < int(q["targets"][t]):
 					var b := _beast(String(t))
 					if b != null and b.alive:
 						return b.position
 		"reach":
-			var pl := WorldLayout.place(String(q["place"]))
-			if not pl.is_empty():
-				var c: Vector2 = pl.get("entry_n", pl["c"])
-				return Vector3(c.x, 0, c.y)
+			if q.has("place"):
+				var pl := WorldLayout.place(String(q["place"]))
+				if not pl.is_empty():
+					var c: Vector2 = pl.get("entry_n", pl["c"])
+					return Vector3(c.x, 0, c.y)
+			elif q.has("at"):
+				return _v3(q["at"])
+		"collect":
+			if q.has("at") and (q["at"] as Array).size() > 0:
+				return _v3((q["at"] as Array)[0])
+		"escort", "sneak":
+			return _v3(q["to"])
 	return Vector3.INF
 
 
+func _v3(p: Variant) -> Vector3:
+	if p is Vector3:
+		return p
+	var a := p as Array
+	return Vector3(float(a[0]), 0.0, float(a[1]))
+
+
 func _npc(npc_id: String) -> Unit:
+	if hub == null:
+		return null
 	for r in hub.regions:
 		if r is PlaceRegion and (r as PlaceRegion).npcs.has(npc_id):
 			return (r as PlaceRegion).npcs[npc_id]
@@ -84,39 +212,115 @@ func _npc(npc_id: String) -> Unit:
 
 
 func _beast(beast_id: String) -> Unit:
+	if hub == null:
+		return null
 	for r in hub.regions:
 		if r is PlaceRegion and (r as PlaceRegion).beasts.has(beast_id):
 			return (r as PlaceRegion).beasts[beast_id]["unit"]
 	return null
 
 
+## The current step is done: next step, or finish the quest (reward signal, chain unlocks the next one).
 func _advance() -> void:
-	var done := current()
-	if done != {}:
-		print("[story] completed: %s" % done["title"])
-		_show_banner("Quest complete: " + String(done["title"]))
-	step += 1
-	_killed.clear()
+	var q := active_quest()
+	if q.is_empty():
+		return
+	_reset_step()
+	var i := int(progress.get(q["id"], 0)) + 1
+	if i < (q["steps"] as Array).size():
+		progress[q["id"]] = i
+		progress_changed.emit(save_data())
+		_refresh()
+		return
+	print("[story] completed: %s" % q["title"])
+	_show_banner("Quest complete: " + String(q["title"]))
+	progress.erase(q["id"])
+	done.append(q["id"])
+	_sync_step()
+	quest_completed.emit(q)
 	progressed.emit(step)
+	progress_changed.emit(save_data())
 	_refresh()
-	if current() != {}:
+	var nxt := active_quest()
+	if not nxt.is_empty() and _ui and is_inside_tree():
 		get_tree().create_timer(2.5).timeout.connect(func():
-			if is_instance_valid(self) and current() != {}:
-				_show_banner("New quest: " + String(current()["title"])))
+			if is_instance_valid(self) and not active_quest().is_empty():
+				_show_banner("New quest: " + String(active_quest()["title"])))
+
+
+## The step failed (spotted, escort died): start it over.
+func _restart_step(msg: String) -> void:
+	_reset_step()
+	_show_banner(msg)
+	_refresh()
 
 
 func _on_beast_slain(bid: String) -> void:
+	report_kill(bid)
+
+
+## A creature (id or name) was defeated.
+func report_kill(kill_name: String) -> void:
 	var q := current()
-	if String(q.get("type", "")) != "kill" or not bid in q["targets"]:
+	if String(q.get("type", "")) != "kill" or not (q["targets"] as Dictionary).has(kill_name):
 		return
-	_killed[bid] = true
+	_killed[kill_name] = mini(int(_killed.get(kill_name, 0)) + 1, int(q["targets"][kill_name]))
 	_refresh()
-	if q["targets"].all(func(t): return _killed.has(t)):
+	if (q["targets"] as Dictionary).keys().all(func(t): return int(_killed.get(t, 0)) >= int(q["targets"][t])):
 		_advance()
 
 
+## An item was picked up.
+func report_collect(item: String) -> void:
+	var q := current()
+	if String(q.get("type", "")) != "collect" or String(q["item"]) != item:
+		return
+	_collected += 1
+	_refresh()
+	if _collected >= int(q["count"]):
+		_advance()
+
+
+func report_escort_failed() -> void:
+	if String(current().get("type", "")) == "escort":
+		_restart_step("The escort failed. Try again.")
+
+
+## Check the hero's (and an escort's) position against the step: reach, escort arrival, sneak. Called every frame.
+func update_positions(player_pos: Vector3, escort_pos := Vector3.INF) -> void:
+	var q := current()
+	match String(q.get("type", "")):
+		"reach":
+			if q.has("place"):
+				if hub != null:
+					for r in hub.regions:
+						if r is PlaceRegion and (r as PlaceRegion).id == String(q["place"]) and (r as WorldRegion).in_area(player_pos):
+							_advance()
+							return
+			elif _flat(player_pos, _v3(q["at"])) <= float(q["radius"]):
+				_advance()
+		"escort":
+			if escort_pos == Vector3.INF:
+				var u := _npc(String(q["npc"]))
+				if u != null:
+					escort_pos = u.position
+			if escort_pos != Vector3.INF and _flat(escort_pos, _v3(q["to"])) <= float(q["radius"]):
+				_advance()
+		"sneak":
+			for w in q.get("watchers", []):
+				if _flat(player_pos, _v3(w["at"])) <= float(w["radius"]):
+					_restart_step("Spotted! Slip past unseen.")
+					return
+			if _flat(player_pos, _v3(q["to"])) <= float(q["radius"]):
+				_advance()
+
+
+func _flat(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
 func _process(delta: float) -> void:
-	if hub == null or hub.player == null:
+	if hub == null or hub.player == null or not _ui:
 		return
 	if _banner_t > 0.0:
 		_banner_t -= delta
@@ -124,38 +328,47 @@ func _process(delta: float) -> void:
 	hub.dialog_open = hub.dialog_open or _dialog_open
 	var q := current()
 	_prompt.visible = false
-	match String(q.get("type", "")):
-		"talk":
-			var u := _npc(String(q["npc"]))
-			_place_marker(u)
-			if u != null and not _dialog_open and hub.player.alive and hub.player.position.distance_to(u.position) < 5.0:
-				_prompt.text = "[F]  Talk to %s" % u.unit_name
-				_prompt.visible = true
-		"reach":
-			_place_marker(null)
-			for r in hub.regions:
-				if r is PlaceRegion and (r as PlaceRegion).id == String(q["place"]) and (r as WorldRegion).in_area(hub.player.position):
-					_advance()
-		_:
-			_place_marker(null)
+	var ty := String(q.get("type", ""))
+	if ty == "talk":
+		var u := _npc(String(q["npc"]))
+		_place_marker(u)
+		if u != null and not _dialog_open and hub.player.alive and hub.player.position.distance_to(u.position) < 5.0:
+			_prompt.text = "[F]  Talk to %s" % u.unit_name
+			_prompt.visible = true
+	else:
+		_place_marker(null)
+		if ty == "cutscene" and not _dialog_open:
+			talk()
+		elif hub.player.alive:
+			update_positions(hub.player.position)
 
 
-## Press F next to the NPC (also used by the dev autopilot).
+## Press F next to the NPC (also used by the dev autopilot). Cutscene steps open anywhere.
 func talk() -> bool:
 	var q := current()
-	if String(q.get("type", "")) != "talk" or _dialog_open:
+	var ty := String(q.get("type", ""))
+	if (ty != "talk" and ty != "cutscene") or _dialog_open:
 		return false
-	var u := _npc(String(q["npc"]))
-	if u == null or hub.player.position.distance_to(u.position) > 5.5:
-		return false
+	var u: Unit = null
+	var who := String(q.get("speaker", ""))
+	if ty == "talk":
+		u = _npc(String(q["npc"]))
+		if hub != null:
+			if u == null or hub.player.position.distance_to(u.position) > 5.5:
+				return false
+		if u != null:
+			who = u.unit_name
 	_pages = q["pages"]
 	_page = 0
-	_dlg_name.text = u.unit_name
-	_show_page()
-	_dialog.visible = true
+	_dialog_cutscene = ty == "cutscene"
 	_dialog_open = true
-	u.rotation.y = atan2(-(hub.player.position.x - u.position.x), -(hub.player.position.z - u.position.z))
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _ui:
+		_dlg_name.text = who
+		_show_page()
+		_dialog.visible = true
+		if u != null:
+			u.rotation.y = atan2(-(hub.player.position.x - u.position.x), -(hub.player.position.z - u.position.z))
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	return true
 
 
@@ -169,11 +382,13 @@ func next_page() -> void:
 		return
 	_page += 1
 	if _page < _pages.size():
-		_show_page()
+		if _ui:
+			_show_page()
 		return
-	_dialog.visible = false
 	_dialog_open = false
-	hub.dialog_open = false
+	if _ui:
+		_dialog.visible = false
+		hub.dialog_open = false
 	_advance()
 
 
@@ -208,21 +423,32 @@ func _place_marker(u: Unit) -> void:
 	u.add_child(_marker)
 
 
+
 func _refresh() -> void:
+	if not _ui:
+		return
 	var q := current()
 	_tracker.visible = q != {}
 	if q == {}:
 		return
 	_title.text = String(q["title"])
 	var line := "• " + String(q["goal"])
-	if String(q["type"]) == "kill":
-		for t in q["targets"]:
-			var b := _beast(String(t))
-			line += "\n   %s %s" % ["✓" if _killed.has(t) else "–", b.unit_name if b != null else String(t)]
+	match String(q["type"]):
+		"kill":
+			for t in q["targets"]:
+				var b := _beast(String(t))
+				var need := int(q["targets"][t])
+				var got := int(_killed.get(t, 0))
+				line += "\n   %s %s%s" % ["✓" if got >= need else "–", b.unit_name if b != null else String(t),
+					"" if need <= 1 else " %d/%d" % [got, need]]
+		"collect":
+			line += "\n   – %s %d/%d" % [String(q["item"]), _collected, int(q["count"])]
 	_goal.text = line
 
 
 func _show_banner(text: String) -> void:
+	if not _ui:
+		return
 	_banner.text = text
 	_banner_t = 4.0
 	_banner.modulate.a = 1.0

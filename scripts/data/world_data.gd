@@ -73,6 +73,30 @@ const STORY := [
 		"type": "reach", "place": "kingdom"},
 ]
 
+## Quests: an Array of chains (Array of quests); quests in a chain unlock in order. Filled by the story work.
+##   quest: {id, title, village, giver (npc id), steps: [...], reward: {xp (fraction of a level), item}}
+##   step types (all have "type" and "goal"): talk {npc, pages}; kill {targets: {name: count}};
+##   collect {item, count, at?: [[x, z], ...]}; reach {place} or {at: [x, z], radius}; escort {npc, to: [x, z], radius};
+##   sneak {to, radius, watchers: [{at, radius}]}; cutscene {pages, speaker?}
+## (The old STORY above still plays as a legacy chain.)
+const QUESTS := []
+
+## Dev test chain using every step type; not active unless QuestLog.use_chains(WorldData.QUEST_TEST) is called.
+const QUEST_TEST := [[
+	{"id": "t_one", "title": "Test One", "village": "millbrook", "giver": "elder", "reward": {"xp": 0.25, "item": ""}, "steps": [
+		{"type": "cutscene", "goal": "Watch", "pages": ["A", "B"]},
+		{"type": "talk", "goal": "Talk to the elder", "npc": "elder", "pages": ["Hello", "Go on"]},
+		{"type": "kill", "goal": "Kill rats", "targets": {"rat": 2, "crow": 1}},
+		{"type": "collect", "goal": "Gather wheels", "item": "wheel", "count": 2, "at": [[10.0, 10.0]]},
+	]},
+	{"id": "t_two", "title": "Test Two", "village": "millbrook", "giver": "elder", "reward": {"xp": 0.5, "item": "sword"}, "steps": [
+		{"type": "reach", "goal": "Go to the well", "at": [50.0, 50.0], "radius": 5.0},
+		{"type": "escort", "goal": "Bring Tobin home", "npc": "tobin", "to": [100.0, 0.0], "radius": 4.0},
+		{"type": "sneak", "goal": "Slip past the guards", "to": [200.0, 0.0], "radius": 4.0,
+			"watchers": [{"at": [150.0, 0.0], "radius": 10.0}]},
+	]},
+]]
+
 const ZONES := [
 	{
 		"id": "ashen_wilds",

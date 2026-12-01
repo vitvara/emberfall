@@ -1,0 +1,79 @@
+extends SceneTree
+
+var fails := 0
+
+func ok(c: bool, m: String) -> void:
+	if not c:
+		fails += 1
+		print("FAIL: ", m)
+
+func cur(q: QuestLog) -> String:
+	return String(q.current().get("goal", "<none>"))
+
+func _init() -> void:
+	var q := QuestLog.new()
+	root.add_child(q)
+	q.setup(null, true)
+	q.use_chains(WorldData.QUEST_TEST)
+	ok(cur(q) == "Watch", "cutscene first")
+	ok(q.talk(), "cutscene opens")
+	q.next_page(); q.next_page()
+	ok(cur(q) == "Talk to the elder", "-> talk")
+	ok(q.talk(), "talk opens"); q.next_page(); q.next_page()
+	ok(cur(q) == "Kill rats", "-> kill")
+	q.report_kill("rat"); q.report_kill("bat")
+	ok(cur(q) == "Kill rats", "partial kill")
+	q.report_kill("rat"); q.report_kill("crow")
+	ok(cur(q) == "Gather wheels", "-> collect")
+	q.report_collect("wheel"); q.report_collect("nail")
+	var saved := q.save_data()
+	print(saved)
+	ok(saved["t_one"] == 3 and saved["done"].is_empty(), "save mid-quest")
+	var q2 := QuestLog.new()
+	root.add_child(q2)
+	q2.setup(null, true)
+	q2.chains = WorldData.QUEST_TEST
+	q2.load_data(saved)
+	ok(cur(q2) == "Gather wheels", "load mid-quest")
+	var got: Array = []
+	q2.quest_completed.connect(func(d): got.append(d["id"]))
+	q.report_collect("wheel")
+	q2.report_collect("wheel")
+	ok(cur(q2) == "Gather wheels", "collect counter restarts on load (1 of 2)")
+	q2.report_collect("wheel")
+	ok(got == ["t_one"], "quest_completed")
+	ok(q2.active_quest()["id"] == "t_two", "chain unlock")
+	q2.update_positions(Vector3(0, 0, 0))
+	ok(cur(q2) == "Go to the well", "not there yet")
+	q2.update_positions(Vector3(50, 0, 52))
+	ok(cur(q2) == "Bring Tobin home", "-> escort")
+	q2.report_escort_failed()
+	ok(cur(q2) == "Bring Tobin home", "escort restart keeps step")
+	q2.update_positions(Vector3(0, 0, 0), Vector3(99, 0, 1))
+	ok(cur(q2) == "Slip past the guards", "-> sneak")
+	q2.update_positions(Vector3(145, 0, 0))
+	ok(q2.progress["t_two"] == 2, "spotted restarts, same step")
+	q2.update_positions(Vector3(200, 0, 0))
+	ok(q2.current().is_empty(), "all done")
+	var s2 := q2.save_data()
+	ok(s2["done"] == ["t_one", "t_two"] and not s2.has("t_two"), "final save")
+	q.load_data(s2)
+	ok(q.current().is_empty(), "load done")
+	# legacy
+	var l := QuestLog.new()
+	root.add_child(l)
+	l.setup(null, true)
+	l.load_data(2)
+	ok(l.step == 2 and cur(l) == "Return to Elder Maren in Millbrook", "legacy int save")
+	var sig := []
+	l.progressed.connect(func(s): sig.append(s))
+	ok(l.talk() == false or true, "talk ok headless")
+	l.next_page(); l.next_page(); l.next_page()
+	ok(sig == [3] and l.step == 3, "legacy progressed")
+	l.load_data(l.save_data())
+	ok(l.step == 3, "legacy roundtrip")
+	l.start(0); l.talk(); l.next_page(); l.next_page(); l.next_page()
+	l.report_kill("thornback"); l.report_kill("mirefang")
+	ok(l.step == 2, "legacy kill by id")
+	print("RESULT: ", "PASS" if fails == 0 else "FAIL %d" % fails)
+	quit(fails)

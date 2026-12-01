@@ -26,7 +26,14 @@ const PLACES := {
 		"type": "village", "name": "Millbrook", "sub": "A farming village east of the fields",
 		"at": [235.0, 405.0], "radius": 40.0, "daylight": 1.0,
 		"npcs": {
-			"elder": {"name": "Elder Maren", "look": "elder", "at": [6.0, -6.0]},
+			"elder": {"name": "Elder Marta Greaves", "look": "elder", "at": [6.0, -6.0]},
+			"tobin": {"name": "Tobin Ashby", "look": "villager", "at": [-3.0, 14.0]},
+			"hal": {"name": "Hal Brannock", "look": "villager", "at": [-14.0, -10.0]},
+			"elsie": {"name": "Elsie Brannock", "look": "villager", "at": [-10.0, -4.0]},
+			"odo": {"name": "Odo Pike", "look": "farmer", "at": [16.0, 10.0]},
+			"nan": {"name": "Old Nan Hollis", "look": "elder", "at": [12.0, 14.0]},
+			"slade": {"name": "Reeve Corvin Slade", "look": "guard", "at": [-8.0, -26.0]},
+			"edric": {"name": "Captain Edric Vane", "look": "guard", "at": [3.0, -32.0]},
 		},
 		"villagers": 6,
 	},
@@ -57,14 +64,14 @@ const ROADS := [
 ## The story after the farm, one step at a time. Step types:
 ##   talk:  speak to an NPC (dialog pages); reach: walk into a place; kill: defeat the listed beasts
 const STORY := [
-	{"id": "meet_elder", "title": "News for Millbrook", "goal": "Travel east to Millbrook and speak with Elder Maren",
+	{"id": "meet_elder", "title": "News for Millbrook", "goal": "Travel east to Millbrook and speak with Elder Marta",
 		"type": "talk", "npc": "elder", "pages": [
 			"A stranger, and armed! Brannoc's farm burning, you say? Then the smoke we saw was no harvest fire.",
 			"Something drives the beasts of Thornwood out of the jungle. Two of them, huge and cruel, have taken our road south: Thornback and Mirefang.",
 			"Slay them, and Millbrook will owe you everything. The jungle track starts at the south end of the village."]},
 	{"id": "beasts", "title": "Beasts of Thornwood", "goal": "Slay Thornback and Mirefang in Thornwood",
 		"type": "kill", "targets": ["thornback", "mirefang"]},
-	{"id": "report", "title": "Ill Tidings", "goal": "Return to Elder Maren in Millbrook",
+	{"id": "report", "title": "Ill Tidings", "goal": "Return to Elder Marta in Millbrook",
 		"type": "talk", "npc": "elder", "pages": [
 			"You live! And the beasts are dead? Then why do you look so grim?",
 			"An army... a Horde of monsters, gathering beyond the mountains. If that is true, Millbrook cannot stand alone.",
@@ -79,7 +86,69 @@ const STORY := [
 ##   collect {item, count, at?: [[x, z], ...]}; reach {place} or {at: [x, z], radius}; escort {npc, to: [x, z], radius};
 ##   sneak {to, radius, watchers: [{at, radius}]}; cutscene {pages, speaker?}
 ## (The old STORY above still plays as a legacy chain.)
-const QUESTS := []
+const QUESTS := [MILLBROOK]
+
+## Millbrook (docs/STORY.md section 1): 5 quests. Coordinates are hub-local (village centre 235, 405; north gate ~ z 370).
+const MILLBROOK := [
+	{"id": "mb_stranger", "title": "A Stranger on the Road", "village": "millbrook", "giver": "tobin", "reward": {"xp": 0.0, "item": ""}, "steps": [
+		{"type": "talk", "goal": "Talk to Tobin and his broken cart", "npc": "tobin", "pages": [
+			"Oh! A traveller! Mind the cart, the wheel came off in the ditch. I am Tobin. Tobin Ashby. I deliver hay. Mostly.",
+			"Could you fetch the wheel? It rolled down the ditch just there. I will talk the whole way, I always do."]},
+		{"type": "collect", "goal": "Pick up the cart wheel in the ditch", "item": "wheel", "count": 1, "at": [[215.0, 440.0]]},
+		{"type": "escort", "goal": "Walk Tobin to the village square", "npc": "tobin", "to": [235.0, 405.0], "radius": 8.0},
+		{"type": "talk", "goal": "Meet Elder Marta on the square", "npc": "elder", "pages": [
+			"Tobin, you are late again. And you have brought a stranger. Welcome to Millbrook, friend. Armed, I see.",
+			"We are a poor place now. The Black Reeve took the tithe, and the seed grain went with it. Without seed there is no harvest next year.",
+			"If you want to help, Hal the miller has trouble in his mill. Rats. Go and see him."]},
+	]},
+	{"id": "mb_rats", "title": "Rats in the Granary", "village": "millbrook", "giver": "hal", "reward": {"xp": 0.0, "item": "sword"}, "steps": [
+		{"type": "talk", "goal": "Talk to Hal the miller", "npc": "hal", "pages": [
+			"Please, keep your voice down. Giant rats. The mill is full of them, eating the last of our flour.",
+			"I am no fighter. Elsie says I would faint. Clear the mill, then the rat queen in the cellar. I will pay you."]},
+		{"type": "kill", "goal": "Clear the mill of giant rats", "targets": {"giant_rat": 4}},
+		{"type": "kill", "goal": "Slay the Rat Queen in the cellar", "targets": {"rat_queen": 1}},
+		{"type": "talk", "goal": "Return to Hal", "npc": "hal", "pages": [
+			"It is quiet. Merciful grain, it is quiet! Take this loaf from Elsie's oven, and my old sword. It is not much, but it is honest.",
+			"Odo is looking for someone with a strong arm. Do not let him talk you into a war."]},
+	]},
+	{"id": "mb_scarecrow", "title": "The Scarecrow Watch", "village": "millbrook", "giver": "odo", "reward": {"xp": 0.0, "item": "", "loot": {"zone": "Millbrook", "rank": "normal"}}, "steps": [
+		{"type": "talk", "goal": "Talk to Odo Pike", "npc": "odo", "pages": [
+			"You are the one who cleared Hal's mill? Good. Crows and boars are wrecking the cabbage fields at the edge of the meadow.",
+			"Take this pitchfork. If the Reeves will not guard us, we guard ourselves. That is all I am saying. For now."]},
+		{"type": "kill", "goal": "Drive off the crows and wild boars", "targets": {"crow": 3, "wild_boar": 2}},
+		{"type": "collect", "goal": "Gather the ruined cabbages for the pigs", "item": "cabbage", "count": 3, "at": [[255.0, 395.0]]},
+		{"type": "talk", "goal": "Report to Odo", "npc": "odo", "pages": [
+			"Fields safe, and nobody asked a Reeve for permission. Feels good, does it not?",
+			"Marta wants a word with you. Something about the tithe wagon at the north gate."]},
+	]},
+	{"id": "mb_seed", "title": "The Seed Grain", "village": "millbrook", "giver": "elder", "reward": {"xp": 0.0, "item": "", "loot": {"zone": "Millbrook", "rank": "elite"}}, "steps": [
+		{"type": "talk", "goal": "Speak with Elder Marta", "npc": "elder", "pages": [
+			"The tithe wagon stands at the north gate, with our seed sacks on it. Without them Millbrook starves by spring.",
+			"Take the sacks back. Quietly, no bloodshed. Reeve Slade's men are watching the road. Do not be seen."]},
+		{"type": "sneak", "goal": "Sneak to the tithe wagon, unseen", "to": [235.0, 372.0], "radius": 3.0,
+			"watchers": [{"at": [227.0, 376.0], "radius": 6.0}, {"at": [244.0, 380.0], "radius": 6.0}]},
+		{"type": "cutscene", "goal": "Captain Edric Vane", "speaker": "Captain Edric Vane", "pages": [
+			"Hold. You, with the sack in your hand.",
+			"...",
+			"The wagon was counted at forty sacks. I count forty-one. Take the extra one, it is a mistake.",
+			"He turns his back and studies the sky, very closely."]},
+		{"type": "talk", "goal": "Bring the seed grain to Elder Marta", "npc": "elder", "pages": [
+			"Forty-one? An honest-looking captain, in that coat? Strange. Then the Crown is not all Slade.",
+			"Millbrook has seed. Thank you. You have done what I could not."]},
+	]},
+	{"id": "mb_seal", "title": "The First Seal", "village": "millbrook", "giver": "elder", "reward": {"xp": 0.0, "item": "", "loot": {"zone": "Millbrook", "rank": "elite"}}, "steps": [
+		{"type": "talk", "goal": "Come to Elder Marta's table", "npc": "elder", "pages": [
+			"I have written the Four Seals Petition. Give back the seed grain, end the Hard Tithe, return the sons of the Levy.",
+			"I seal it with Millbrook's wheat seal. Alone, the king hangs us. Four villages together, he has to listen.",
+			"Take it to Headwoman Brenna in Hollowmere. And Nan has something to tell you before you go."]},
+		{"type": "talk", "goal": "Hear Old Nan Hollis", "npc": "nan", "pages": [
+			"Take this salve for the road. My sister Agna lives in Hollowmere. She will give you a bed.",
+			"Tobin's brother Will was taken in the Levy. Tobin will beg to come. He is small, but he never stops. Look after him."]},
+		{"type": "talk", "goal": "Say goodbye to Tobin", "npc": "tobin", "pages": [
+			"Please. I just want to see him. I will not be any trouble. Well. Not much trouble.",
+			"Hollowmere, then. Follow the road east, past the fields. I will be right behind you!"]},
+	]},
+]
 
 ## Dev test chain using every step type; not active unless QuestLog.use_chains(WorldData.QUEST_TEST) is called.
 const QUEST_TEST := [[

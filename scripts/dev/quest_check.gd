@@ -95,7 +95,7 @@ func _init() -> void:
 	root.add_child(l)
 	l.setup(null, true)
 	l.load_data(2)
-	ok(l.step == 2 and cur(l) == "Return to Elder Maren in Millbrook", "legacy int save")
+	ok(l.step == 2 and cur(l) == "Return to Elder Marta in Millbrook", "legacy int save")
 	var sig := []
 	l.progressed.connect(func(s): sig.append(s))
 	ok(l.talk() == false or true, "talk ok headless")
@@ -106,5 +106,33 @@ func _init() -> void:
 	l.start(0); l.talk(); l.next_page(); l.next_page(); l.next_page()
 	l.report_kill("thornback"); l.report_kill("mirefang")
 	ok(l.step == 2, "legacy kill by id")
+	# Q2.1 Millbrook chain: play every step to the end
+	var m := QuestLog.new()
+	root.add_child(m)
+	m.setup(null, true)
+	m.use_chains(WorldData.QUESTS)
+	var guard := 0
+	while not m.current().is_empty() and guard < 100:
+		guard += 1
+		var st := m.current()
+		match String(st["type"]):
+			"talk", "cutscene":
+				m.talk()
+				for i in (st["pages"] as Array).size():
+					m.next_page()
+			"kill":
+				for k in st["targets"]:
+					for i in int(st["targets"][k]):
+						m.report_kill(String(k))
+			"collect":
+				for i in int(st["count"]):
+					m.report_collect(String(st["item"]))
+			"escort":
+				m.update_positions(Vector3(0, 0, 0), m._v3(st["to"]))
+			"sneak":
+				m.update_positions(m._v3(st["to"]))
+			"reach":
+				m.update_positions(m._v3(st["at"]))
+	ok(m.done == ["mb_stranger", "mb_rats", "mb_scarecrow", "mb_seed", "mb_seal"], "millbrook chain completes: " + str(m.done) + " guard " + str(guard))
 	print("RESULT: ", "PASS" if fails == 0 else "FAIL %d" % fails)
 	quit(fails)

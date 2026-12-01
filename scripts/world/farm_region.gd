@@ -147,7 +147,7 @@ func _process(delta: float) -> void:
 			"Please, drive them off before there's nothing left.", "I'll stop them", _accept_quest)
 	elif stage == Stage.SAVED and near_farmer and not _dialog.visible:
 		_open_dialog("Farmer Brannoc", "You did it… the fires are dying down. I'd have lost everything.\n\n" +
-			"But raiders this far south? Something is stirring. Take the east road to Millbrook and tell Elder Maren " +
+			"But raiders this far south? Something is stirring. Take the east road to Millbrook and tell Elder Marta " +
 			"what happened here. She'll know what to do.", "To Millbrook", _complete)
 
 

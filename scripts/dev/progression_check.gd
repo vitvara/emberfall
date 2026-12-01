@@ -18,6 +18,7 @@ func _init() -> void:
 	_check_reference_stats()
 	_check_full_set_identity()
 	_check_xp_and_mitigation()
+	_check_monster_roster()
 
 	if failures.is_empty():
 		print("PROGRESSION CHECK: PASS")
@@ -85,3 +86,12 @@ func _check_xp_and_mitigation() -> void:
 		var m: float = Prog.mitigation(armor, float(L))
 		if not (absf(m - 0.5) < 1e-9):
 			_fail("mitigation(4000*P(%d), %d) = %s, want 0.5" % [L, L, m])
+
+
+## Every WorldData.MONSTERS entry must resolve to real mob numbers (rank and archetype keys valid).
+func _check_monster_roster() -> void:
+	for id in WorldData.MONSTERS.keys():
+		var m: Dictionary = WorldData.MONSTERS[id]
+		var stats: Dictionary = Prog.mob(float(m["level_min"]), m["rank"], m["archetype"])
+		if stats.is_empty():
+			_fail("monster %s: mob() returned empty" % id)

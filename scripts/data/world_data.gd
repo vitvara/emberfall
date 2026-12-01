@@ -117,3 +117,47 @@ const ZONES := [
 		],
 	},
 ]
+
+
+## Monster roster (GEAR_PROGRESSION.md §6, Prologue zones). Key = snake_case id.
+##   name, zone (zone id), level_min/level_max (inclusive), rank (progression.gd RANK keys: "normal" | "elite" |
+##   "miniboss" | "dungeon_boss"; the doc's "mini-boss" is "miniboss"), archetype (progression.gd ARCHETYPE keys:
+##   "balanced" | "swarm" | "brute" | "caster"), model ("M1".."M10", or "humanoid+M10" for a humanoid in the kit).
+## Feed the numbers to Progression.mob(level_min, rank, archetype).
+const MONSTERS := {
+	"giant_rat": {"name": "Giant rat", "zone": "millbrook", "level_min": 1, "level_max": 2,
+		"rank": "normal", "archetype": "swarm", "model": "M1"},
+	"rat_queen": {"name": "Rat Queen", "zone": "millbrook", "level_min": 3, "level_max": 3,
+		"rank": "elite", "archetype": "swarm", "model": "M1"},
+	"crow": {"name": "Crow", "zone": "millbrook", "level_min": 1, "level_max": 2,
+		"rank": "normal", "archetype": "swarm", "model": "M2"},
+	"wild_boar": {"name": "Wild boar", "zone": "millbrook", "level_min": 2, "level_max": 3,
+		"rank": "normal", "archetype": "brute", "model": "M3"},
+	"grey_wolf": {"name": "Grey wolf", "zone": "hollowmere", "level_min": 3, "level_max": 5,
+		"rank": "normal", "archetype": "balanced", "model": "M4"},
+	"old_greymuzzle": {"name": "Old Greymuzzle", "zone": "hollowmere", "level_min": 5, "level_max": 5,
+		"rank": "miniboss", "archetype": "balanced", "model": "M4"},
+	"black_reeve_guard": {"name": "Black Reeve guard", "zone": "hollowmere", "level_min": 4, "level_max": 5,
+		"rank": "normal", "archetype": "balanced", "model": "humanoid+M10"},
+	"sergeant_garrick_slade": {"name": "Sergeant Garrick Slade", "zone": "hollowmere", "level_min": 5, "level_max": 5,
+		"rank": "elite", "archetype": "balanced", "model": "humanoid+M10"},
+	"forest_spider": {"name": "Forest spider", "zone": "emberleaf", "level_min": 5, "level_max": 7,
+		"rank": "normal", "archetype": "swarm", "model": "M5"},
+	"broodmother": {"name": "Broodmother", "zone": "emberleaf", "level_min": 7, "level_max": 7,
+		"rank": "elite", "archetype": "swarm", "model": "M5"},
+	"pumpkin_boar": {"name": "Pumpkin boar", "zone": "emberleaf", "level_min": 6, "level_max": 6,
+		"rank": "elite", "archetype": "brute", "model": "M3"},
+	"black_reeve_raider": {"name": "Black Reeve raider", "zone": "emberleaf", "level_min": 6, "level_max": 7,
+		"rank": "normal", "archetype": "balanced", "model": "humanoid+M10"},
+	"wild_wisp": {"name": "Wild wisp", "zone": "glimmerwood", "level_min": 7, "level_max": 8,
+		"rank": "normal", "archetype": "caster", "model": "M6"},
+	"crystal_wraith": {"name": "Crystal wraith", "zone": "glimmerwood", "level_min": 8, "level_max": 9,
+		"rank": "normal", "archetype": "caster", "model": "M7"},
+	"crystal_wraith_elite": {"name": "Crystal wraith (elite)", "zone": "glimmerwood", "level_min": 8, "level_max": 9,
+		"rank": "elite", "archetype": "caster", "model": "M7"},
+}
+
+
+## One roster entry by id (snake_case key of MONSTERS); empty Dictionary if unknown.
+static func monster(id: String) -> Dictionary:
+	return MONSTERS.get(id, {})

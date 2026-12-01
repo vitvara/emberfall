@@ -675,6 +675,10 @@ def main():
         ob = build_body(kind, cfg, args)
         arm, B = build_armature(cfg["rig"], kind)
         skin(ob, arm, B, cfg["rig"])
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import rat_paint
+        if kind in rat_paint.PALETTES:                      # A1.2: painted fur atlas replaces the flat slots
+            rat_paint.paint(ob, rat_paint.PALETTES[kind])
         tris = len(ob.data.polygons)
         path = os.path.join(OUT, kind, "%s.glb" % kind)
         export(path, ob, arm)

@@ -596,6 +596,55 @@ func _start_dedicated() -> void:
 	Net.chat_received.connect(func(f: String, t: String, _c: Color): print("[chat] %s: %s" % [f, t]))
 
 
+# ------------------------------------------------------------------ bench
+
+## Dev: --bench[=<seconds>] (with --prologue=<class> --at=<place>): wait BENCH_WARM s after the world has loaded,
+## sample every frame for <seconds> (default 15), print one [bench] line (avg / 1%-low fps, frame ms, draws,
+## objects, tris, process ms, nodes) and quit. Engine.max_fps is lifted so the numbers are not capped at 60.
+const BENCH_WARM := 8.0
+var _bench := {}
+
+
+func _bench_tick(delta: float) -> void:
+	if _bench.is_empty():
+		Engine.max_fps = 0
+		_bench = {"t": -BENCH_WARM, "ms": [], "draws": 0, "objs": 0, "tris": 0, "proc": 0.0, "n": 0, "rcpu": 0.0, "rgpu": 0.0}
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	if hub.prologue != null and hub.prologue.pending() > 0:
+		_bench["t"] = -BENCH_WARM   # (the warm-up starts once every village is built)
+		return
+	_bench["t"] = float(_bench["t"]) + delta
+	if float(_bench["t"]) < 0.0:
+		return
+	(_bench["ms"] as Array).append(delta * 1000.0)
+	_bench["draws"] = int(_bench["draws"]) + RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+	_bench["objs"] = int(_bench["objs"]) + RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
+	_bench["tris"] = int(_bench["tris"]) + RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+	_bench["proc"] = float(_bench["proc"]) + Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	_bench["rcpu"] = float(_bench["rcpu"]) + RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid()) \
+		+ RenderingServer.get_frame_setup_time_cpu()
+	_bench["rgpu"] = float(_bench["rgpu"]) + RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
+	_bench["n"] = int(_bench["n"]) + 1
+	var dur := float(_args["bench"]) if String(_args["bench"]) != "true" else 15.0
+	if float(_bench["t"]) < dur:
+		return
+	var ms: Array = _bench["ms"]
+	var n := int(_bench["n"])
+	var total := 0.0
+	for m in ms:
+		total += float(m)
+	ms.sort()
+	var worst: Array = ms.slice(int(ms.size() * 0.99))
+	var wt := 0.0
+	for m in worst:
+		wt += float(m)
+	print("[bench] %s fps avg %.1f low1%% %.1f | frame %.2fms | draws %d objects %d tris %dk | process %.2fms | render cpu %.2fms gpu %.2fms | nodes %d" % [
+		String(_args.get("at", "?")), 1000.0 * n / total, 1000.0 * worst.size() / maxf(wt, 0.001), total / n,
+		int(_bench["draws"]) / n, int(_bench["objs"]) / n, int(_bench["tris"]) / n / 1000, float(_bench["proc"]) / n,
+		float(_bench["rcpu"]) / n, float(_bench["rgpu"]) / n, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))])
+	get_tree().quit()
+
+
 # ------------------------------------------------------------------ loop
 
 var _shot_path := ""
@@ -641,11 +690,18 @@ func _process(delta: float) -> void:
 			_debug_t = 2.0
 			# (to tell GPU-bound from CPU-bound, compare --resolution 1600x900 with 640x360: Metal reports no
 			# GPU time here)
-			print("[perf] fps=%d draws=%d tris=%dk objects=%d scale=%.2f %s" % [Engine.get_frames_per_second(),
+			print("[perf] fps=%d draws=%d tris=%dk objects=%d scale=%.2f %s | process=%.1fms physics=%.1fms nodes=%d vram=%dMB" % [
+				Engine.get_frames_per_second(),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000,
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
-				get_window().scaling_3d_scale, RenderingServer.get_current_rendering_driver_name()])
+				get_window().scaling_3d_scale, RenderingServer.get_current_rendering_driver_name(),
+				Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+				Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+				int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+				int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)])
+	if _args.has("bench") and hub != null and hub.loaded:
+		_bench_tick(delta)
 	if _args.has("quit-at") and _clock >= float(_args["quit-at"]):
 		get_tree().quit()
 	if _args.has("clean") and hub != null and hub.loaded and not _cleaned:   # (dev: no UI, for clips)
@@ -1359,6 +1415,11 @@ func _dev_flags() -> void:
 		# Dev: --perfoff=fx,shadow,terrain,glow switches parts off to see what costs frame time
 		var off: PackedStringArray = String(args["perfoff"]).split(",")
 		get_tree().create_timer(0.5).timeout.connect(func():
+			if "folk" in off and hub.prologue != null:
+				hub.prologue.folk_off = true   # (no townsfolk Units: they are freed and never spawn)
+			if "worksites" in off:
+				for n in get_tree().root.find_children("WorkSites", "Node3D", true, false):
+					(n as Node3D).visible = false
 			if "fx" in off:
 				for e in get_tree().root.find_children("*", "GPUParticles3D", true, false):
 					e.visible = false

@@ -37,6 +37,7 @@ var _strollers: Array = []   # Strollers, one per village
 var _plan := {}            # the village being built: its work sites (WorkSites.plan)
 var _ambient: Array = []   # townsfolk (VillageFolk): {def, spot, look, unit}, made only while the hero is near
 var _amb_t := 0.0
+var folk_off := false     # (dev --perfoff=folk: no townsfolk Units at all)
 const AMB_NEAR := 50.0   # townsfolk exist only this close to the hero (cheaper than the 70 m before)
 const AMB_FAR := 65.0
 const AMB_SHADOW := 25.0 # beyond this their shadows are off
@@ -1383,6 +1384,12 @@ func _fill_quiet_cells(v: Dictionary, folk: Array, names: Dictionary, taken: Arr
 
 
 func _tick_ambient(delta: float) -> void:
+	if folk_off:
+		for a in _ambient:
+			if a["unit"] != null and is_instance_valid(a["unit"]):
+				(a["unit"] as Node).queue_free()
+			a["unit"] = null
+		return
 	for a in _ambient:   # (a walker's Unit follows its simulation every frame)
 		var sm: Variant = a["sim"]
 		if sm == null:

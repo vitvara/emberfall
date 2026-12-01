@@ -917,6 +917,13 @@ static func _library() -> AnimationLibrary:
 					a.loop_mode = Animation.LOOP_LINEAR
 				_anim_lib.add_animation(n, a)
 			src.free()
+		# One-shot twins of the looping clips: a looped clip in a OneShot never finishes (frozen pose)
+		for n in _anim_lib.get_animation_list():
+			var la := _anim_lib.get_animation(n)
+			if la.loop_mode != Animation.LOOP_NONE and not n.ends_with("_Once"):
+				var once := la.duplicate() as Animation
+				once.loop_mode = Animation.LOOP_NONE
+				_anim_lib.add_animation(n + "_Once", once)
 		# Locomotion inputs whose clip is missing (library 2 not installed) fall back to Idle
 		for n in LOCO:
 			if not _anim_lib.has_animation(n):
@@ -943,6 +950,8 @@ func play_loop(nm: String, speed := 1.0) -> void:
 func play_once(nm: String, speed := 1.0, upper := false) -> void:
 	var k := "up" if upper else "full"
 	var other := "full" if upper else "up"
+	if _anim_lib.has_animation(nm + "_Once"):
+		nm += "_Once"   # never feed a looping clip to a one-shot
 	tree.set("parameters/os_%s/request" % other, AnimationNodeOneShot.ONE_SHOT_REQUEST_FADE_OUT)
 	(_bt.get_node("act_" + k) as AnimationNodeAnimation).animation = nm
 	tree.set("parameters/act_speed_%s/scale" % k, speed)
@@ -955,6 +964,8 @@ func stop_once() -> void:
 
 
 func clip_length(nm: String) -> float:
+	if _anim_lib.has_animation(nm + "_Once"):
+		nm += "_Once"
 	var a := tree.get_animation(nm)
 	return a.length if a != null else 1.0
 

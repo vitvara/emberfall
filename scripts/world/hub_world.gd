@@ -59,6 +59,8 @@ var world_map: WorldMap        # M: the island map; also the minimap in the corn
 var map_open := false
 var inventory_ui: InventoryUI   # I: equipment and bag
 var inv_open := false
+var char_open := false
+var character_ui: CharacterUI   # C: level, stats, gear score
 var dialog_open := false       # a quest dialog is open (the hero stands still)
 var _title: Label
 var _zone := ""
@@ -219,6 +221,9 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	inventory_ui = InventoryUI.new()
 	add_child(inventory_ui)
 	inventory_ui.setup(self)
+	character_ui = CharacterUI.new()
+	add_child(character_ui)
+	character_ui.setup(self)
 	player = Unit.new()
 	player.world = self
 	player.is_player = true
@@ -776,7 +781,7 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	var d := minf(delta, 0.1)
-	controller.blocked = _entering or ui_blocked or dialog_open or map_open or inv_open
+	controller.blocked = _entering or ui_blocked or dialog_open or map_open or inv_open or char_open
 	tick(d)  # RaidWorld loop: the hero (via its controller), dummies, auras, projectiles, ground zones
 	_tick_dummies(d)
 	_tick_zone(d)

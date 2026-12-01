@@ -215,6 +215,9 @@ func _on_ground_mode(t: String) -> void:
 
 
 func _toggle_sheet() -> void:
+	if world != null and "character_ui" in world and world.character_ui != null:   # (C5.1: the character window)
+		world.character_ui.toggle()
+		return
 	if sheet and is_instance_valid(sheet):
 		sheet.visible = not sheet.visible
 
@@ -257,7 +260,7 @@ func bind(w, ctrl) -> void:
 	world.message.connect(_on_message)
 	world.fight_ended.connect(_on_fight_ended)
 	controller.error_message.connect(_on_error)
-	controller.toggle_character_sheet.connect(func(): sheet.visible = not sheet.visible)
+	controller.toggle_character_sheet.connect(_toggle_sheet)
 	_build_chat()
 	_build_vote_panel()
 	_build_game_menu()

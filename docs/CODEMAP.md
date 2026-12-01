@@ -49,6 +49,7 @@ Design docs: `docs/GEAR_PROGRESSION.md` (formulas §1–§6, phases §8), `docs/
 | File | Lines | What |
 |---|---|---|
 | `scripts/ui/inventory_ui.gd` (338) | 25–165 | setup, toggle (I), `_build` |
+| `scripts/ui/character_ui.gd` (~135) | all | C window: `text_for` (level, XP, stats, armour, gear score, effective level), opened by HUD `_toggle_sheet` |
 | | 246–336 | `_refresh`, `_on_click`, `_can_drop`, `_on_drop` |
 | `scripts/ui/item_slot.gd` (343) | 25–29 | `set_item` |
 | | 76–103 | `_make_custom_tooltip` |

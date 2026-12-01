@@ -195,6 +195,19 @@ static func gear_score(worn: Array) -> float:
 	return num / den if den > 0.0 else 0.0
 
 
+## Hero power relative to the reference hero of his level (1.0 = a full on-level rare set): the primary stats
+## (str, agi, int, sta, spi) of hero_stats over those of reference_stats.
+static func hero_power_ratio(cid: String, level: float, worn: Array) -> float:
+	var h := hero_stats(cid, level, worn)
+	var r := reference_stats(cid, level)
+	var hs := 0.0
+	var rs := 0.0
+	for k in ["str", "agi", "int", "sta", "spi"]:
+		hs += float(h[k])
+		rs += float(r[k])
+	return hs / rs if rs > 0.0 else 1.0
+
+
 ## The level a hero plays at: level + log(power ratio) / log(G). Ratio = hero power / reference power.
 static func effective_level(level: float, hero_power_ratio: float) -> float:
 	return level + log(hero_power_ratio) / log(G)

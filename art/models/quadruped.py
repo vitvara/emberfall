@@ -3,7 +3,7 @@
 Run:  blender -b --python-exit-code 1 -P art/models/quadruped.py -- rat [--src <Rat.obj or OBJ-*.zip>]
 Writes assets/models/quaternius/monsters/<kind>/<kind>.glb (git-ignored: built from a pack mesh) and
 previews art/out/<kind>_body/<kind>_{34,side,pose,bones}.png (pose = bite test of the weights, bones = x-ray).
-Rest pose only, no clips yet (A1.3 adds them).
+Clips idle / run / bite / die (A1.3) come from quadruped_anims.py, built from the same params.
 
 Source: the rat is Rat.obj from the OBJ animal pack (~/Downloads/OBJ-*.zip, see reports/a0_pack_search.md),
 read straight from the zip, never copied into the repo. prep_rat reshapes it in raw units (straight tail with
@@ -28,7 +28,10 @@ Skeleton params (QUADRUPEDS[kind]["rig"]); a boar or a wolf is another dict, sam
           carpal / -tarsal) and foot (toes). Front legs hang off the chest, hind legs off the hips.
   tail    base (y, z), length (total), pitch = one angle per bone (deg from horizontal-backward, + = up);
           the bone count is len(pitch). Tail skin is weighted along the chain, not by bone heat.
-Bones: root, hips, spine_1.., chest, neck, head, jaw, {front,hind}_{upper,lower,cannon,foot}.{L,R}, tail_1..
+  ears    optional: root, tip (x, y, z) of the left ear (mirrored); bones ear.L/.R on the head. A loose
+          mesh island lying along an ear bone is weighted to it whole (twitches), the rest never is.
+Bones: root, hips, spine_1.., chest, neck, head, jaw, ear.L/.R, {front,hind}_{upper,lower,cannon,foot}.{L,R},
+tail_1..
 """
 import glob
 import math
@@ -40,6 +43,9 @@ import zipfile
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import quadruped_anims  # noqa: E402  (clips: idle, run, bite, die)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, "assets", "models", "quaternius", "monsters")
@@ -65,7 +71,9 @@ QUADRUPEDS = {
                          "bones": [(0.16, 39), (0.19, -65), (0.175, 59), (0.072, 82)]},
             },
             "tail": {"base": (0.46, 0.19), "length": 0.775, "pitch": [-48, -12, 4, 14, 22]},
+            "ears": {"root": (0.085, -0.235, 0.375), "tip": (0.13, -0.195, 0.58)},
         },
+        "anim": {},                     # overrides for quadruped_anims.STYLE (none: the rat is the default)
     },
 }
 
@@ -108,6 +116,11 @@ def skeleton_points(R):
     j = R["jaw"]
     jp = Vector((0, j["pivot"][0], j["pivot"][1]))
     B["jaw"] = (jp, jp + _fwd(j["pitch"]) * j["length"], "head")
+    if "ears" in R:
+        for side, sx in (("L", 1), ("R", -1)):
+            e = R["ears"]
+            B["ear." + side] = (Vector((e["root"][0] * sx, e["root"][1], e["root"][2])),
+                                Vector((e["tip"][0] * sx, e["tip"][1], e["tip"][2])), "head")
     for leg, L in R["legs"].items():
         for side, sx in (("L", 1), ("R", -1)):
             p = Vector((L["root"][0] * sx, L["root"][1], L["root"][2]))
@@ -449,6 +462,25 @@ def _seg_t(p, a, b):
     return max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
 
 
+def _islands(me):
+    """Connected vertex sets of a mesh."""
+    par = list(range(len(me.vertices)))
+
+    def find(i):
+        while par[i] != i:
+            par[i] = par[par[i]]
+            i = par[i]
+        return i
+    for e in me.edges:
+        a, b = find(e.vertices[0]), find(e.vertices[1])
+        if a != b:
+            par[a] = b
+    out = {}
+    for i in range(len(par)):
+        out.setdefault(find(i), []).append(i)
+    return list(out.values())
+
+
 def skin(ob, arm, B, R):
     for o in bpy.context.selected_objects:
         o.select_set(False)
@@ -473,6 +505,14 @@ def skin(ob, arm, B, R):
     jtip = B["jaw"][1]
     head_y = B["head"][0].y
     teeth_v = {vi for p in me.polygons if p.material_index in rigid for vi in p.vertices}
+    ear_v = {}
+    for side in ("L", "R"):
+        if "ear." + side in B:
+            a, b, _ = B["ear." + side]
+            for isl in _islands(me):
+                if len(isl) < 200 and all((a.lerp(b, _seg_t(me.vertices[i].co, a, b)) - me.vertices[i].co).length
+                                          < 0.07 for i in isl):
+                    ear_v.update({i: "ear." + side for i in isl})
     mouth_v = {vi for p in me.polygons if me.materials[p.material_index].name.endswith("_mouth") for vi in p.vertices}
     for v in me.vertices:
         co = v.co
@@ -519,14 +559,21 @@ def skin(ob, arm, B, R):
             else:
                 k = 1.0 - _smooth(co.z, mz - 0.008, mz + 0.008)
             k *= _smooth(-co.y, -(jp_y + 0.01), -(jp_y - 0.02))
-            if v.index in mouth_v:
+            if v.index in mouth_v:                          # the mouth lining is rigid: head or jaw
                 k = 1.0 if co.z < mz else 0.0
+                w = {"head": 1.0}
             if k > 0:
                 hs = sum(x for x in w.values()) or 1.0
                 w = {kk: x / hs * (1 - k) for kk, x in w.items()}
                 w["jaw"] = w.get("jaw", 0) + k
             elif co.y < jp_y - 0.02:
                 w.pop("jaw", None)
+        # ears: their whole island rides the ear bone; no ear weight anywhere else
+        if v.index in ear_v:
+            w = {ear_v[v.index]: 1.0}
+        else:
+            for k in [k for k in w if k.startswith("ear.")]:
+                del w[k]
         # loose parts the bone heat missed: the nearest bone
         if not w:
             near = min((n for n in B if n != "root"), key=lambda n: (B[n][0].lerp(B[n][1], _seg_t(co, B[n][0], B[n][1])) - co).length)
@@ -551,7 +598,8 @@ def export(path, ob, arm):
     arm.select_set(True)
     ob.select_set(True)
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_skins=True,
-                              export_animations=False, export_apply=False, export_yup=True)
+                              export_animations=True, export_animation_mode="ACTIONS",
+                              export_anim_slide_to_zero=False, export_apply=False, export_yup=True)
 
 
 def _bone_sticks(B):
@@ -678,16 +726,25 @@ def main():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import rat_paint
         if kind in rat_paint.PALETTES:                      # A1.2: painted fur atlas replaces the flat slots
+            eye = [ob.data.materials[p.material_index].name.endswith("_eye") for p in ob.data.polygons]
             rat_paint.paint(ob, rat_paint.PALETTES[kind])
+            for p, e in zip(ob.data.polygons, eye):         # paint() loses the eye slot (materials.clear()
+                p.material_index = 1 if e else 0            # resets indices): put the eye gems back on it
+        clips = quadruped_anims.build_clips(arm, ob, cfg["rig"], B, cfg.get("anim"))
         tris = len(ob.data.polygons)
         path = os.path.join(OUT, kind, "%s.glb" % kind)
         export(path, ob, arm)
+        print("[quadruped] clips: " + ", ".join("%s %.2fs" % (a.name, a.frame_range[1] / 30.0) for a in clips))
         dims = ob.dimensions
         print("[quadruped] %s: %d tris, %d bones, %.2f x %.2f x %.2f m -> %s" % (
             kind, tris, len(arm.data.bones), dims.x, dims.y, dims.z, path))
         if "nopreview" not in args:
+            quadruped_anims.clear_pose(arm)
             for p in previews(kind, ob, arm, B):
                 print("[quadruped] preview", p)
+        if "noanimsheet" not in args:
+            for p in quadruped_anims.contact_sheet(kind, ob, arm, clips, os.path.join(PREVIEW, "%s_anims" % kind)):
+                print("[quadruped] anim preview", p)
 
 
 if __name__ == "__main__":

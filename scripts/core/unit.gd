@@ -15,6 +15,7 @@ var class_id := ""
 var role := ""
 var team := "party"
 var is_player := false
+var appearance := {}       # heroes: {race, sex} (Races); {} = the local player's (Races.player) or the class look
 var is_boss := false
 var resource_type := "none"
 var color := Color.WHITE
@@ -107,7 +108,10 @@ func setup_class(cid: String, display_name: String) -> void:
 		"rage":
 			max_resource = 100.0
 			resource = 0.0
-	model = Models.make_hero(cid, color)
+	var hero: Dictionary = appearance if not appearance.is_empty() else (Races.player if is_player else {})
+	# (the player: what they wear, even nothing; others: their class's starter outfit, as pieces aren't synced)
+	var worn: Dictionary = Wardrobe.look() if is_player and (not hero.is_empty() or Wardrobe.dressed()) else {}
+	model = Models.make_hero(cid, color, worn, hero)
 	add_child(model)
 	_make_nameplate(1.25 + 1.0)
 

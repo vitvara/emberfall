@@ -26,3 +26,12 @@ static func _texture(kind: String) -> Texture2D:
 	if not _tex.has(kind):
 		_tex[kind] = load("res://assets/ui/cursors/%s.png" % kind)
 	return _tex[kind]
+
+
+## Quitting: the system cursors back (the display server keeps a custom cursor's texture until then, past
+## the renderer: leaked textures at exit).
+static func release() -> void:
+	Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
+	Input.set_custom_mouse_cursor(null, Input.CURSOR_POINTING_HAND)
+	_kind = ""
+	_tex.clear()

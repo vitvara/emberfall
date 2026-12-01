@@ -190,6 +190,8 @@ def leaves(n, rng, count, size, colors):
 # ------------------------------------------------------------------ colour
 
 def hexc(h):
+    if not isinstance(h, str):   # (already a colour)
+        return np.array(h, np.float32)
     h = h.lstrip("#")
     return np.array([int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)], np.float32)
 

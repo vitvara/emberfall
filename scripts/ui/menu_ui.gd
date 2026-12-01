@@ -21,6 +21,7 @@ signal quit_requested
 signal rejoin_requested
 signal hub_requested  # close the overlay and walk the open world again
 signal preview_changed(class_id: String)   # the hero to stand in 3D ("" = none)
+signal preview_weight(weight: float)       # the create screen's build slider moved (main reshapes the hero, no rebuild)
 signal view_changed(view: String)          # "login" | "hero" | "" (main frames the menu camera)
 
 const CONFIG_PATH := "user://client.cfg"
@@ -74,6 +75,17 @@ var confirm_box: PanelContainer
 var confirm_label: Label
 # character create
 var create_class := "warden"
+var create_race := "human"
+var create_sex := "Male"
+var race_btns := {}
+var sex_btns := {}
+var create_look := {}            # the new hero's Appearance (hair, eyes, skin, details, build)
+var _info_box: VBoxContainer     # create: the class's story and skills (tab "Class")
+var _app_scroll: ScrollContainer # create: the appearance controls (tab "Appearance")
+var _app_box: VBoxContainer
+var _tab_btns := {}
+var info_race: Label
+var info_race_desc: Label
 var class_list: VBoxContainer
 var info_name: Label
 var info_role: Label
@@ -323,7 +335,7 @@ func _icon(cid: String, size: float) -> TextureRect:
 ## A framed, clickable row: class icon, a title and up to two lines under it.
 func _slot_button(cid: String, title: String, title_c: Color, lines: Array, selected: bool, cb: Callable) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, 78)
+	b.custom_minimum_size = Vector2(0, 70)
 	b.focus_mode = Control.FOCUS_NONE
 	var hi := Color(1, 0.85, 0.45) if selected else Color(0, 0, 0, 0)
 	b.add_theme_stylebox_override("normal", UITheme.slot(hi))
@@ -630,7 +642,8 @@ func _refresh_chars() -> void:
 		var cls: Dictionary = GameData.CLASSES.get(String(h["class"]), GameData.CLASSES["warden"])
 		var idx := i
 		chars_list.add_child(_slot_button(String(h["class"]), String(h["name"]), cls["color"],
-			[["%s  ·  %s" % [cls["name"], ROLE_NAMES.get(cls["role"], "")], UITheme.TEXT], [HOME.get_slice(",", 0), UITheme.GOLD_DIM]],
+			[["  ·  ".join(([Races.label(Races.of(h))] if not Races.of(h).is_empty() else []) + [cls["name"], ROLE_NAMES.get(cls["role"], "")]),
+				UITheme.TEXT], [HOME.get_slice(",", 0), UITheme.GOLD_DIM]],
 			i == sel, func(): _select(idx)))
 	var any := not chars.is_empty()
 	create_btn.disabled = chars.size() >= MAX_CHARS
@@ -643,7 +656,9 @@ func _refresh_chars() -> void:
 		var cls: Dictionary = GameData.CLASSES.get(String(h["class"]), {})
 		sel_name.text = String(h["name"])
 		sel_name.add_theme_color_override("font_color", cls.get("color", UITheme.GOLD))
-		sel_sub.text = "%s  ·  %s  ·  %s" % [cls.get("name", ""), ROLE_NAMES.get(cls.get("role", ""), ""), HOME]
+		var lk := Races.label(Races.of(h))
+		sel_sub.text = ("%s  ·  " % lk if lk != "" else "") + "%s  ·  %s  ·  %s" % [cls.get("name", ""),
+			ROLE_NAMES.get(cls.get("role", ""), ""), HOME]
 	else:
 		sel_name.text = ""
 		sel_sub.text = "Create a hero to begin."
@@ -754,7 +769,26 @@ func _build_create() -> void:
 	_anchor(lp, 0, 0, 0, 1, 40, 80, 420, -110)
 	L.add_child(lp)
 	var lv := _vbox(lp, 8)
-	var lt := UITheme.title("Class", 28)
+	# race and body, above the classes
+	for row in [["Race", Races.ORDER, race_btns, _pick_race], ["Body", Races.SEXES, sex_btns, _pick_sex]]:
+		var rt := UITheme.title(row[0], 22)
+		rt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lv.add_child(rt)
+		var hb := HBoxContainer.new()
+		hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		hb.add_theme_constant_override("separation", 6)
+		lv.add_child(hb)
+		for k in row[1]:
+			var b := Button.new()
+			b.text = Races.RACES[k]["name"] if Races.RACES.has(k) else ("Man" if k == "Male" else "Woman")
+			b.toggle_mode = true
+			b.focus_mode = Control.FOCUS_NONE
+			b.custom_minimum_size = Vector2(108, 40)
+			b.pressed.connect((row[3] as Callable).bind(k))
+			hb.add_child(b)
+			(row[2] as Dictionary)[k] = b
+	lv.add_child(UITheme.divider())
+	var lt := UITheme.title("Class", 24)
 	lt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lv.add_child(lt)
 	lv.add_child(UITheme.divider())
@@ -765,13 +799,42 @@ func _build_create() -> void:
 	var rp := PanelContainer.new()
 	_anchor(rp, 1, 0, 1, 1, -440, 80, -40, -110)
 	L.add_child(rp)
-	var rv := _vbox(rp, 8)
+	var rroot := _vbox(rp, 6)
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 6)
+	rroot.add_child(tabs)
+	for tk in ["Class", "Appearance"]:
+		var tb := Button.new()
+		tb.text = tk
+		tb.toggle_mode = true
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.custom_minimum_size = Vector2(160, 38)
+		tb.pressed.connect(_show_tab.bind(tk))
+		tabs.add_child(tb)
+		_tab_btns[tk] = tb
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 8)
+	rroot.add_child(rv)
+	_info_box = rv
+	_app_scroll = ScrollContainer.new()
+	_app_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_app_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rroot.add_child(_app_scroll)
+	_app_box = VBoxContainer.new()
+	_app_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_app_box.add_theme_constant_override("separation", 6)
+	_app_scroll.add_child(_app_box)
+	_show_tab("Class")
 	info_name = UITheme.title("", 34)
 	info_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rv.add_child(info_name)
 	info_role = UITheme.title("", 18, UITheme.GOLD_DIM)
 	info_role.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rv.add_child(info_role)
+	info_race = UITheme.title("", 18)
+	info_race.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rv.add_child(info_race)
 	rv.add_child(UITheme.divider())
 	info_desc = _text("", 17)
 	rv.add_child(info_desc)
@@ -779,6 +842,9 @@ func _build_create() -> void:
 	rv.add_child(sk)
 	info_skills = _text("", 16, UITheme.TEXT)
 	rv.add_child(info_skills)
+	rv.add_child(UITheme.divider())
+	info_race_desc = _text("", 15, UITheme.GOLD_DIM)
+	rv.add_child(info_race_desc)
 	# Name and Create, bottom centre
 	var c := VBoxContainer.new()
 	c.alignment = BoxContainer.ALIGNMENT_END
@@ -832,8 +898,184 @@ func _pick_class(cid: String) -> void:
 	for aid in c["abilities"]:
 		names.append("•  " + String(GameData.ABILITIES.get(aid, {}).get("name", aid)))
 	info_skills.text = "\n".join(names)
+	_refresh_look()
+
+
+func _pick_race(r: String) -> void:
+	var same := r == create_race
+	create_race = r
+	_reset_look(not same)
+	_refresh_look()
+
+
+func _pick_sex(s: String) -> void:
+	create_sex = s
+	_reset_look(false)
+	_refresh_look()
+
+
+# ------------------------------------------------------------------ appearance (create screen)
+
+func _show_tab(tab: String) -> void:
+	for k in _tab_btns:
+		(_tab_btns[k] as Button).button_pressed = k == tab
+		(_tab_btns[k] as Button).modulate = Color(1, 1, 1) if k == tab else Color(0.6, 0.57, 0.52)
+	_info_box.visible = tab == "Class"
+	_app_scroll.visible = tab == "Appearance"
 	if screens.has("create") and screens["create"].visible:
-		preview_changed.emit(cid)
+		view_changed.emit("hero_close" if tab == "Appearance" else "hero")   # (closer: faces and builds)
+	if tab == "Appearance":
+		_build_appearance()
+
+
+## A new race or body: its defaults, keeping what still applies (colours, details, build; the skin only on
+## the same race).
+func _reset_look(new_race: bool) -> void:
+	var keep := create_look.duplicate()
+	create_look = Appearance.defaults(create_race, create_sex)
+	if not keep.is_empty():
+		for k in ["hair_color", "eyes", "detail", "weight"] + ([] if new_race else ["skin"]):
+			create_look[k] = keep[k]
+	create_look = Appearance.clamp_look(create_look, create_race, create_sex)
+
+
+func _set_look(k: String, v) -> void:
+	create_look[k] = v
+	create_look = Appearance.clamp_look(create_look, create_race, create_sex)
+	_build_appearance()
+	preview_changed.emit(create_class)
+
+
+## The appearance controls, built for the race and body chosen (their hair styles and skin tones).
+func _build_appearance() -> void:
+	if _app_box == null or not _app_scroll.visible:
+		return
+	if create_look.is_empty():
+		_reset_look(true)
+	for c in _app_box.get_children():
+		c.queue_free()
+	var styles := Appearance.hair_styles(create_race, create_sex)
+	_app_box.add_child(_stepper("Hair", styles.map(func(h): return Appearance.HAIR_NAMES.get(h, h)), "hair"))
+	_app_box.add_child(_swatches("Hair colour", Appearance.HAIR_COLORS, "hair_color", 0.55))
+	if create_sex == "Male":
+		var bd := CheckButton.new()
+		bd.text = "Beard"
+		bd.focus_mode = Control.FOCUS_NONE
+		bd.button_pressed = int(create_look["beard"]) == 1
+		bd.toggled.connect(func(on): _set_look("beard", 1 if on else 0))
+		_app_box.add_child(bd)
+	_app_box.add_child(_swatches("Eyes", Appearance.EYE_COLORS, "eyes", 1.0))
+	_app_box.add_child(_swatches("Skin", Appearance.skins(create_race), "skin", 1.25))
+	_app_box.add_child(_stepper("Skin details", Appearance.DETAILS.map(func(d): return d[1]), "detail"))
+	_caption(_app_box, "Build")
+	var bh := HBoxContainer.new()
+	bh.add_theme_constant_override("separation", 8)
+	bh.add_child(_text("Slim", 14, UITheme.GOLD_DIM, false))
+	var sl := HSlider.new()
+	sl.min_value = -1.0
+	sl.max_value = 1.0
+	sl.step = 0.05
+	sl.value = float(create_look["weight"])
+	sl.focus_mode = Control.FOCUS_NONE
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.custom_minimum_size = Vector2(0, 30)
+	sl.value_changed.connect(func(v):
+		create_look["weight"] = v
+		preview_weight.emit(v))
+	bh.add_child(sl)
+	bh.add_child(_text("Heavy", 14, UITheme.GOLD_DIM, false))
+	_app_box.add_child(bh)
+	var rb := HBoxContainer.new()
+	rb.alignment = BoxContainer.ALIGNMENT_CENTER
+	rb.add_theme_constant_override("separation", 8)
+	rb.add_child(_button("Randomize", func():
+		create_look = Appearance.clamp_look(Appearance.random(create_race, create_sex), create_race, create_sex)
+		_build_appearance()
+		preview_changed.emit(create_class), 150, 38))
+	rb.add_child(_button("Reset", func():
+		create_look = Appearance.defaults(create_race, create_sex)
+		_build_appearance()
+		preview_changed.emit(create_class), 110, 38))
+	_app_box.add_child(rb)
+
+
+## A caption and a ◀ value ▶ row stepping through names (an index into the list, kept in create_look[k]).
+func _stepper(caption: String, names: Array, k: String) -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	_caption(v, caption)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	v.add_child(h)
+	var i := int(create_look[k])
+	h.add_child(_button("◀", func(): _set_look(k, posmod(i - 1, names.size())), 42, 34))
+	var l := _text(String(names[i]), 17, UITheme.GOLD, false)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(l)
+	h.add_child(_button("▶", func(): _set_look(k, posmod(i + 1, names.size())), 42, 34))
+	return v
+
+
+## A caption and a row of colour swatches ([name, colour] entries; shown at colour * show).
+func _swatches(caption: String, list: Array, k: String, show: float) -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	var i := int(create_look[k])
+	_caption(v, "%s: %s" % [caption, list[i][0]])
+	var f := HFlowContainer.new()
+	f.add_theme_constant_override("h_separation", 5)
+	f.add_theme_constant_override("v_separation", 5)
+	v.add_child(f)
+	for j in list.size():
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(30, 30)
+		b.focus_mode = Control.FOCUS_NONE
+		b.tooltip_text = String(list[j][0])
+		var c: Color = list[j][1]
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(c.r * show, c.g * show, c.b * show).clamp()
+		sb.set_corner_radius_all(4)
+		sb.set_border_width_all(3 if j == i else 1)
+		sb.border_color = UITheme.GOLD if j == i else Color(0, 0, 0, 0.7)
+		for st in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(st, sb)
+		var jj := j
+		b.pressed.connect(func(): _set_look(k, jj))
+		f.add_child(b)
+	return v
+
+
+## The race and body buttons, the race line and story, and the hero standing in 3D.
+func _refresh_look() -> void:
+	for d in [[race_btns, create_race], [sex_btns, create_sex]]:
+		for k in d[0]:
+			var b: Button = d[0][k]
+			b.button_pressed = k == d[1]
+			b.modulate = Color(1, 1, 1) if k == d[1] else Color(0.55, 0.52, 0.5)   # (the chosen one stands out)
+	if create_look.is_empty():
+		_reset_look(true)
+	_build_appearance()
+	var look := {"race": create_race, "sex": create_sex}
+	info_race.text = Races.label(look)
+	info_race.add_theme_color_override("font_color", Races.RACES[create_race]["color"])
+	var outfit := ""
+	if create_race == "human":
+		var st := Races.starter(create_class)
+		outfit = "\n\nStarts in the %s and %s." % [Items.get_item(st["chest"])["name"], Items.get_item(st["legs"])["name"]]
+	info_race_desc.text = String(Races.RACES[create_race]["desc"]) + outfit
+	if screens.has("create") and screens["create"].visible:
+		preview_changed.emit(create_class)
+
+
+## The look of the hero standing in the menu (main asks when it stands them).
+func preview_look() -> Dictionary:
+	if screens.has("create") and screens["create"].visible:
+		# (no helm on the create screen: the face being made shows)
+		return {"race": create_race, "sex": create_sex, "look": create_look.duplicate(), "no_helm": true}
+	if sel < chars.size():
+		return Races.of(chars[sel])
+	return {}
 
 
 func _create_hero() -> void:
@@ -851,7 +1093,8 @@ func _create_hero() -> void:
 			if String(h["name"]).to_lower() == nm.to_lower():
 				create_status.text = "You already have a hero called %s." % nm
 				return
-		list.append({"name": nm, "class": create_class})
+		list.append({"name": nm, "class": create_class, "race": create_race, "sex": create_sex,
+			"look": Appearance.encode(create_look)})
 		remember("offline_chars", list)
 		chars = list
 		sel = list.size() - 1
@@ -859,7 +1102,7 @@ func _create_hero() -> void:
 	else:
 		create_status.add_theme_color_override("font_color", UITheme.GOLD)
 		create_status.text = "Asking the realm..."
-		Net.request("create_char", [nm, create_class])
+		Net.request("create_char", [nm, create_class, create_race, create_sex, Appearance.encode(create_look)])
 
 
 ## A fantasy name from two syllables (Aelwyn, Brannoc, Ysolde...).

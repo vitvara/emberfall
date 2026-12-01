@@ -1,0 +1,182 @@
+# Task board: gear progression, monsters and the Prologue
+
+Every task from `docs/GEAR_PROGRESSION.md` (formulas, phases) and `docs/STORY.md` (the Prologue), with what
+it waits on (**Needs**) and what it frees (**Unblocks**). A task starts only when everything in its
+**Needs** is done.
+
+**Model:** H = Haiku, S = Sonnet, O = Opus (the cheapest model that can do it well; Opus for first-of-a-kind
+art, rigs, balance and networking). **You** = a decision only you can make.
+
+Status: ☐ to do · ◐ in progress · ☑ done
+
+**Live board:** Paca project **Emberfall (EMBE)** at http://localhost. Each task there is assigned to its model
+(members `haiku`, `sonnet`, `opus`; `admin` = you) and lists exactly what to **Read**, from
+[`docs/CODEMAP.md`](CODEMAP.md). Agents read only that, not the whole repository.
+
+---
+
+## Blockers before anything starts
+
+| ID | Blocker | Who | Why it blocks |
+|---|---|---|---|
+| **B0** | 114 uncommitted files on `environment-art` (the biome art, armour pieces, appearance). Commit them, then start this work on a **new branch** `progression` off that commit | You (I can do the commit if you say so) | New work on top would mix two features in one diff and make both hard to review or undo |
+| **B1** | Approve the formulas in `GEAR_PROGRESSION.md` §1–§4 (g = 1.15, the 55/45 split, TTK 8 s) | You | Every code and content task is built on these numbers |
+
+B0 and B1 block **every** task below.
+
+---
+
+## Lane 1: code core (one task at a time: they share `unit.gd`)
+
+| ID | Task | Model | Needs | Unblocks | Files | Done when |
+|---|---|---|---|---|---|---|
+| ☐ C0.1 | `Progression` formula module (§8 Phase 0) | S | B0, B1 | C0.2, C3.1 | new `scripts/data/progression.gd` | All functions in §8 P0 exist |
+| ☐ C0.2 | Check script: prints the tables, asserts level 20 = today's class stats | H | C0.1 | C1.1 | new `scripts/dev/progression_check.gd` | Tables match the doc; check passes |
+| ☐ C1.1 | `Unit.level` (default 20); `_compute_stats` uses `hero_stats` | S | C0.2 | C1.2, C1.3, C2.1 | `unit.gd` | Level 1 = 7% of today's stats; level 20 exact |
+| ☐ C1.2 | Scale flat `base` in `Unit.roll()` and absorbs by `P(level)` | S | C1.1 | C1.4, C2.5 | `unit.gd` | A level-1 auto attack does 7% of today's |
+| ☐ C1.3 | XP, level up (heal, banner), save level/XP in `client.cfg` | S | C1.1 | C2.4, C5.1, C5.2, Q1.3 | new `scripts/core/hero_progress.gd`, `main.gd`, `hud.gd` | Kill → XP → level up → restart keeps the level |
+| ☐ C1.4 | **Gate:** raid regression check (offline practice plays as before) | S | C1.2 | C2.1 | none (run and compare) | Same damage numbers in the raid as before C1.1 |
+| ☐ C2.1 | `setup_mob(level, rank, archetype)` + `Progression.mob` | S | C1.4 | C2.2, C2.3, C2.4, A1.7 | `unit.gd` | A level-5 elite has the §4 HP and hit |
+| ☐ C2.2 | Convert every hard-coded mob (place, world, farm regions, training dummy) | S | C2.1 | C4.1, D2 | `place_region.gd`, `world_region.gd`, `farm_region.gd`, `hub_world.gd` | No mob uses a raw HP number |
+| ☐ C2.3 | Armour mitigation by attacker level | S | C2.1 | C2.5 | `unit.gd` | On-level plate blocks ~60% at every level |
+| ☐ C2.4 | Nameplate level and colour by level gap | H | C2.1, C1.3 | none | `unit.gd` (nameplate) | Colours follow §8 P2 |
+| ☐ C2.5 | Headless balance test → `art/out/balance.csv` | **O** | C1.2, C2.3 | C2.6 | new `scenes/dev/balance_sim.tscn` + script | CSV for 5 classes × 5 levels × 4 ranks × 3 gaps |
+| ☐ C2.6 | **Gate: numbers frozen.** Calibrate D20 and constants to the CSV | **O** | C2.5 | D2, C4.1, MS1 | `progression.gd`, the doc | TTK/TTD within ±20% of §4 everywhere |
+
+## Lane 2: items and loot (can start after C0.1; joins Lane 1 at C3.3)
+
+| ID | Task | Model | Needs | Unblocks | Files | Done when |
+|---|---|---|---|---|---|---|
+| ☐ C3.1 | Items get `armor_type` and default `ilvl`; `Progression.item_stats` | S | C0.1 | C3.2, D1 | `items.gd`, `progression.gd` | Every item reports stats from the formula |
+| ☐ C3.2 | Item instances `"id@ilvl:rarity"` in the bag; old saves still load | S | C3.1 | C3.3, C3.4, C4.1, O1 | `wardrobe.gd` | An old `client.cfg` loads unchanged |
+| ☐ C3.3 | Equip/unequip → `Unit.refresh_gear()` | S | C3.2, C1.1 *(and after C2.3, same file)* | C3.5, C3.6, C5.1 | `unit.gd`, `wardrobe.gd` | Wearing Emberguard raises armour by the formula |
+| ☐ C3.4 | Who can wear what (plate / leather / cloth) + greyed-out items | H | C3.2 | none | `wardrobe.gd`, `inventory_ui.gd` | A cloth class can't equip plate |
+| ☐ C3.5 | Tooltips: ilvl, armour, stats, green/red compared with what's worn | S | C3.3 | MS2 | `item_slot.gd`, `inventory_ui.gd` | Tooltip numbers match the formula |
+| ☐ C3.6 | **Weapon slot** (W = 1.5): today there is none, weapons come with the class | S | C3.3 | A7.3 | `wardrobe.gd`, `items.gd`, `hero_rig.gd` | A weapon item changes stats and the held model |
+| ☐ C4.1 | Loot roll (§4 Loot) + zone item pool (existing items until D1) | S | C2.6, C2.2, C3.2 | C4.2, C4.3 | new `scripts/core/loot.gd` | A level-5 elite drops a level-6 piece |
+| ☐ C4.2 | Loot sparkle on the corpse, pick up with F, bag full = stays | S | C4.1 | MS2, MS3 | `world_region.gd` + regions, HUD | Pick-up lands in the bag and is saved |
+| ☐ C4.3 | Quest rewards are item instances | S | C4.1, Q1.1 | MS3 | `quest_log.gd` | A quest hands over a rolled item |
+| ☐ C5.1 | Character window (C): level, XP, stats, gear score, effective level | S | C3.3, C1.3 | MS2 | new `scripts/ui/character_ui.gd` | Numbers match `Progression` |
+| ☐ C5.2 | XP bar under the action bar | H | C1.3 | none | `hud.gd` | Fills and resets on level up |
+
+## Lane 3: story quests (independent; can start right after B0)
+
+| ID | Task | Model | Needs | Unblocks | Files | Done when |
+|---|---|---|---|---|---|---|
+| ☐ Q1.1 | `QuestLog` v2: several quests per village; steps talk / kill / collect / escort / sneak / cutscene; save progress | S | B0 | Q1.2, Q1.3, C4.3, Q2.1 | `quest_log.gd`, `world_data.gd` | A test chain with every step type plays and saves |
+| ☐ Q1.2 | NPC placement: named NPCs at spots in each prologue village | S | Q1.1 | Q2.1 | `prologue_world.gd` | NPCs stand in the village and can be talked to |
+| ☐ Q1.3 | Quest XP (§8 P1: 25% of a level per main quest) | H | Q1.1, C1.3 | MS3 | `quest_log.gd` | Finishing a quest gives the XP |
+| ☐ Q2.1 | Millbrook: 5 quests, NPC data and dialogue from `STORY.md` | S | Q1.1, Q1.2 | MS3 | `world_data.gd` | The Millbrook chain plays start to end |
+| ☐ Q2.2 | Hollowmere quests | S | Q2.1 | MS4 | same | Chain plays |
+| ☐ Q2.3 | Emberleaf quests | S | Q2.2 | MS5 | same | Chain plays |
+| ☐ Q2.4 | Glimmerwood quests + the Prologue ending | S | Q2.3 | MS6 | same | Ending plays, title card shows |
+
+## Lane 4: content data (after the numbers are frozen)
+
+| ID | Task | Model | Needs | Unblocks | Files | Done when |
+|---|---|---|---|---|---|---|
+| ☐ D1 | Gear set entries per tier (§5), stand-in looks until the art lands | H | C3.1 | D1b, C4.1 pool | `items.gd` | Every Prologue tier has its pieces |
+| ☐ D1b | Swap stand-in looks for the real gear art | H | D1, A6.x | MS3–MS6 | `items.gd` | Each piece shows its own look |
+| ☐ D2 | Monster roster data (§6): level, rank, archetype | H | C2.6, C2.2 | D3 | `world_data.gd` | Every Prologue monster has an entry |
+| ☐ D3 | Spawns per village in the prologue world (stand-in models allowed) | S | D2, A1.7 | MS3 | `prologue_world.gd` | Monsters stand where the quests need them |
+
+## Lane 5: art (independent of code until hookup; Opus does first-of-a-kind and the look check)
+
+Each model = shape (O) → texture (S) → rig/anims (O first time, S reuse) → variants (H) → preview (H) →
+look check (O + you).
+
+| ID | Task | Model | Needs | Unblocks | Done when |
+|---|---|---|---|---|---|
+| ☐ A0 | Search the Quaternius packs for usable animals and monsters; build or reuse per model | H | B0 | A1.1, A2, A3, A4, A5 | A list: reuse / build for M1–M14 |
+| ☐ A1.1 | Four-legged rig + **wolf** shape | O | A0 | A1.2, A1.3 | Preview passes the look check |
+| ☐ A1.2 | Wolf texture | S | A1.1 | A1.6 | Painted from a 20+ colour palette |
+| ☐ A1.3 | Wolf animations: idle, run, bite, howl, die | O | A1.1 | A1.4, A1.5, A1.7 | Animations play in the preview |
+| ☐ A1.4 | **Rat** (shape O, rig reuse + texture S) | O+S | A1.3 | A1.6, MS3 | Look check passes |
+| ☐ A1.5 | **Boar** (shape O, rig reuse + texture S) | O+S | A1.3 | A1.6, MS3 | Look check passes |
+| ☐ A1.6 | Variants: Rat Queen, Old Greymuzzle, pumpkin boar | H | A1.2, A1.4, A1.5 | MS3, MS4, MS5 | Scale + palette variants exported |
+| ☐ A1.7 | **Code:** `MobRig` builds creature rigs (today it only builds humanoids) | S | A1.3, C2.1 | D3, A2, A4, A5 | A wolf spawns, walks, bites and dies in game |
+| ☐ A2 | **Crow** (shape, bird rig O; flying movement code S) | O+S | A0, A1.7 | MS3 | Crows fly, dive and peck |
+| ☐ A3 | **Black Reeve kit** (shape O, texture S, dye variants H) | O+S+H | A0 | MS4 | Guards wear it in game |
+| ☐ A4 | **Spider** + 8-leg rig (O); Broodmother variant (H) | O+H | A0, A1.7 | MS5 | Look check passes |
+| ☐ A5 | **Wisp** (crystal shard + effects) and **crystal wraith** | O+S | A0, A1.7 | MS6 | Look check passes |
+| ☐ A6.1 | Gear family **Farmhand** (first piece O, rest S, tiers H) | O+S+H | B0 | D1b, MS3 | Pieces wearable |
+| ☐ A6.2 | Gear family **Shepherd's Wool** | O+S+H | A6.1 | MS4 | same |
+| ☐ A6.3 | Gear family **Orchard Hand** | O+S+H | A6.1 | MS5 | same |
+| ☐ A6.4 | Gear family **Moonward** | O+S+H | A6.1 | MS6 | same |
+| ☐ A7.1 | King Malrec (Act 1 boss) | O | MS6 | Act 1 | |
+| ☐ A7.2 | Crownbreaker gear family | O+S+H | MS6 | Act 1 | |
+| ☐ A7.3 | Weapons per tier | S+H | C3.6 | Act 1 | |
+| ☐ A8 | Act 2: crab, Branded orc, Gorged orc, Ruuk, Hearthmother gear | O+S+H | MS6 | Act 2 | |
+
+## Lane 6: online (after the Prologue works offline)
+
+| ID | Task | Model | Needs | Unblocks |
+|---|---|---|---|---|
+| ☐ O1 | Level, XP and bag stored on the realm (`accounts.json`) | **O** | C3.2, MS2 | O2 |
+| ☐ O2 | The realm grants XP and loot; clients can't edit gear | **O** | O1 | O3 |
+| ☐ O3 | Raid uses real hero stats (min. level 18); others see your gear | **O** | O2 | none |
+
+---
+
+## Milestones
+
+| ID | Milestone | Needs |
+|---|---|---|
+| **MS1** | Numbers frozen | C2.6 |
+| **MS2** | Gear works (stats, tooltips, loot, character window) | MS1, C3.5, C4.2, C5.1 |
+| **MS3** | **Millbrook playable**, levels 1–3 | MS2, D3, Q2.1, Q1.3, C4.3, A1.4, A1.5, A1.6, A2, A6.1, D1b |
+| **MS4** | Hollowmere playable, levels 3–5 | MS3, Q2.2, A1.1–A1.3 (wolf), A3, A6.2 |
+| **MS5** | Emberleaf playable, levels 5–7 | MS4, Q2.3, A4, A6.3 |
+| **MS6** | Glimmerwood playable: **Prologue complete** | MS5, Q2.4, A5, A6.4 |
+
+---
+
+## The graph
+
+```mermaid
+graph TD
+  B0[B0 commit + branch] --> C01
+  B1[B1 approve formulas] --> C01
+  C01[C0.1 Progression] --> C02[C0.2 check] --> C11[C1.1 hero level]
+  C11 --> C12[C1.2 scale roll] --> C14[C1.4 raid gate] --> C21[C2.1 mob level/rank]
+  C11 --> C13[C1.3 XP + save]
+  C21 --> C22[C2.2 convert mobs]
+  C21 --> C23[C2.3 armour by level] --> C25[C2.5 balance test O] --> C26[C2.6 numbers frozen O]
+  C01 --> C31[C3.1 item stats] --> C32[C3.2 item instances] --> C33[C3.3 refresh gear]
+  C33 --> C35[C3.5 tooltips]
+  C26 --> C41[C4.1 loot] --> C42[C4.2 pick up]
+  C22 --> C41
+  C32 --> C41
+  C33 --> C51[C5.1 character window]
+  C26 --> D2[D2 roster] --> D3[D3 spawns]
+  B0 --> Q11[Q1.1 QuestLog v2] --> Q21[Q2.1 Millbrook quests]
+  B0 --> A0[A0 pack search] --> A11[A1.1 wolf + rig O] --> A13[A1.3 anims O]
+  A13 --> A14[A1.4 rat] & A15[A1.5 boar]
+  A13 --> A17[A1.7 MobRig creatures]
+  C21 --> A17
+  A17 --> D3
+  A17 --> A2[A2 crow]
+  D3 --> MS3((MS3 Millbrook))
+  Q21 --> MS3
+  C42 --> MS3
+  C35 --> MS3
+  C51 --> MS3
+  A14 --> MS3
+  A15 --> MS3
+  A2 --> MS3
+```
+
+## Critical path (the longest chain to Millbrook playable)
+
+**B0 → C0.1 → C0.2 → C1.1 → C1.2 → C1.4 → C2.1 → C2.3 → C2.5 → C2.6 → D2 → D3 → MS3**
+
+Lanes 3 (quests) and 5 (art) run beside it from day one, so they shouldn't be what makes Millbrook late.
+A delay in the code chain moves Millbrook; a delay in a side lane only does if it outlasts the chain.
+
+## Rules for running in parallel
+
+- **Never two tasks on the same file at once.** `unit.gd`: C1.1, C1.2, C2.1, C2.3, C2.4, C3.3 run one
+  after another. `wardrobe.gd`: C3.2, C3.3, C3.4, C3.6. `quest_log.gd`: Q1.1, Q1.3, C4.3.
+  `inventory_ui.gd`: C3.4, C3.5.
+- **Safe to run at the same time:** one task from Lane 1 + one from Lane 3 + one from Lane 5.
+- **Every gate (C1.4, C2.6) is checked by Opus before the next task starts.**

@@ -135,6 +135,12 @@ func avatar_class(peer: int) -> String:
 	return String(r[1]) if r.size() > 1 else ""
 
 
+## The race and body this peer's hero has ({} = an old hero: the class's look).
+func avatar_look(peer: int) -> Dictionary:
+	var r: Array = lobby.get("roster", {}).get(peer, [])
+	return Races.decode(String(r[2])) if r.size() > 2 else {}
+
+
 ## Client: my party's raid is still going and a bot holds my hero.
 func can_rejoin() -> bool:
 	var p := my_party()
@@ -384,7 +390,7 @@ func auth_reply(ok: bool, message: String, account_name: String) -> void:
 # ------------------------------------------------------------------ requests (client -> realm)
 
 ## request name -> number of arguments
-const _REQUESTS := {"leave_world": 0, "list_chars": 0, "create_char": 2, "delete_char": 1, "play_char": 1, "set_hero": 1, "create_party": 0, "join_party": 1, "leave_party": 0, "set_bot": 2,
+const _REQUESTS := {"leave_world": 0, "list_chars": 0, "create_char": 5, "delete_char": 1, "play_char": 1, "set_hero": 1, "create_party": 0, "join_party": 1, "leave_party": 0, "set_bot": 2,
 	"set_bot_class": 2, "start": 0, "chat": 1, "retry": 0, "to_lobby": 0, "rejoin": 0, "surrender": 0, "vote": 1}
 
 
@@ -436,10 +442,10 @@ func _do_list_chars(id: int) -> void:
 	_send_chars(id, "")
 
 
-func _do_create_char(id: int, hero, cid) -> void:
-	if not (hero is String) or not (cid is String):
+func _do_create_char(id: int, hero, cid, race, sex, look) -> void:
+	if not (hero is String) or not (cid is String) or not (race is String) or not (sex is String) or not (look is String):
 		return
-	var err := accounts.add_char(_players[id]["name"], hero, cid)
+	var err := accounts.add_char(_players[id]["name"], hero, cid, race, sex, String(look).left(64))
 	if err == "":
 		print("[realm] %s made a hero: %s the %s" % [_players[id]["name"], Accounts.hero_case(hero), cid])
 	_send_chars(id, err)
@@ -467,6 +473,7 @@ func _do_play_char(id: int, hero) -> void:
 	_save_pos(id)   # (the hero they played until now)
 	_hub_pos.erase(id)
 	_players[id]["hero"] = String(c["name"])
+	_players[id]["look"] = Races.encode(Races.of(c))
 	_do_set_hero(id, String(c["class"]))
 	_lobby_updated()
 
@@ -907,7 +914,7 @@ func _sync_lobbies() -> void:
 	_dirty = false
 	var roster := {}
 	for p in _players:
-		roster[p] = [_disp(p), _players[p]["class"]]
+		roster[p] = [_disp(p), _players[p]["class"], String(_players[p].get("look", ""))]
 	var list: Array = []
 	for pid in _parties:
 		var party: Dictionary = _parties[pid]

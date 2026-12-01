@@ -80,17 +80,79 @@ def cobble(rng):
     return P.finish(col, h, rough=0.85, light=0.7, cavity=0.8)
 
 
+def _warped_cells(n, count, rng, wx, wy, jitter=0.9):
+    """Voronoi over warped coordinates (cell edges bend, not straight): nearest and second distances, the
+    nearest cell's id and the offset to its centre (dx, dy), and the cell size. Periodic."""
+    pts, cell = P._points(n, count, rng, jitter)
+    X = np.arange(n, dtype=np.float32)[None, :] + wx
+    Y = np.arange(n, dtype=np.float32)[:, None] + wy
+    f1 = np.full((n, n), 1e12, np.float32)
+    f2 = np.full((n, n), 1e12, np.float32)
+    ids = np.zeros((n, n), np.int32)
+    ox = np.zeros((n, n), np.float32)
+    oy = np.zeros((n, n), np.float32)
+    for k, (px, py) in enumerate(pts):
+        dx = (X - px + n / 2) % n - n / 2
+        dy = (Y - py + n / 2) % n - n / 2
+        d2 = dx * dx + dy * dy
+        closer = d2 < f1
+        f2 = np.where(closer, f1, np.minimum(f2, d2))
+        f1 = np.where(closer, d2, f1)
+        ids = np.where(closer, k, ids)
+        ox = np.where(closer, dx, ox)
+        oy = np.where(closer, dy, oy)
+    return np.sqrt(f1), np.sqrt(f2), ids, ox, oy, cell
+
+
 def rock(rng):
-    warp = P.noise(N, 60, rng) * 70
-    yy = (np.arange(N)[:, None] + warp) / N
-    strata = 0.5 + 0.5 * np.sin(yy * np.pi * 2 * 7)  # 7 layers per tile (periodic)
-    cracks, edge, cell_id = P.voronoi_stones(N, 9, rng)
-    fine = P.noise(N, 4, rng)
-    big = P.noise(N, 45, rng)
-    h = P.norm(strata * 0.45 + big * 0.35 + fine * 0.2) * (0.55 + 0.45 * P.smooth(edge, 0.0, 0.02))
-    pal = P.ramp([(0.0, "#3d3833"), (0.5, "#6b625a"), (0.85, "#968a7c"), (1.0, "#b8ad9c")])
-    col = pal(np.clip(h * 0.8 + P.per_cell(cell_id, rng) * 0.25, 0, 1))
-    return P.finish(col, h, rough=0.88, light=0.75, cavity=0.7)
+    """Hand-painted mountain stone (the cliffs; projected from the side by Terrain3D). Broad, smooth planes
+    of stone, each gently domed and tilted its own way, meeting at soft creases: painted light gives the
+    chunky, rounded look of big boulders. Pale cracks run along the creases and branch across the planes,
+    each with a soft darker edge. Faint lighter marbling plays over the faces, the broad tones lean cool or
+    warm, rain streaks run down and moss sits in the deepest creases. The old warm-grey stone tones."""
+    n = N
+    wx = (P.noise(n, 45, rng) - 0.5) * 120.0
+    wy = (P.noise(n, 45, rng) - 0.5) * 120.0
+    # Planes: domed, tilted facets, softened at their meeting lines
+    f1, f2, ids, ox, oy, cell = _warped_cells(n, 10, rng, wx, wy)
+    ta = (P.per_cell(ids, rng) - 0.5) * 1.4
+    tb = (P.per_cell(ids, rng) - 0.5) * 1.4
+    lift = P.per_cell(ids, rng)
+    r2 = (ox * ox + oy * oy) / (cell * cell)
+    planes = (ta * ox + tb * oy) / cell - r2 * 0.9 + lift * 0.35
+    crease = 1.0 - P.smooth((f2 - f1) / cell, 0.0, 0.12)
+    planes = P.blur(planes - crease * 0.25, 5.0)
+    # Cracks: the facets' edges, and a finer network across them, fading in and out
+    g1, g2, _, _, _, gcell = _warped_cells(n, 42, rng, wx * 0.6 + (P.noise(n, 12, rng) - 0.5) * 20.0,
+                                           wy * 0.6 + (P.noise(n, 12, rng) - 0.5) * 20.0)
+    e_big = (f2 - f1) / cell
+    e_small = (g2 - g1) / gcell
+    fade = P.smooth(P.noise(n, 50, rng), 0.35, 0.65)
+    crack = np.maximum((1.0 - P.smooth(e_big, 0.0, 0.012)) * (0.25 + 0.75 * fade),
+                       (1.0 - P.smooth(e_small, 0.0, 0.02)) * fade * fade * 0.8)
+    edge = np.maximum((1.0 - P.smooth(e_big, 0.012, 0.045)) * (0.25 + 0.75 * fade),
+                      (1.0 - P.smooth(e_small, 0.02, 0.06)) * fade * fade * 0.8)
+    mid = P.noise(n, 16, rng)
+    fine = P.noise(n, 3, rng)
+    big = P.noise(n, 120, rng)
+    h = P.norm(planes) * 0.8 + mid * 0.12 + fine * 0.03 - crack * 0.05
+    h = P.norm(h)
+    pal = P.ramp([(0.0, "#463f38"), (0.35, "#6a6157"), (0.7, "#90857a"), (1.0, "#b2a796")])
+    col = pal(np.clip(h * 0.6 + lift * 0.15 + big * 0.2 + mid * 0.1 - 0.02, 0, 1))
+    col = P.tint(col, "#6c6f72", P.smooth(P.noise(n, 110, rng), 0.55, 0.85) * 0.35)   # cooler grey patches
+    col = P.tint(col, "#8c7559", P.smooth(P.noise(n, 110, rng), 0.6, 0.9) * 0.3)      # warmer ochre ones
+    # Marbling: faint lighter web over the faces (as light plays on wet stone)
+    marb = 1.0 - P.smooth(np.abs(P.noise(n, 9, rng) - 0.5), 0.0, 0.035)
+    col = P.tint(col, "#b9ad99", marb * P.smooth(P.noise(n, 40, rng), 0.4, 0.8) * 0.18)
+    # Rain streaks down the face, moss deep in the creases
+    rain = P.blur(np.repeat(rng.random((1, n)).astype(np.float32), n, axis=0), 5.0)
+    col = P.tint(col, "#3e3a33", P.smooth(rain, 0.65, 0.95) * P.noise(n, 40, rng) * 0.2)
+    col = P.tint(col, "#56653a", crease * P.smooth(P.noise(n, 20, rng), 0.55, 0.8) * 0.45)
+    # Cracks: pale core, soft darker lip
+    col = P.tint(col, "#3f3832", np.clip(edge - crack, 0, 1) * 0.35)
+    col = P.tint(col, "#d3c7b1", crack * 0.55)
+    col = P.blur3(col, 0.6)
+    return P.finish(col, h, rough=0.85, light=0.6, cavity=0.35, bump=2.5)
 
 
 def forest_floor(rng):

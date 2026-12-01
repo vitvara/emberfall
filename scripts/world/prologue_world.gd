@@ -9,6 +9,7 @@ extends WorldRegion
 ##   water       a flowing ribbon on each river (shaders/river.gdshader), stepping stones at the fords,
 ##               a stone bridge over the deep river
 ##   lookouts    a cairn on each mountain's lookout
+##   clouds      a ring of cloud round the tallest mountains (MountainClouds)
 ## Houses, bridge parapets and tree trunks block heroes (HubWorld blockers). Lives at the hub origin, so its
 ## local coordinates are hub-local.
 
@@ -25,6 +26,18 @@ var _task := -1               # WorkerThreadPool task building _task_k
 var _task_k := -1
 var _result: Array = []       # the worker's output for _task_k
 var _kit := {}                # "piece|city" → Mesh (made on the main thread)
+var _props_task := -1         # WorkerThreadPool task placing the wild and the roadside pieces
+var _props: Array = []        # its output: [wild items, way items]
+var _groups: Array = []       # [key, [Transform3D]] still to build (a few hundred a frame: no hitch)
+var _wild_node: Node3D
+var shrines: Array = []       # hub-local Vector2 of each wayside shrine (WorldMap marks them)
+const WILD_PATCH := 128.0
+const GROUPS_PER_FRAME := 200
+## Visibility of the scattered pieces: small plants go first, rocks and roadside pieces carry further
+const WILD_SMALL := ["fern", "heather", "toadstools", "reeds", "decor:glowcaps"]
+const WILD_NEAR := 75.0
+const WILD_FAR := 150.0
+const WAY_FAR := 130.0
 
 
 func build(hub: HubWorld) -> void:
@@ -56,7 +69,12 @@ func build(hub: HubWorld) -> void:
 	_bridges()
 	_fords()
 	_lookouts()
+	MountainClouds.build(self, layout)   # (round the tallest peaks; the snow is painted on the ground: WorldTerrain)
 	_trees()
+	# The wild and the roadside pieces (WildScatter, WayDecor): placed on a worker thread, built when ready
+	var ctl := PrologueData.ground_image("control")
+	_props_task = WorkerThreadPool.add_task(func():
+		_props = [WildScatter.place(layout, ctl), WayDecor.place(layout)], false, "prologue wild")
 	# Villages: nearest to the start first (new heroes start in the first one)
 	var from := PrologueData.spawn()
 	var order: Array = range(layout["villages"].size())
@@ -68,7 +86,7 @@ func build(hub: HubWorld) -> void:
 
 ## Villages still to build (queued or on a worker thread now).
 func pending() -> int:
-	return _queue.size() + (1 if _task >= 0 else 0)
+	return _queue.size() + (1 if _task >= 0 else 0) + (1 if _props_task >= 0 or not _groups.is_empty() else 0)
 
 
 ## The village being built now (for the loading screen).
@@ -84,6 +102,12 @@ func start_near(p: Vector3) -> void:
 
 
 func _process(_delta: float) -> void:
+	if _props_task >= 0 and WorkerThreadPool.is_task_completed(_props_task):
+		WorkerThreadPool.wait_for_task_completion(_props_task)
+		_props_task = -1
+		_finish_props()
+	if not _groups.is_empty():
+		_build_groups(GROUPS_PER_FRAME)
 	if _task >= 0:
 		if not WorkerThreadPool.is_task_completed(_task):
 			return
@@ -172,6 +196,74 @@ func _finish_village(k: int, patches: Array) -> void:
 	print("[world] %s built (%d patches, %d ms on the main thread)" % [v["name"], patches.size(), Time.get_ticks_msec() - t0])
 
 
+## The wild and the roadside pieces: MultiMeshes per piece, palette and 96 m patch (drawn to WILD_NEAR /
+## WILD_FAR / WAY_FAR), the solid ones blocking heroes, lights on the shrines and crystals.
+func _finish_props() -> void:
+	var t0 := Time.get_ticks_msec()
+	var node := Node3D.new()
+	node.name = "Wild"
+	add_child(node)
+	var groups := {}   # "dir|piece|material key|cx|cz" → [Transform3D]
+	var counts := [0, 0]
+	for set_k in 2:
+		for e in _props[set_k]:
+			var xf: Transform3D = e[2]
+			var key := "%d|%s|%s|%s|%d|%d" % [set_k, e[1], e[0], e[3], floori(xf.origin.x / WILD_PATCH), floori(xf.origin.z / WILD_PATCH)]
+			if not groups.has(key):
+				groups[key] = []
+			groups[key].append(xf)
+			counts[set_k] += 1
+			_prop_blocker(xf, e[4])
+			if set_k == 1 and String(e[0]).begins_with("shrine_"):
+				shrines.append(Vector2(xf.origin.x, xf.origin.z))
+			if set_k == 1 and WayDecor.LIGHTS.has(String(e[0])):
+				var pal := Palettes.city(String(e[3]).get_slice("@", 0))
+				_add_light(node, xf, WayDecor.LIGHTS[String(e[0])], {"glow": pal["accent"][0], "crystal": pal["cloth"][3]})
+	for key in groups:
+		_groups.append([key, groups[key]])
+	_wild_node = node
+	print("[world] the wild: %d props, the roads: %d pieces, %d groups (%d ms on the main thread)" % [counts[0], counts[1],
+		groups.size(), Time.get_ticks_msec() - t0])
+	_props = []
+
+
+func _build_groups(n: int) -> void:
+	for _i in mini(n, _groups.size()):
+		var g: Array = _groups.pop_back()
+		var parts := String(g[0]).split("|")
+		var way := parts[0] == "1"
+		var piece := parts[2]
+		var mkey := "%s|%s|%s" % [parts[1], piece, parts[3]]
+		if not _kit.has(mkey):
+			_kit[mkey] = BuildingGen.kit_mesh(piece.trim_prefix("decor:"), parts[3], parts[1])
+		var km: Mesh = _kit[mkey]
+		if km == null:
+			continue
+		var xfs: Array = g[1]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = km
+		mm.instance_count = xfs.size()
+		for i in mm.instance_count:
+			mm.set_instance_transform(i, xfs[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		var shadow := (way and not "fence" in piece and not "wall" in piece) or piece in WildScatter.SHADOW
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		Lod.fade(mmi, WAY_FAR if way else (WILD_NEAR if piece in WILD_SMALL else WILD_FAR))
+		_wild_node.add_child(mmi)
+
+
+func _prop_blocker(xf: Transform3D, blk: Variant) -> void:
+	if blk is Array:
+		world._block_line(Vector3(blk[0].x, 0, blk[0].y), Vector3(blk[1].x, 0, blk[1].y), float(blk[2]))
+	elif float(blk) > 0.0:
+		world._block(xf.origin.x, xf.origin.z, float(blk))
+	elif float(blk) < 0.0:   # a fence: a line along its 3 m run (local +X)
+		var tip := xf * Vector3(VillageDecor.FENCE, 0, 0)
+		world._block_line(xf.origin, tip, 0.25)
+
+
 ## A dim pool of light at every lamp, brazier and glowing crystal (VillageThemes.LIGHTS), in the village
 ## palette's colours. No shadows, short ranges, faded out with distance: clustered lights stay cheap.
 const LIGHT_FADE := 45.0
@@ -187,23 +279,27 @@ func _decor_lights(node: Node3D, v: Dictionary) -> void:
 			continue
 		var at: Vector2 = e[1]
 		var xf := Transform3D(Basis(Vector3.UP, float(e[2])), Vector3(at.x, float(e[3]), at.y))
-		var l := OmniLight3D.new()
-		l.position = xf * (info[0] as Vector3)
-		l.omni_range = float(info[1])
-		l.omni_attenuation = 1.4
-		l.light_energy = float(info[2])
-		l.light_color = cols[String(info[3])]
-		l.light_specular = 0.15
-		l.shadow_enabled = false
-		l.distance_fade_enabled = true
-		l.distance_fade_begin = LIGHT_FADE
-		l.distance_fade_length = 15.0
-		node.add_child(l)
-		if info.size() > 4:
-			_decor_fx(node, String(info[4]), l.position, l.light_color)
+		_add_light(node, xf, info, cols)
 		n += 1
 	if n > 0:
 		print("[world] %s: %d decoration lights" % [v["name"], n])
+
+
+func _add_light(node: Node3D, xf: Transform3D, info: Array, cols: Dictionary) -> void:
+	var l := OmniLight3D.new()
+	l.position = xf * (info[0] as Vector3)
+	l.omni_range = float(info[1])
+	l.omni_attenuation = 1.4
+	l.light_energy = float(info[2])
+	l.light_color = cols[String(info[3])]
+	l.light_specular = 0.15
+	l.shadow_enabled = false
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = LIGHT_FADE
+	l.distance_fade_length = 15.0
+	node.add_child(l)
+	if info.size() > 4 and String(info[4]) != "":
+		_decor_fx(node, String(info[4]), l.position, l.light_color)
 
 
 ## A light's few particles, faint and slow (seen up close only).
@@ -421,12 +517,13 @@ func _rivers() -> void:
 			var y := ys[k] + 0.03
 			var l := Vector3(pts[k].x + nrm.x * w, y, pts[k].y + nrm.y * w)
 			var rr := Vector3(pts[k].x - nrm.x * w, y, pts[k].y - nrm.y * w)
-			var cur := [l, rr, dist]
+			var cur := [l, rr, dist, tg]
 			if not prev.is_empty():
-				for q in [[prev[0], 0.0, prev[2]], [prev[1], 1.0, prev[2]], [rr, 1.0, dist],
-						[prev[0], 0.0, prev[2]], [rr, 1.0, dist], [l, 0.0, dist]]:
+				for q in [[prev[0], 0.0, prev[2], prev[3]], [prev[1], 1.0, prev[2], prev[3]], [rr, 1.0, dist, tg],
+						[prev[0], 0.0, prev[2], prev[3]], [rr, 1.0, dist, tg], [l, 0.0, dist, tg]]:
 					st.set_normal(Vector3.UP)
 					st.set_uv(Vector2(q[1], q[2]))
+					st.set_uv2(q[3])   # (downstream direction: the shader turns its ripples with it)
 					st.add_vertex(q[0])
 			prev = cur
 		var mi := MeshInstance3D.new()
@@ -436,6 +533,7 @@ func _rivers() -> void:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/river.gdshader")
 		m.set_shader_parameter("noise_tex", Vfx.noise_tex())
+		m.set_shader_parameter("normal_tex", WaterFx.normal_tex())
 		var mid := pts[pts.size() / 2]
 		var pal := Palettes.biome(_biome_near(mid))
 		m.set_shader_parameter("shallow", pal["water"][1])
@@ -444,6 +542,13 @@ func _rivers() -> void:
 		m.set_shader_parameter("speed", 1.0 if String(r["kind"]) == "deep" else 1.6)
 		mi.material_override = m
 		add_child(mi)
+		var wy := PackedFloat32Array()
+		var ww := PackedFloat32Array()
+		for k in pts.size():
+			wy.append(ys[k] + 0.03)
+			ww.append(hws[k] + 0.7)
+		world.water_fx.add_river(pts, wy, ww)
+		world.water_fx.add_material(m)
 
 
 func _biome_near(p: Vector2) -> String:

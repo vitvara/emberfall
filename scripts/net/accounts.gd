@@ -70,7 +70,8 @@ func char_taken(hero: String) -> bool:
 
 
 ## Returns "" on success, otherwise the reason.
-func add_char(user: String, hero: String, cid: String) -> String:
+## look: the hero's Appearance as Appearance.encode's code ("" = the race's defaults).
+func add_char(user: String, hero: String, cid: String, race := "", sex := "", look := "") -> String:
 	var rec: Dictionary = _db.get(user.to_lower(), {})
 	if rec.is_empty():
 		return "No such account."
@@ -85,7 +86,13 @@ func add_char(user: String, hero: String, cid: String) -> String:
 		return "You have %d heroes already. Delete one first." % MAX_CHARS
 	if char_taken(hero):
 		return "That name is already taken."
-	list.append({"name": hero, "class": cid, "created": Time.get_datetime_string_from_system(true)})
+	var rec_h := {"name": hero, "class": cid, "created": Time.get_datetime_string_from_system(true)}
+	var rl := Races.of({"race": race, "sex": sex, "look": look})
+	if not rl.is_empty():
+		rec_h["race"] = rl["race"]
+		rec_h["sex"] = rl["sex"]
+		rec_h["look"] = Appearance.encode(rl["look"])   # (checked and clamped: never a client's raw string)
+	list.append(rec_h)
 	rec["chars"] = list
 	_save()
 	return ""

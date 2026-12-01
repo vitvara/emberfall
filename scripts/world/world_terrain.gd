@@ -45,6 +45,7 @@ var _prect := Rect2()
 var _pw := 0
 var _ph := 0
 var _path_d := 0.0               # ...and its distance outside the nearest track's edge (< 0 on it)
+var _pbiome := PackedByteArray()  # the prologue: per cell, the biome (PrologueData.GROUND_BIOMES index)
 
 
 static func _noise() -> void:
@@ -163,6 +164,7 @@ func build(world: HubWorld) -> void:
 		var ctl := PrologueData.ground_image("control")
 		if ctl != null:
 			cimg.blit_rect(ctl, Rect2i(Vector2i.ZERO, pr.size), pr.position)
+			_biome_map(ctl)
 		_hgt = himg.get_data().to_float32_array()
 		var cv := PrologueData.ground_image("cover")
 		if cv != null:
@@ -171,8 +173,53 @@ func build(world: HubWorld) -> void:
 		_prect = PrologueData.rect
 		_pw = pr.size.x
 		_ph = pr.size.y
+		_snow(cimg, pr, w)
 	var origin := hub.global_position + Vector3(area_r.position.x, 0, area_r.position.y)
 	terrain.data.import_images([himg, cimg, null], origin, 0.0, 1.0)
+
+
+## Snow lying on the high mountains (PrologueData.SNOW_Y and up): the ground texture blends to snow
+## (Terrain3D slot PrologueData.SNOW) with a ragged lower edge, thinning on sheer cliffs where rock
+## shows through; no grass grows in it. Only round the mountains, so it costs a few ms at load.
+func _snow(cimg: Image, pr: Rect2i, w: int) -> void:
+	var t0 := Time.get_ticks_msec()
+	var n := FastNoiseLite.new()
+	n.seed = 77
+	n.frequency = 0.012
+	n.fractal_octaves = 3
+	var keep := ~(Terrain3DUtil.enc_base(31) | Terrain3DUtil.enc_overlay(31) | Terrain3DUtil.enc_blend(255))
+	var painted := 0
+	for m in PrologueData.layout.get("mountains", []):
+		var c: Vector2 = m["c"]
+		var r := float(m["r"]) + 20.0
+		var lo := Vector2i(((c - Vector2(r, r)) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
+		var hi := Vector2i(((c + Vector2(r, r)) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
+		for py in range(maxi(lo.y, 1), mini(hi.y, pr.size.y - 2)):
+			var row := (pr.position.y + py) * w + pr.position.x
+			for px in range(maxi(lo.x, 1), mini(hi.x, pr.size.x - 2)):
+				var h := _hgt[row + px]
+				if h < PrologueData.SNOW_Y - 24.0:
+					continue
+				var x := PrologueData.rect.position.x + px * SPACING
+				var z := PrologueData.rect.position.y + py * SPACING
+				var a := smoothstep(PrologueData.SNOW_Y - 6.0, PrologueData.SNOW_Y + 14.0, h + n.get_noise_2d(x, z) * 16.0)
+				var slope := Vector2(_hgt[row + px + 1] - _hgt[row + px - 1], _hgt[row + w + px] - _hgt[row - w + px]).length() / (2.0 * SPACING)
+				a *= 1.0 - 0.55 * smoothstep(1.3, 2.4, slope)   # (sheer cliffs: rock shows through)
+				if a < 0.04:
+					continue
+				var bits := Terrain3DUtil.as_uint(cimg.get_pixel(pr.position.x + px, pr.position.y + py).r)
+				var top := Terrain3DUtil.get_overlay(bits) if Terrain3DUtil.get_blend(bits) > 127 else Terrain3DUtil.get_base(bits)
+				if top == PrologueData.SNOW:
+					continue
+				bits = (bits & keep) | Terrain3DUtil.enc_base(top) | Terrain3DUtil.enc_overlay(PrologueData.SNOW) \
+					| Terrain3DUtil.enc_blend(int(clampf(a, 0.0, 1.0) * 255.0))
+				cimg.set_pixel(pr.position.x + px, pr.position.y + py, Color(Terrain3DUtil.as_float(bits), 0, 0, 1))
+				var ci := (py * _pw + px) * 2
+				if a > 0.3 and _pcover.size() > ci + 1:
+					_pcover[ci] *= 1.0 - smoothstep(0.3, 0.6, a)
+					_pcover[ci + 1] *= 1.0 - smoothstep(0.3, 0.6, a)
+				painted += 1
+	print("[world] snow on the peaks: %d cells in %d ms" % [painted, Time.get_ticks_msec() - t0])
 
 
 ## Paint a ragged, patchy strip of texture from `inner` to `outer` metres either side of a line
@@ -327,6 +374,47 @@ func _weight(t: int) -> float:
 	return w
 
 
+## Which biome's ground the prologue shows, every 4th cell (8 m; GDScript is too slow for all 2.5 M), from
+## the control bits: the biome texture slot of the overlay where it shows most, else of the base (rock, sand,
+## paving: the previous sample's biome).
+const BIOME_STEP := 4
+var _pbw := 0
+
+
+func _biome_map(ctl: Image) -> void:
+	var bits := ctl.get_data().to_int32_array()
+	var w := ctl.get_width()
+	var h := ctl.get_height()
+	var nb := PrologueData.GROUND_BIOMES.size()
+	var kinds := PrologueData.GROUND_KINDS.size()
+	_pbw = (w + BIOME_STEP - 1) / BIOME_STEP
+	var bh := (h + BIOME_STEP - 1) / BIOME_STEP
+	_pbiome.resize(_pbw * bh)
+	var last := 0
+	for bz in bh:
+		for bx in _pbw:
+			var b := bits[mini(bz * BIOME_STEP + 2, h - 1) * w + mini(bx * BIOME_STEP + 2, w - 1)]
+			var base := (b >> 27) & 0x1F
+			var over := (b >> 22) & 0x1F
+			var bl := (b >> 14) & 0xFF
+			var kb := (base - 8) / kinds if base >= 8 and base < 8 + nb * kinds else -1
+			var ko := (over - 8) / kinds if over >= 8 and over < 8 + nb * kinds else -1
+			var k := ko if ko >= 0 and (bl > 100 or kb < 0) else kb
+			if k < 0:
+				k = last
+			_pbiome[bz * _pbw + bx] = k
+			last = k
+
+
+## The biome (PrologueData.GROUND_BIOMES index) of the ground at a hub-local point, or -1 off the island.
+func biome_at(x: float, z: float) -> int:
+	if _pbiome.is_empty() or not _prect.has_point(Vector2(x, z)):
+		return -1
+	var px := clampi(floori((x - _prect.position.x) / (SPACING * BIOME_STEP)), 0, _pbw - 1)
+	var pz := clampi(floori((z - _prect.position.y) / (SPACING * BIOME_STEP)), 0, _pbiome.size() / _pbw - 1)
+	return _pbiome[pz * _pbw + px]
+
+
 ## Ground cover at a hub-local point, bilinear between terrain vertices: (height, grassiness, path edge).
 func cover_at(x: float, z: float) -> Vector3:
 	if _map_w < 2:
@@ -392,24 +480,45 @@ static func setup_textures(terrain: Terrain3D) -> void:
 	if PrologueData.active():
 		_biome_textures(terrain)
 		_path_textures(terrain)
+		# Snow on the peaks (_snow): the painted sand's wind ripples re-coloured cold blue-grey to white
+		# (drifts), on its normals (same size and format as the other ground textures: Terrain3D needs that)
+		var sand: Terrain3DTextureAsset = terrain.assets.get_texture_asset(Tex.SAND)
+		var sand_path := TEX_DIR + "sand_alb.png"
+		if sand != null and ResourceLoader.exists(sand_path):
+			var sn := Terrain3DTextureAsset.new()
+			sn.albedo_texture = SettlementGround._ramp_texture(sand_path, [Color(0.62, 0.67, 0.74), Color(0.78, 0.81, 0.86),
+				Color(0.88, 0.9, 0.93), Color(0.95, 0.96, 0.97)])
+			sn.normal_texture = sand.normal_texture
+			sn.uv_scale = 0.09
+			sn.name = "snow"
+			if "detiling_rotation" in sn:
+				sn.set("detiling_rotation", 0.3)
+			terrain.assets.set_texture_asset(PrologueData.SNOW, sn)
 	var m := terrain.material
 	m.set_shader_param("blend_sharpness", 0.82)
 	m.set_shader_param("macro_variation1", Color(1.0, 0.96, 0.86))   # warm, sunny patches...
 	m.set_shader_param("macro_variation2", Color(0.86, 0.94, 0.92))  # ...and cooler, greener ones
 	m.set_shader_param("noise1_scale", 0.03)
 	m.set_shader_param("noise2_scale", 0.08)
+	# Rock on the mountains' cliffs: projected from the side (steeper than 45°), not smeared down the wall
+	m.projection_enabled = true
+	m.set_shader_param("_texture_vertical_projections", 1 << Tex.ROCK)
 
 
 ## The prologue's biome ground (PrologueData.tex_id): grass, dirt, moss and leaf litter re-coloured from
 ## each biome's palette (SettlementGround's ramp remap), sharing the painted normals.
 ## Every re-coloured ground texture the prologue needs: [albedo path, tones] (the biomes' ground and the
-## villages' paving). Made ahead, one a frame, by the loading screen (SettlementGround._ramp_texture caches).
+## villages' paving), and [path, []] for a biome's own painted texture (only made ready: _img_tex). Made ahead, one a frame, by the loading screen (SettlementGround._ramp_texture caches).
 static func ground_jobs() -> Array:
 	var out: Array = []
 	var src := {"grass": Tex.GRASS, "dirt": Tex.DIRT, "moss": Tex.MOSS, "forest": Tex.FOREST}
 	for b in PrologueData.GROUND_BIOMES:
 		var pal := Palettes.biome(b)
 		for kind in PrologueData.GROUND_KINDS:
+			if ResourceLoader.exists(biome_tex(b, kind)):   # (painted in the biome's colours already: no ramp)
+				out.append([biome_tex(b, kind), []])
+				out.append([biome_tex(b, kind).replace("_alb.png", "_nrm.png"), []])
+				continue
 			var id: int = src[kind]
 			var path := TEX_DIR + String(TEX_SET[id][0]) + "_alb.png"
 			if ResourceLoader.exists(path):
@@ -421,6 +530,11 @@ static func ground_jobs() -> Array:
 		if ResourceLoader.exists(path):
 			out.append([path, _tones(Palettes.city(city), def["tones"])])
 	return out
+
+
+## A biome's own painted ground texture (art/tex/biome_ground.py: grass and forest floor per biome), if made.
+static func biome_tex(biome: String, kind: String) -> String:
+	return TEX_DIR + "biome/%s_%s_alb.png" % [biome, kind]
 
 
 static func _tones(pal: Dictionary, refs: Array) -> Array:
@@ -441,10 +555,14 @@ static func _biome_textures(terrain: Terrain3D) -> void:
 			var path := TEX_DIR + String(TEX_SET[id][0]) + "_alb.png"
 			if base == null or not ResourceLoader.exists(path):
 				continue
-			var tones := _tones(pal, SettlementGround.GROUND_RAMPS[id])
 			var ta := Terrain3DTextureAsset.new()
-			ta.albedo_texture = SettlementGround._ramp_texture(path, tones)
-			ta.normal_texture = base.normal_texture
+			var own := biome_tex(b, kind)
+			if ResourceLoader.exists(own):   # the biome's own painting (art/tex/biome_ground.py)
+				ta.albedo_texture = _img_tex(own)
+				ta.normal_texture = _img_tex(own.replace("_alb.png", "_nrm.png"))
+			else:
+				ta.albedo_texture = SettlementGround._ramp_texture(path, _tones(pal, SettlementGround.GROUND_RAMPS[id]))
+				ta.normal_texture = base.normal_texture
 			ta.uv_scale = base.uv_scale
 			ta.name = "%s_%s" % [b, kind]
 			if "detiling_rotation" in ta:
@@ -470,7 +588,18 @@ static func _path_textures(terrain: Terrain3D) -> void:
 		terrain.assets.set_texture_asset(int(slots[city]), ta)
 
 
+static var _img_cache := {}
+
+
+## A painted texture made ready for the terrain (decompressed, mipmapped, S3TC). Cached, so the loading screen
+## can make them one a frame ahead of the terrain (ground_jobs: [path, []]).
 static func _img_tex(path: String) -> ImageTexture:
+	if not _img_cache.has(path):
+		_img_cache[path] = _make_img_tex(path)
+	return _img_cache[path]
+
+
+static func _make_img_tex(path: String) -> ImageTexture:
 	var img := (load(path) as Texture2D).get_image()
 	if img.is_compressed():
 		img.decompress()

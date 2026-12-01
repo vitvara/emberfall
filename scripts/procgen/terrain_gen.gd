@@ -35,6 +35,9 @@ var nz := N                         # cells along z
 ## biome settings), shape(x, z, h) -> h (mountains, the island's coast). find_sites = false skips _sites().
 var shaper: Object = null
 var find_sites := true
+## Optional per cell 0..1 (the shaper fills it): hard rock that thermal erosion leaves standing, so
+## cliffs stay cliffs. A shaper with after_erosion(t) gets the eroded map before slope and flow.
+var hard := PackedFloat32Array()
 var hgt := PackedFloat32Array()     # metres, row-major [z * nx + x]
 var slope := PackedFloat32Array()   # rise over run (tan of the angle)
 var flow := PackedFloat32Array()    # upstream cells draining through each cell (D8)
@@ -58,6 +61,8 @@ func generate() -> void:
 	t0 = Time.get_ticks_msec()
 	_hydraulic(int(float(cfg["drops"]) * float(nx * nz) / float(N * N)))
 	_thermal(4, 0.75)
+	if shaper != null and shaper.has_method("after_erosion"):
+		shaper.after_erosion(self)
 	timings["erosion"] = Time.get_ticks_msec() - t0
 	t0 = Time.get_ticks_msec()
 	_slopes()
@@ -242,14 +247,16 @@ func _bilerp(m: PackedFloat32Array, x: float, z: float) -> float:
 ## Thermal erosion: material slides off any slope steeper than the talus angle (tan, rise/run).
 func _thermal(passes: int, talus: float) -> void:
 	var lim := talus * SPACING
+	var has_hard := hard.size() == nx * nz
 	for _p in passes:
 		for iz in range(1, nz - 1):
 			for ix in range(1, nx - 1):
 				var i := iz * nx + ix
+				var li := lim * (1.0 + 4.0 * hard[i]) if has_hard else lim
 				for o in [1, -1, nx, -nx]:
 					var d: float = hgt[i] - hgt[i + o]
-					if d > lim:
-						var m := (d - lim) * 0.25
+					if d > li:
+						var m := (d - li) * 0.25
 						hgt[i] -= m
 						hgt[i + o] += m
 

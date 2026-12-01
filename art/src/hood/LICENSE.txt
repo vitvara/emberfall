@@ -1,0 +1,3 @@
+Male_Ranger_Head_Hood / Female_Ranger_Head_Hood: from "Modular Character Outfits - Fantasy" (Standard, free)
+by Quaternius (https://quaternius.com), CC0 1.0 Universal (public domain).
+Only the meshes are used (art/models/hood.py repaints them); the pack's textures are not included.

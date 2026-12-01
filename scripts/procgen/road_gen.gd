@@ -27,6 +27,7 @@ var roads: Array = []               # {"pts": PackedVector2Array (1 m apart), "y
 var edge_d := PackedFloat32Array()  # per cell: metres outside the nearest road's edge (< 0 on it)
 var wiggle: FastNoiseLite = null    # optional cost field (0..1 × wiggle_k extra): long roads meander, never ruler-straight
 var wiggle_k := 0.0
+var block := PackedByteArray()      # optional: 1 on cells no path may enter (find() ignores it when empty)
 var _hk := PackedFloat32Array()     # binary heap: keys...
 var _hv := PackedInt32Array()       # ...and cells
 
@@ -65,6 +66,7 @@ func find(a: Vector2i, b: Vector2i, to_net: bool, win: Rect2i) -> PackedInt32Arr
 	_push(0.0, s)
 	var found := -1
 	var hw := REUSE if to_net else 1.0
+	var blocks := block.size() == nx * nz
 	while _hk.size() > 0:
 		var i := _pop()
 		if shut[i] == 1:
@@ -82,7 +84,7 @@ func find(a: Vector2i, b: Vector2i, to_net: bool, win: Rect2i) -> PackedInt32Arr
 			if jx < win.position.x or jz < win.position.y or jx >= win.end.x or jz >= win.end.y:
 				continue
 			var j := jz * nx + jx
-			if shut[j] == 1:
+			if shut[j] == 1 or (blocks and block[j] == 1):
 				continue
 			var l := sp * Vector2(o).length()
 			var grade := absf(hg[j] - hi) / l

@@ -129,7 +129,28 @@ func _person(nm: String, look: Dictionary, p: Vector3, clip: String) -> Unit:
 	return u
 
 
+## A villager: an outfit NPC (OutfitDye.npc) of the village's people: farmers and villagers, now and then a
+## merchant; the same person every visit (seeded by the place and the number).
 func _villager_look(i: int) -> Dictionary:
+	if not CharModel.dressed_available():
+		return _old_villager_look(i)
+	var roll := float(hash("%s:%d:role" % [id, i]) % 100) / 100.0
+	var role := "farmer" if roll < 0.4 else ("merchant" if roll > 0.9 else "villager")
+	return OutfitDye.npc(role, hash("%s:%d" % [id, i]))
+
+
+## A quest NPC: its spec's "look" as a role (OutfitDye.ROLES: "elder", "guard"...), seeded by its name.
+func _npc_look(e: Dictionary) -> Dictionary:
+	if not CharModel.dressed_available():
+		return {"race": "Elf_Male", "outfit": "Peasant", "opts": {"tint": Color(0.55, 0.5, 0.72),
+			"cloth_tex": "T_Peasant_2_BaseColor.png"}}
+	var role := String(e.get("look", "villager"))
+	return OutfitDye.npc(role if OutfitDye.ROLES.has(role) else "villager", hash(String(e["name"])),
+		String(e.get("race", "")), String(e.get("body", "")))
+
+
+## (Without the base characters installed: the race kit's elves in a tinted outfit, as before.)
+func _old_villager_look(i: int) -> Dictionary:
 	var female := i % 2 == 1
 	var tints := [Color(0.75, 0.62, 0.45), Color(0.55, 0.62, 0.8), Color(0.7, 0.5, 0.5), Color(0.6, 0.7, 0.5)]
 	return {"race": "Elf_Female" if female else "Elf_Male", "outfit": "Peasant",
@@ -197,9 +218,7 @@ func _build_village() -> void:
 	var people: Dictionary = spec.get("npcs", {})
 	for nid in people:
 		var e: Dictionary = people[nid]
-		var look := {"race": "Elf_Male", "outfit": "Peasant", "opts": {"tint": Color(0.55, 0.5, 0.72),
-			"cloth_tex": "T_Peasant_2_BaseColor.png"}}
-		var u := _person(String(e["name"]), look, Vector3(float(e["at"][0]), 0, float(e["at"][1])), "Idle_Talking")
+		var u := _person(String(e["name"]), _npc_look(e), Vector3(float(e["at"][0]), 0, float(e["at"][1])), "Idle_Talking")
 		u.rotation.y = atan2(-u.position.x + position.x, -u.position.z + position.z) + PI
 		npcs[nid] = u
 	for i in int(spec.get("villagers", 4)):

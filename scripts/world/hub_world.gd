@@ -46,6 +46,7 @@ var farm: FarmRegion
 var prologue: PrologueWorld    # the prologue's island (when baked: PrologueData), instead of the farm and zones
 var camp := true               # the Outpost war camp, its portal, the lava and the causeway (not with the prologue's island)
 var quests: QuestLog           # the story after the farm
+var water_fx: WaterFx         # heroes' rings and wakes in the rivers and the sea
 var regions: Array = []        # every WorldRegion of the open world (generated zones and the farm)
 var _dead_t := 0.0
 var terrain: WorldTerrain
@@ -56,6 +57,8 @@ var _canopy: Array = []        # [Vector2, scale, name] of placed oaks and jungl
 var all_trees: Array = []      # [Vector2, scale, name] of every placed generated tree (the map)
 var world_map: WorldMap        # M: the island map; also the minimap in the corner
 var map_open := false
+var inventory_ui: InventoryUI   # I: equipment and bag
+var inv_open := false
 var dialog_open := false       # a quest dialog is open (the hero stands still)
 var _title: Label
 var _zone := ""
@@ -139,7 +142,10 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	if not camp:   # the island's ground textures in its palettes, one a frame (cached for terrain.build)
 		var jobs := WorldTerrain.ground_jobs()
 		for k in jobs.size():
-			SettlementGround._ramp_texture(jobs[k][0], jobs[k][1])
+			if (jobs[k][1] as Array).is_empty():
+				WorldTerrain._img_tex(jobs[k][0])
+			else:
+				SettlementGround._ramp_texture(jobs[k][0], jobs[k][1])
 			await _step("Painting the ground", 0.03 + 0.4 * float(k + 1) / jobs.size())
 	if camp:
 		_build_ground()
@@ -153,6 +159,7 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	add_child(terrain)
 	if camp:
 		_build_causeway()
+	water_fx = WaterFx.new(self)
 	if PrologueData.active():   # the prologue's island: four villages, rivers, mountains (scripts/procgen)
 		prologue = PrologueWorld.new()
 		add_child(prologue)
@@ -209,6 +216,9 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 		add_child(world_map)
 		world_map.setup(self)
 		print("[world] map drawn in %d ms" % (Time.get_ticks_msec() - t1))
+	inventory_ui = InventoryUI.new()
+	add_child(inventory_ui)
+	inventory_ui.setup(self)
 	player = Unit.new()
 	player.world = self
 	player.is_player = true
@@ -452,6 +462,7 @@ func _build_sea() -> void:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/sea.gdshader")
 	m.set_shader_parameter("noise_tex", Vfx.noise_tex())
+	m.set_shader_parameter("normal_tex", WaterFx.normal_tex())
 	# (world-space rectangle with no sea in it: the lava round the Outpost; hub-local z < LAND_Z - 12)
 	var o := global_position
 	m.set_shader_parameter("hole", Vector4(o.x - 460.0, o.z - 2000.0, o.x + 460.0, o.z + WorldLayout.LAND_Z - 12.0) if camp
@@ -460,6 +471,8 @@ func _build_sea() -> void:
 	mi.name = "Sea"
 	mi.mesh = pm
 	mi.material_override = m
+	water_fx.sea_y = WorldLayout.SEA_Y
+	water_fx.add_material(m)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var c := WorldTerrain.area().get_center()
 	mi.position = Vector3(c.x, WorldLayout.SEA_Y, c.y)
@@ -565,9 +578,10 @@ func _road_furniture(deco: WorldRegion, pts: PackedVector2Array, half: float, la
 			dl -= 14.0
 
 
-## Swap the hero model (the realm says our class changed), keeping where we stand.
-func set_player_class(cid: String) -> void:
-	if player == null or player.class_id == cid:
+## Swap the hero model (the realm says our class changed, or force: the hero changed clothes), keeping
+## where we stand.
+func set_player_class(cid: String, force := false) -> void:
+	if player == null or (player.class_id == cid and not force):
 		return
 	var old := player
 	var np := Unit.new()
@@ -757,7 +771,7 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	var d := minf(delta, 0.1)
-	controller.blocked = _entering or ui_blocked or dialog_open or map_open
+	controller.blocked = _entering or ui_blocked or dialog_open or map_open or inv_open
 	tick(d)  # RaidWorld loop: the hero (via its controller), dummies, auras, projectiles, ground zones
 	_tick_dummies(d)
 	_tick_zone(d)
@@ -774,6 +788,11 @@ func _process(delta: float) -> void:
 		_cover_first = false
 	if online:
 		_online_tick(d)
+	if water_fx != null:
+		var movers: Array = [player]
+		for peer in remotes:
+			movers.append(remotes[peer]["unit"])
+		water_fx.tick(movers, d)
 	for i in _portal_lights.size():
 		var l: OmniLight3D = _portal_lights[i]
 		l.light_energy = l.get_meta("base") * (1.0 + 0.18 * sin(_t * (2.3 + i * 1.7)) + 0.08 * sin(_t * 7.1 + i))
@@ -925,16 +944,17 @@ func apply_remote(ids: PackedInt32Array, data: PackedFloat32Array) -> void:
 		var cid := Net.avatar_class(peer)
 		if cid == "":
 			cid = "warden"
+		var look := Net.avatar_look(peer)
 		var pos := Vector3(data[i * 4], data[i * 4 + 1], data[i * 4 + 2])
 		var r: Dictionary = remotes.get(peer, {})
-		if not r.is_empty() and (r["unit"] as Unit).class_id != cid:
+		if not r.is_empty() and ((r["unit"] as Unit).class_id != cid or (r["unit"] as Unit).appearance != look):
 			var old: Unit = r["unit"]
 			pos = old.position
 			old.queue_free()
 			remotes.erase(peer)
 			r = {}
 		if r.is_empty():
-			r = {"unit": _make_remote(peer, cid, pos), "bubble_t": 0.0}
+			r = {"unit": _make_remote(peer, cid, pos, look), "bubble_t": 0.0}
 			r["bubble"] = r["unit"].get_meta("bubble")
 			remotes[peer] = r
 		var u: Unit = r["unit"]
@@ -954,9 +974,10 @@ func apply_remote(ids: PackedInt32Array, data: PackedFloat32Array) -> void:
 	_update_sub()
 
 
-func _make_remote(peer: int, cid: String, pos: Vector3) -> Unit:
+func _make_remote(peer: int, cid: String, pos: Vector3, look := {}) -> Unit:
 	var u := Unit.new()
 	u.world = self
+	u.appearance = look
 	add_child(u)
 	u.setup_class(cid, Net.peer_name(peer))
 	u.position = pos

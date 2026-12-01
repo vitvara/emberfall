@@ -39,7 +39,10 @@ const MATERIALS := {"plaster": [["plaster"], "plaster", 0.3, 3.0], "render": [["
 	"cloth": [["cloth"], "mottle", 0.5, 3.0], "copper": [["accent"], "", 2.0, 2.0],
 	"crystal": [["cloth"], "moonstone", 1.6, 3.0, 0.7], "leaf": [["@foliage"], "mottle", 0.4, 3.0],
 	"bloom": [["@accent"], "", 0.0, 0.0, 0.08], "fruit": [["@accent"], "", 1.0, 1.0],
-	"soil": [["@soil"], "mottle", 0.0, 2.6], "water": [["@water"], "", 0.0, 0.0, 0.05]}
+	"soil": [["@soil"], "mottle", 0.0, 2.6], "water": [["@water"], "", 0.0, 0.0, 0.05],
+	# The wild (art/models/wild_props.py): boulders, logs and the moss on them, in the BIOME's palette
+	"rock": [["@rock"], "crag", 0.0, 3.0], "bark": [["@bark"], "timber", 0.0, 3.0],
+	"moss": [["@grass"], "mottle", 0.15, 1.7]}
 const DECOR := "res://assets/env/decor/"
 
 static var _mats := {}
@@ -80,12 +83,15 @@ func _init(city_id: String) -> void:
 	style = PalettesS.STYLE.get(city_id, {})
 
 
-## Material key → palette-ramp ShaderMaterial for a settlement (cached).
-static func materials(city_id: String) -> Dictionary:
-	if _mats.has(city_id):
-		return _mats[city_id]
+## Material key → palette-ramp ShaderMaterial for a settlement (cached). "city@biome" takes the "@" ramps
+## (leaves, rock, bark...) from that biome's palette instead of the city theme's (wild props in the highlands).
+static func materials(city_key: String) -> Dictionary:
+	if _mats.has(city_key):
+		return _mats[city_key]
+	var city_id := city_key.get_slice("@", 0)
 	var pal := PalettesS.city(city_id)
-	var bpal := PalettesS.biome(String(VillageThemes.of(city_id).get("biome", "hills")))
+	var biome := city_key.get_slice("@", 1) if "@" in city_key else String(VillageThemes.of(city_id).get("biome", "hills"))
+	var bpal := PalettesS.biome(biome)
 	var st: Dictionary = PalettesS.STYLE.get(city_id, {})
 	var sh: Shader = load("res://shaders/palette_ramp.gdshader")
 	var out := {}
@@ -113,7 +119,7 @@ static func materials(city_id: String) -> Dictionary:
 		elif d.size() > 4:
 			m.set_shader_parameter("emission", float(d[4]))
 		out[k] = m
-	_mats[city_id] = out
+	_mats[city_key] = out
 	return out
 
 

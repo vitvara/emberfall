@@ -18,6 +18,11 @@ var dedicated := false
 var _args := {}
 
 
+## Quitting: the scripts' static caches let go while the renderer is still up (no leaks printed at exit).
+func _exit_tree() -> void:
+	Shutdown.clear_caches()
+
+
 func _ready() -> void:
 	_args = _parse_args()
 	if _args.has("sim"):
@@ -25,6 +30,8 @@ func _ready() -> void:
 		return
 	Net.main = self
 	Cursors.setup()
+	if not _args.has("server") and CharModel.available():
+		CharModel.request(CharModel.all_models())   # (every hero model loads on worker threads from the start)
 	Net.raid_started.connect(_client_raid_started)
 	Net.back_in_lobby.connect(return_to_lobby)
 	Net.disconnected.connect(_on_disconnected)
@@ -46,6 +53,7 @@ func _ready() -> void:
 	menu.char_select_requested.connect(_to_char_select)
 	menu.solo_raid_requested.connect(func(): _start_solo(last_class, last_auto))
 	menu.preview_changed.connect(_set_preview_hero)
+	menu.preview_weight.connect(_preview_weight)
 	menu.view_changed.connect(_menu_view)
 	menu.connect_requested.connect(_connect_realm)
 	menu.login_requested.connect(func(u: String, p: String): Net.login(u, p))
@@ -78,6 +86,8 @@ var _playing := ""   # the hero being played (back from a raid the realm puts it
 func _play_hero(hero: Dictionary, autoplay: bool) -> void:
 	var cid := String(hero["class"])
 	_playing = String(hero["name"])
+	Races.player = Races.of(hero)                           # (how this hero looks: race and body)
+	Wardrobe.select(_playing, cid, Races.player)           # (their own bag and what they wear)
 	menu.remember("hero", cid)
 	var pos: Array = hero.get("pos", [])
 	if menu.offline:
@@ -421,20 +431,60 @@ func _show_menu_scene() -> void:
 const HERO_STAGE := Vector3(0, 0, 15.5)   # where the chosen hero stands, in front of the sleeping dragon
 var _menu_hero: Unit
 var _menu_hero_cid := ""
+var _preview_want := {}      # the menu hero waiting for its model files: {cid, look, paths}
 var _cam_tw: Tween
 
 
 ## Stand a hero of this class on the stage (character select and create); "" clears it.
+## The hero standing in the menu. Its model files load on worker threads first (_process builds it once
+## they are in), so switching class, race or body never freezes the menu.
 func _set_preview_hero(cid: String) -> void:
-	if cid == _menu_hero_cid and is_instance_valid(_menu_hero):
+	var look: Dictionary = menu.preview_look() if cid != "" else {}
+	var key := cid + "|" + Races.encode(look)
+	if key == _menu_hero_cid and (is_instance_valid(_menu_hero) or not _preview_want.is_empty()):
 		return
+	_menu_hero_cid = key
+	if cid == "" or not GameData.CLASSES.has(cid):
+		_preview_want = {}
+		_build_preview_hero("", {})
+		return
+	var paths := HeroRig.assets_for(cid, {}, look)
+	CharModel.request(paths)
+	_preview_want = {"cid": cid, "look": look, "paths": paths}
+	_poll_preview_hero()
+
+
+func _poll_preview_hero() -> void:
+	if _preview_want.is_empty() or not CharModel.loaded(_preview_want["paths"]):
+		return
+	var w := _preview_want
+	_preview_want = {}
+	_build_preview_hero(w["cid"], w["look"])
+
+
+## The create screen's build slider: reshape the standing hero (no rebuild while dragging).
+func _preview_weight(w: float) -> void:
+	if not is_instance_valid(_menu_hero) or not (_menu_hero.model is HeroRig):
+		return
+	var hr := _menu_hero.model as HeroRig
+	if hr.cm != null:
+		hr.cm.set_weight(w)
+	_menu_hero.appearance = menu.preview_look()
+	_menu_hero_cid = _menu_hero_cid.get_slice("|", 0) + "|" + Races.encode(_menu_hero.appearance)
+
+
+func _build_preview_hero(cid: String, look: Dictionary) -> void:
+	# (sparkles for a new class, race or body; not for each new hair colour)
+	var same_hero := is_instance_valid(_menu_hero) and _menu_hero.class_id == cid \
+		and String(_menu_hero.appearance.get("race", "")) == String(look.get("race", "")) \
+		and String(_menu_hero.appearance.get("sex", "")) == String(look.get("sex", ""))
 	if is_instance_valid(_menu_hero):
 		_menu_hero.queue_free()
 	_menu_hero = null
-	_menu_hero_cid = cid
 	if cid == "" or not GameData.CLASSES.has(cid):
 		return
 	_menu_hero = Unit.new()
+	_menu_hero.appearance = look
 	_menu_hero.name = "MenuHero"
 	add_child(_menu_hero)
 	_menu_hero.setup_class(cid, "")
@@ -442,7 +492,8 @@ func _set_preview_hero(cid: String) -> void:
 		_menu_hero.nameplate.visible = false
 	_menu_hero.position = HERO_STAGE
 	_menu_hero.rotation.y = PI + 0.4   # (facing the camera, turned a little toward the roster)
-	Vfx.sparkles(self, HERO_STAGE + Vector3(0, 1.0, 0), GameData.CLASSES[cid]["color"], 0.6, 16)
+	if not same_hero:
+		Vfx.sparkles(self, HERO_STAGE + Vector3(0, 1.0, 0), GameData.CLASSES[cid]["color"], 0.6, 16)
 
 
 ## Frame the menu camera: "login" on the dragon, "hero" on the hero's stage (the roster panel is on the
@@ -455,6 +506,9 @@ func _menu_view(view: String) -> void:
 	if view == "hero":
 		pos = HERO_STAGE + Vector3(1.6, 1.45, 5.2)
 		look = HERO_STAGE + Vector3(1.15, 1.15, 0)
+	elif view == "hero_close":     # (the create screen's Appearance tab: the hero larger, left of the panel)
+		pos = HERO_STAGE + Vector3(0.75, 1.45, 3.0)
+		look = HERO_STAGE + Vector3(0.5, 1.12, 0)
 	if _cam_tw != null:
 		_cam_tw.kill()
 	var from := menu_camera.global_transform
@@ -513,6 +567,7 @@ var _debug_t := 0.0
 
 
 func _process(delta: float) -> void:
+	_poll_preview_hero()
 	if arena_scenery != null:
 		arena_scenery.visible = hub == null   # (the raid arena and its volcanoes: not in the open world)
 	_pos_save_t -= delta
@@ -539,6 +594,8 @@ func _process(delta: float) -> void:
 		_debug_t -= delta
 		if _debug_t <= 0.0:
 			_debug_t = 2.0
+			# (to tell GPU-bound from CPU-bound, compare --resolution 1600x900 with 640x360: Metal reports no
+			# GPU time here)
 			print("[perf] fps=%d draws=%d tris=%dk objects=%d scale=%.2f %s" % [Engine.get_frames_per_second(),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000,
@@ -696,6 +753,19 @@ func _prologue_dev() -> void:
 			q = (L["fords"][0]["at"] as Vector2) - (L["fords"][0]["dir"] as Vector2) * 9.0
 		if at == "huts" and not L["huts"].is_empty():
 			q = (L["huts"][0]["at"] as Vector2) + Vector2(0, 9)
+		if at == "wade" and not L["fords"].is_empty():   # (dev) wade across the ford beside its stones
+			var fd: Vector2 = L["fords"][0]["dir"]
+			var fq: Vector2 = (L["fords"][0]["at"] as Vector2) + Vector2(-fd.y, fd.x) * 3.0
+			q = fq - fd * 5.0
+			var to := fq + fd * 5.0
+			h.player.rotation.y = atan2(-fd.x, -fd.y)
+			var spd := float(_args.get("wade-speed", str(GameData.MOVE_SPEED)))   # (back and forth, for ever)
+			var a3 := Vector3(q.x, PrologueData.walk_y(q.x, q.y), q.y)
+			var b3 := Vector3(to.x, PrologueData.walk_y(to.x, to.y), to.y)
+			var tw := h.create_tween().set_loops()
+			tw.tween_interval(float(_args.get("wade-delay", "6")))
+			tw.tween_property(h.player, "position", b3, 10.0 / spd)
+			tw.tween_property(h.player, "position", a3, 10.0 / spd)
 		if q.x < INF:
 			h.player.position = Vector3(q.x, PrologueData.walk_y(q.x, q.y), q.y)
 			h.prologue.start_near(h.player.position)
@@ -716,8 +786,15 @@ func _prologue_dev() -> void:
 	ends.append(["the causeway", L["foot"]])
 	for k in ends.size() - 1:
 		var pts := PackedVector2Array([ends[k][1]])
-		for r in L["roads"]:
-			if String(r["kind"]) == "trunk" and int(r.get("leg", -1)) == k:
+		for r in L["roads"]:   # (the trunk road that starts at this leg's village; the bake has no "leg" key)
+			if String(r["kind"]) != "trunk" or (r["pts"] as PackedVector2Array).is_empty():
+				continue
+			var p0: Vector2 = (r["pts"] as PackedVector2Array)[0]
+			var nearest := 0
+			for j in ends.size() - 1:
+				if p0.distance_to(ends[j][1]) < p0.distance_to(ends[nearest][1]):
+					nearest = j
+			if nearest == k:
 				pts.append_array(r["pts"])
 		pts.append(ends[k + 1][1])
 		legs.append(["%s → %s" % [ends[k][0], ends[k + 1][0]], pts])
@@ -807,8 +884,15 @@ func _walk_shot(kind: String) -> void:
 	ends.append(L["foot"])
 	for k in ends.size() - 1:
 		var pts := PackedVector2Array([ends[k]])
-		for r in L["roads"]:
-			if String(r["kind"]) == "trunk" and int(r.get("leg", -1)) == k:
+		for r in L["roads"]:   # (the trunk road that starts at this leg's village; the bake has no "leg" key)
+			if String(r["kind"]) != "trunk" or (r["pts"] as PackedVector2Array).is_empty():
+				continue
+			var p0: Vector2 = (r["pts"] as PackedVector2Array)[0]
+			var nearest := 0
+			for j in ends.size() - 1:
+				if p0.distance_to(ends[j]) < p0.distance_to(ends[nearest]):
+					nearest = j
+			if nearest == k:
 				pts.append_array(r["pts"])
 		pts.append(ends[k + 1])
 		legs.append(pts)
@@ -1086,6 +1170,20 @@ func _farm_dev() -> void:
 
 func _dev_flags() -> void:
 	var args := _args
+	if args.has("race"):
+		# Dev: --race=human|elf|orc [--sex=Female]: the hero's look in the dev worlds (--prologue etc.)
+		Races.player = Races.of({"race": args["race"], "sex": args.get("sex", "Male"), "look": String(args.get("look", ""))})
+		Wardrobe.no_save = true      # (a dev hero: their class's starter outfit, nothing saved)
+		Wardrobe.select("", String(args.get("prologue", args.get("farm", args.get("hub", "warden")))), Races.player)
+	if args.has("wear") or args.has("wearbody"):
+		# Dev: --wear=<item>,<item> [--wearbody=Female]: start dressed in these pieces (not saved)
+		Wardrobe.ensure_loaded()
+		Wardrobe.no_save = true
+		Wardrobe.body = String(args.get("wearbody", Wardrobe.body))
+		for id in String(args.get("wear", "")).split(",", false):
+			var i := Wardrobe.bag.find(id)
+			if i >= 0:
+				Wardrobe.equip(i)
 	if args.has("menu"):
 		# Dev: --menu=<screen>; --menu=demo shows character select with a made-up offline roster (not saved)
 		if args["menu"] == "demo":
@@ -1099,6 +1197,14 @@ func _dev_flags() -> void:
 			if args["menu"] == "create":
 				menu.name_edit.text = "Aelwyn"
 				menu.name_edit.release_focus()
+				menu.create_race = String(args.get("race", "human"))
+				menu.create_sex = String(args.get("sex", "Male"))
+				menu.create_look = Appearance.of({"look": String(args.get("look", ""))}, menu.create_race, menu.create_sex)
+				if args.has("apptab"):      # Dev: --apptab opens the Appearance tab
+					menu._show_tab("Appearance")
+				if args.has("class"):
+					menu._pick_class(String(args["class"]))
+				menu._refresh_look()
 	if args.has("uitest"):
 		_ui_test(int(args["uitest"]), String(args.get("shots", "/tmp")))
 	if args.has("uitestoff"):
@@ -1184,6 +1290,8 @@ func _dev_flags() -> void:
 				hub.terrain.visible = false
 			if "grass" in off and hub.cover != null:
 				hub.cover.visible = false
+			if "wild" in off and hub.prologue != null and hub.prologue._wild_node != null:
+				hub.prologue._wild_node.visible = false   # (the wild props and the roadside pieces)
 			if hub.atmos != null:
 				hub.atmos.visible = not "atmos" in off
 				hub.atmos.rays_on = not "rays" in off
@@ -1329,6 +1437,8 @@ func _dev_flags() -> void:
 		_hero_cam.make_current()
 		if hub != null and hub.terrain != null and hub.terrain.terrain != null:
 			hub.terrain.terrain.set_camera(_hero_cam)
+	if args.has("inventory") and hub != null and hub.inventory_ui != null:
+		hub.inventory_ui.set_open(true)   # dev: --inventory opens the character window (screenshots)
 	if args.has("escmenu") and hud:
 		hud.set_menu_open(true)  # dev: screenshot the game menu
 	if args.has("rejoinpreview"):

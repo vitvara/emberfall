@@ -30,6 +30,20 @@ const MARGIN := 330.0          # land and sea modelled round the route
 const SEA_Y := -0.55           # WorldLayout.SEA_Y
 const SHORE_Z0 := 122.0        # the land rises out of the lava from here (hub z)...
 const SHORE_Z1 := 164.0        # ...to dry ground (as WorldTerrain's shore)
+const MT_TALL := 1.3           # mountain height over the old smooth cones (140-190 m): massifs read taller
+## Mountain kinds, one per mountain in MT_ORDER: a long ridge of summits, a spiky horn, a short flat-topped
+## table with sheer walls. len / wid stretch the footprint along / across the route; tall scales the height;
+## pow is the flank profile (range, horn); deep is how far the valleys between the spurs bite in; n the
+## spurs; detail the ridged-noise jaggedness; band the cliff band height (m), tilt how much the strata lean.
+const MT_KINDS := {
+	"range": {"len": 1.45, "wid": 0.68, "tall": 0.82, "pow": 1.25, "deep": 0.42, "n": [8, 10], "detail": 0.12,
+			  "band": [14.0, 20.0], "tilt": [0.04, 0.1]},
+	"horn":  {"len": 1.0, "wid": 1.0, "tall": 1.0, "pow": 1.6, "deep": 0.5, "n": [5, 7], "detail": 0.16,
+			  "band": [15.0, 22.0], "tilt": [0.04, 0.1]},
+	"table": {"len": 1.12, "wid": 0.92, "tall": 0.55, "pow": 1.0, "deep": 0.3, "n": [5, 6], "detail": 0.05,
+			  "band": [22.0, 30.0], "tilt": [0.0, 0.03]},
+}
+const MT_ORDER := ["range", "horn", "table"]
 
 var rseed: int
 var rng := RandomNumberGenerator.new()
@@ -48,6 +62,9 @@ var bridges: Array = []         # {"a", "b": hub ends on the banks, "hw": deck h
 var edge := PackedFloat32Array()   # per cell: metres outside the nearest road of any kind (< 0 on one)
 var timings := {}
 var _coast_n: FastNoiseLite
+var _mt_warp: FastNoiseLite     # bends the mountains' outlines and their ridges
+var _mt_rid: FastNoiseLite      # ridged detail: jagged crests and gullies
+var _mx: Array = []             # per mountain: {"kind", "h", "n": spurs, "ph", "horns", "axis", "len", "wid", "ramp", "band", "tilt"}
 var _wig: FastNoiseLite
 var _segs: Array = []           # [a, b] hub-local route segments (the island's core)
 
@@ -140,7 +157,7 @@ func _route() -> void:
 			if d > best_d:
 				best_d = d
 				best = c
-		mountains.append({"c": best, "r": r, "h": rng.randf_range(140.0, 190.0)})
+		mountains.append({"c": best, "r": r, "h": rng.randf_range(140.0, 190.0) * MT_TALL})
 	# The map: everything plus the margin, cut off at the lava in the north
 	var r2 := Rect2(FOOT, Vector2.ZERO)
 	for s in sites:
@@ -176,6 +193,56 @@ func _terrain() -> void:
 	_coast_n.seed = rseed + 71
 	_coast_n.frequency = 0.004
 	_coast_n.fractal_octaves = 3
+	_mt_warp = FastNoiseLite.new()
+	_mt_warp.seed = rseed + 72
+	_mt_warp.frequency = 0.006
+	_mt_warp.fractal_octaves = 3
+	_mt_rid = FastNoiseLite.new()
+	_mt_rid.seed = rseed + 73
+	_mt_rid.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_mt_rid.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	_mt_rid.frequency = 0.009
+	_mt_rid.fractal_octaves = 2   # (broad crests and gullies only: finer octaves leave spikes)
+	# Each mountain's own character, from its own generator (the layout's rng sequence stays as it was)
+	var mr := RandomNumberGenerator.new()
+	mr.seed = rseed + 500
+	_mx.clear()
+	for mi in mountains.size():
+		var m: Dictionary = mountains[mi]
+		var r := float(m["r"])
+		var kind: String = MT_ORDER[mi % MT_ORDER.size()]
+		var kc: Dictionary = MT_KINDS[kind]
+		var hh := float(m["h"]) * float(kc["tall"])
+		var n := mr.randi_range(int(kc["n"][0]), int(kc["n"][1]))
+		var ph := mr.randf() * TAU
+		# The long axis runs beside the route (a range stands along the road, not across it)
+		var toward := -_route_dir(m["c"])
+		var ax := toward.orthogonal().rotated(mr.randf_range(-0.25, 0.25))
+		var horns: Array = []   # [offset in the mountain's frame, radius, height]
+		match kind:
+			"horn":   # lesser horns on the ridge crests (where cos(n/2·θ + ph) = 0), spread round the summit
+				var k := mr.randi_range(2, 3)
+				var first := mr.randi_range(0, n - 1)
+				for j in k:
+					var ridge := (first + j * n / k) % n
+					var th := (PI * 0.5 + PI * float(ridge) - ph) * 2.0 / float(n)
+					horns.append([Vector2(cos(th), sin(th)) * mr.randf_range(0.3, 0.52) * r, mr.randf_range(0.17, 0.25) * r,
+						mr.randf_range(0.2, 0.36) * hh])
+			"range":   # a row of summits along the spine, none the same height
+				for x in [-0.7, -0.38, -0.05, 0.3, 0.62]:
+					if mr.randf() < 0.8:
+						horns.append([Vector2((x + mr.randf_range(-0.06, 0.06)) * r, mr.randf_range(-0.05, 0.05) * r),
+							mr.randf_range(0.14, 0.22) * r, mr.randf_range(0.1, 0.32) * hh])
+			"table":   # one lone stack standing on the flat top
+				horns.append([Vector2.from_angle(mr.randf() * TAU) * mr.randf_range(0.15, 0.3) * r, 0.08 * r, 0.22 * hh])
+		var tw := Vector2(toward.dot(ax) / float(kc["len"]), toward.dot(ax.orthogonal()) / float(kc["wid"]))
+		_mx.append({"kind": kind, "h": hh, "n": n, "ph": ph, "horns": horns, "axis": ax,
+			"len": kc["len"], "wid": kc["wid"], "ramp": tw.angle(),
+			"band": mr.randf_range(float(kc["band"][0]), float(kc["band"][1])),
+			"tilt": Vector2.from_angle(mr.randf() * TAU) * mr.randf_range(float(kc["tilt"][0]), float(kc["tilt"][1]))})
+		print("  mountain %d: %s, %.0f m" % [mi, kind, hh])
+	t.hard.resize(t.nx * t.nz)
+	t.hard.fill(0.0)
 	print("  prologue map %d x %d cells (%.1f x %.1f km), origin %s" % [t.nx, t.nz, t.nx * 0.002, t.nz * 0.002, str(origin)])
 	t.generate()
 
@@ -190,8 +257,10 @@ func biome_weights(p: Vector2) -> Dictionary:
 		var v := exp(-pow(p.distance_to(sites[k]) / 520.0, 2.0)) + 1e-4
 		w[b] = float(w.get(b, 0.0)) + v
 		tot += v
-	for m in mountains:
-		var v := exp(-pow(p.distance_to(m["c"]) / (float(m["r"]) * 0.8), 2.0)) * 3.0
+	for mi in mountains.size():
+		var m: Dictionary = mountains[mi]
+		var dm := _mt_local(mi, p, false).length() if _mx.size() == mountains.size() else p.distance_to(m["c"])
+		var v := exp(-pow(dm / (float(m["r"]) * 0.8), 2.0)) * 3.0
 		w["highland"] = float(w.get("highland", 0.0)) + v
 		tot += v
 	for b in w:
@@ -227,12 +296,12 @@ func params_at(x: float, z: float) -> Dictionary:
 func shape(x: float, z: float, h: float) -> float:
 	var p := Vector2(x, z) + origin
 	h += 2.5   # (dry land well above the sea)
-	for m in mountains:
-		var d := p.distance_to(m["c"]) / float(m["r"])
-		if d < 1.0:
-			var prof := pow(1.0 - d, 1.7)
-			var rid := clampf(_coast_n.get_noise_2d(p.x * 3.0, p.y * 3.0) * 0.5 + 0.5, 0.0, 1.0)
-			h += float(m["h"]) * prof * (0.8 + 0.35 * rid)
+	for mi in mountains.size():
+		var mh := _mountain(mi, p)
+		if mh.x > 0.0:
+			h += mh.x
+			var i := roundi(z / TerrainGen.SPACING) * t.nx + roundi(x / TerrainGen.SPACING)
+			t.hard[i] = maxf(t.hard[i], mh.y)
 	var df := p.distance_to(FOOT)
 	if df < 140.0:
 		h = lerpf(0.3, h, smoothstep(25.0, 140.0, df))
@@ -240,8 +309,10 @@ func shape(x: float, z: float, h: float) -> float:
 	var core := _route_dist(p) - 230.0
 	for s in sites:
 		core = minf(core, p.distance_to(s) - (VillageGen.R + 170.0))
-	for m in mountains:
-		core = minf(core, p.distance_to(m["c"]) - float(m["r"]) * 1.1)
+	for mi in mountains.size():   # (in the mountain's stretched frame, scaled back by its narrower side)
+		var mx: Dictionary = _mx[mi]
+		core = minf(core, (_mt_local(mi, p, false).length() - float(mountains[mi]["r"]) * 1.1)
+			* minf(float(mx["len"]), float(mx["wid"])))
 	core = minf(core, df - 60.0)
 	var cd := 110.0 + 90.0 * (_coast_n.get_noise_2d(p.x, p.y) * 0.5 + 0.5) - maxf(core, 0.0)
 	if cd < 70.0:
@@ -252,6 +323,156 @@ func shape(x: float, z: float, h: float) -> float:
 	var shore := smoothstep(SHORE_Z0, SHORE_Z1, p.y)
 	shore = maxf(shore, 1.0 - smoothstep(20.0, 46.0, absf(p.x - FOOT.x))) if p.y > 150.0 else shore
 	return lerpf(-7.0, h, shore)
+
+
+## A point's place on mountain mi, in its own frame: from the summit, turned to its axis (x along it) and
+## scaled by its length and width, warped so the outline bends (warped = false for a cheap, steady look:
+## the coast and the biome weights), so d = length / r and the foot is at d = 1.
+func _mt_local(mi: int, p: Vector2, warped := true) -> Vector2:
+	var m: Dictionary = mountains[mi]
+	var mx: Dictionary = _mx[mi]
+	var q := p - (m["c"] as Vector2)
+	if warped:
+		q += Vector2(_mt_warp.get_noise_2d(p.x, p.y), _mt_warp.get_noise_2d(p.x + 913.0, p.y - 377.0)) * float(m["r"]) * 0.14
+	var ax: Vector2 = mx["axis"]
+	return Vector2(q.dot(ax) / float(mx["len"]), q.dot(ax.orthogonal()) / float(mx["wid"]))
+
+
+## How much of the table's ramp a point at frame angle a is on (1 in the middle of the wedge, 0 outside).
+func _mt_ramp(mx: Dictionary, a: float) -> float:
+	if String(mx["kind"]) != "table":
+		return 0.0
+	return 1.0 - smoothstep(0.16, 0.36, absf(angle_difference(a, float(mx["ramp"]))))
+
+
+## Mountain mi at a hub point: Vector2(height it adds, hardness 0..1). Massifs, not cones, of three kinds
+## (MT_KINDS): spurs run down from the top as sharp crests with wide U-shaped valleys between them (the
+## valleys bite deeper toward the foot), with ridged-noise crests and gullies over it all.
+##   horn:  one sharp summit, lesser horns on its ridges.
+##   range: a long ridge beside the road, its crest held high along the spine, a row of summits on it.
+##   table: short and broad, a flat top on sheer walls with buttresses, one lone stack on top, and one
+##          ramp up the side that faces the road.
+## after_erosion() cuts the cliff bands into it once the rain has run.
+func _mountain(mi: int, p: Vector2) -> Vector2:
+	var m: Dictionary = mountains[mi]
+	var mx: Dictionary = _mx[mi]
+	var r := float(m["r"])
+	var reach := r * 1.3 * maxf(float(mx["len"]), float(mx["wid"]))
+	if p.distance_squared_to(m["c"]) > reach * reach:
+		return Vector2.ZERO
+	var lq := _mt_local(mi, p)
+	var d := lq.length() / r
+	if d >= 1.0:
+		return Vector2.ZERO
+	var kind := String(mx["kind"])
+	var kc: Dictionary = MT_KINDS[kind]
+	var hh := float(mx["h"])
+	var a := atan2(lq.y, lq.x)
+	var th := a + _mt_warp.get_noise_2d(p.x * 0.6 - 400.0, p.y * 0.6) * 0.4
+	var spur := 1.0 - absf(cos(th * float(mx["n"]) * 0.5 + float(mx["ph"])))
+	var deep := float(kc["deep"]) + 0.22 * _mt_warp.get_noise_2d(p.x * 0.4 + 1200.0, p.y * 0.4)
+	var base: float
+	var bite := smoothstep(0.05, 0.5, d)
+	match kind:
+		"range":   # (|x|⁴ + y²: the crest stays high along the spine and drops at the ends)
+			var ds := minf(sqrt(pow(lq.x / r, 4.0) + pow(lq.y / r, 2.0)), 1.0)
+			base = pow(1.0 - ds, float(kc["pow"])) * smoothstep(1.0, 0.85, d)
+		"table":
+			var edge := d + _mt_warp.get_noise_2d(p.x * 1.5, p.y * 1.5) * 0.06
+			base = smoothstep(0.92, 0.5, edge) * (1.0 - 0.15 * d) * 0.88 + 0.12 * pow(1.0 - d, 2.0)
+			var rw := _mt_ramp(mx, a)
+			base = lerpf(base, clampf((1.0 - d) / 0.7, 0.0, 1.0) * 0.9, rw)
+			bite = smoothstep(0.45, 0.85, d) * (1.0 - rw)   # (buttresses on the walls, the top left whole)
+		_:
+			base = pow(1.0 - d, float(kc["pow"]))
+	var mass := base * (1.0 - bite * deep * (1.0 - spur))
+	var rd := clampf(_mt_rid.get_noise_2d(p.x, p.y) * 0.5 + 0.5, 0.0, 1.0)
+	var out := hh * mass + hh * float(kc["detail"]) * (rd - 0.5) * pow(base, 0.6)
+	for hn in mx["horns"]:
+		var dd := lq.distance_to(hn[0]) / float(hn[1])
+		if dd < 1.0:
+			out += float(hn[2]) * pow(1.0 - smoothstep(0.0, 1.0, dd), 1.3)   # (a rounded tip, no needle)
+	return Vector2(maxf(out, 0.0), smoothstep(0.98, 0.75, d))
+
+
+## Cliff bands: on each mountain's steep ground, the slope is gathered into tilted strata, a ledge and
+## then a rock wall, band over band (the ledges keep a little slope; gentle ground and the summit's tip
+## are left as they are). After the erosion, so the walls stay crisp and the gullies run through them.
+func after_erosion(tg: TerrainGen) -> void:
+	var src := tg.hgt.duplicate()
+	var sp := TerrainGen.SPACING
+	var nx := tg.nx
+	for mi in mountains.size():
+		var m: Dictionary = mountains[mi]
+		var mx: Dictionary = _mx[mi]
+		var r := float(m["r"])
+		var lc := local(m["c"])
+		var band := float(mx["band"])
+		var tilt: Vector2 = mx["tilt"]
+		var rr := r * 1.2 * maxf(float(mx["len"]), float(mx["wid"]))
+		for iz in range(maxi(int((lc.y - rr) / sp), 1), mini(int((lc.y + rr) / sp), tg.nz - 1)):
+			for ix in range(maxi(int((lc.x - rr) / sp), 1), mini(int((lc.x + rr) / sp), nx - 1)):
+				var i := iz * nx + ix
+				var p := hub(Vector2(ix, iz) * sp)
+				var wq := _mt_local(mi, p)
+				var d := wq.length() / r
+				if d >= 0.97:
+					continue
+				var gx := (src[i + 1] - src[i - 1]) / (2.0 * sp)
+				var gz := (src[i + nx] - src[i - nx]) / (2.0 * sp)
+				var sl := sqrt(gx * gx + gz * gz)
+				var w := smoothstep(0.97, 0.8, d) * smoothstep(0.04, 0.14, d) * smoothstep(0.25, 0.55, sl)
+				w *= 1.0 - _mt_ramp(mx, wq.angle())   # (the table's ramp stays a walkable slope)
+				if w <= 0.0:
+					continue
+				var hs := src[i] + tilt.dot(wq) + _mt_warp.get_noise_2d(p.x * 2.0, p.y * 2.0) * band * 0.25
+				var f := hs / band - floorf(hs / band)
+				var f2 := lerpf(f, smoothstep(0.6, 1.0, f), 0.8)
+				tg.hgt[i] = src[i] + (f2 - f) * band * w
+	_smooth_mountains(tg)
+
+
+## The mountains' ground, smoothed: lone cells standing proud of their neighbours (the spikes left where
+## the bands, the ridged detail and the erosion meet on a 2 m grid) are shaved down to within 0.6 m of
+## their neighbours' mean, then a few gentle blur passes round every edge and lip. The cliffs (15-30 m
+## bands) keep their shape; only the jaggies go. Mountains only, fading out at the foot.
+func _smooth_mountains(tg: TerrainGen) -> void:
+	var sp := TerrainGen.SPACING
+	var nx := tg.nx
+	for mi in mountains.size():
+		var m: Dictionary = mountains[mi]
+		var mx: Dictionary = _mx[mi]
+		var r := float(m["r"])
+		var lc := local(m["c"])
+		var rr := r * 1.15 * maxf(float(mx["len"]), float(mx["wid"]))
+		var x0 := maxi(int((lc.x - rr) / sp), 1)
+		var x1 := mini(int((lc.x + rr) / sp), nx - 2)
+		var z0 := maxi(int((lc.y - rr) / sp), 1)
+		var z1 := mini(int((lc.y + rr) / sp), tg.nz - 2)
+		var bw := x1 - x0 + 1
+		var bh := z1 - z0 + 1
+		var wm := PackedFloat32Array()   # how much smoothing each cell gets
+		wm.resize(bw * bh)
+		for iz in bh:
+			for ix in bw:
+				var d := _mt_local(mi, hub(Vector2(x0 + ix, z0 + iz) * sp)).length() / r
+				wm[iz * bw + ix] = smoothstep(1.08, 0.9, d)
+		for pass_ in 6:
+			var src := tg.hgt.duplicate()
+			var despike := pass_ < 3
+			for iz in bh:
+				for ix in bw:
+					var w := wm[iz * bw + ix]
+					if w <= 0.0:
+						continue
+					var i := (z0 + iz) * nx + x0 + ix
+					var mean := (src[i - 1] + src[i + 1] + src[i - nx] + src[i + nx]) * 0.15 \
+						+ (src[i - nx - 1] + src[i - nx + 1] + src[i + nx - 1] + src[i + nx + 1]) * 0.1   # (weights sum to 1)
+					if despike:
+						var dev := src[i] - mean
+						tg.hgt[i] = src[i] - (dev - clampf(dev, -0.6, 0.6)) * w
+					else:
+						tg.hgt[i] = lerpf(src[i], (src[i] + mean) * 0.5, 0.8 * w)
 
 
 # ------------------------------------------------------------------ sites and roads
@@ -367,40 +588,79 @@ func _entries(k: int) -> Array:
 	return out
 
 
-## A lookout on each mountain: the highest gentle spot facing the route, levelled, with a trail up.
+## A lookout on each mountain: the highest gentle spot facing the route, levelled, with a trail up. The
+## cliff bands wall off much of a mountain, so the best few spots are tried in turn and the first a trail
+## can reach wins; trails never cross the deep river (that would want a bridge half-way up a mountain).
 func _lookouts() -> void:
 	lookouts.clear()
+	trunk.block = _deep_mask()
 	for mi in mountains.size():
 		var m: Dictionary = mountains[mi]
 		var c: Vector2 = m["c"]
 		var r := float(m["r"])
-		var best := Vector2.ZERO
-		var bs := -1e9
-		var found := false
+		var cands: Array = []   # [score, hub point]
 		for k in 64:
 			var a := TAU * k / 64.0
-			for f in [0.12, 0.18, 0.25, 0.32]:
+			for f in [0.12, 0.18, 0.25, 0.32, 0.4]:
 				var q: Vector2 = c + Vector2(cos(a), sin(a)) * r * f
 				var lq := local(q)
 				if lq.x < 10 or lq.y < 10 or lq.x > t.size_m().x - 10 or lq.y > t.size_m().y - 10:
 					continue
+				if trunk.block[t.idx(lq.x, lq.y)] == 1:
+					continue
 				var face := (q - c).normalized()
 				var toward := -_route_dir(q)
-				var sc := t.h(lq.x, lq.y) - t.slope_at(lq.x, lq.y) * 60.0 + face.dot(toward) * 30.0
-				if sc > bs:
-					bs = sc
-					best = q
-					found = true
-		if not found:
+				cands.append([t.h(lq.x, lq.y) - t.slope_at(lq.x, lq.y) * 60.0 + face.dot(toward) * 30.0, q])
+		if cands.is_empty():
 			continue
+		cands.sort_custom(func(u, v): return float(u[0]) > float(v[0]))
+		var best: Vector2 = cands[0][1]
+		var path := PackedInt32Array()
+		var tried: Array = []
+		for cd in cands:
+			if tried.size() >= 10:
+				break
+			var q: Vector2 = cd[1]
+			if tried.any(func(o): return q.distance_to(o) < 25.0):   # (spread the tries over the mountain)
+				continue
+			tried.append(q)
+			var lq := local(q)
+			var to := local(_route_point(q))
+			var win := Rect2(lq, Vector2.ZERO).expand(to).grow(260.0)
+			path = trunk.find(trunk.cell(lq), trunk.cell(to), true, Rect2i(int(win.position.x / 2.0),
+				int(win.position.y / 2.0), int(win.size.x / 2.0), int(win.size.y / 2.0)).intersection(Rect2i(1, 1, t.nx - 2, t.nz - 2)))
+			if path.size() > 4:
+				best = q
+				break
+		if path.size() <= 4:
+			push_warning("prologue: no trail up mountain %d" % mi)
 		var lb := local(best)
 		var y := t.h(lb.x, lb.y)
 		_level(lb, 7.0, y)
 		lookouts.append({"at": best, "y": y, "face": (best - c).normalized(), "mountain": mi})
-		var path := trunk.find(trunk.cell(lb), trunk.cell(local(_route_point(best))), true,
-			Rect2i(1, 1, t.nx - 2, t.nz - 2))
 		if path.size() > 4:
 			trunk.add(path, 1.1, "trail")
+	trunk.block = PackedByteArray()
+
+
+## Cells on or beside the deep river (its water and banks, plus a little): no trail goes there.
+func _deep_mask() -> PackedByteArray:
+	var mask := PackedByteArray()
+	mask.resize(t.nx * t.nz)
+	var sp := TerrainGen.SPACING
+	for r in rivers:
+		if String(r["kind"]) != "deep":
+			continue
+		var pts: PackedVector2Array = r["pts"]
+		for k in pts.size():
+			var q := local(pts[k])
+			var reach := float(r["hw"][k]) + float(r["bank"]) + 3.0
+			var rc := int(ceilf(reach / sp))
+			for dz in range(-rc, rc + 1):
+				for dx in range(-rc, rc + 1):
+					if Vector2(dx, dz).length() * sp <= reach:
+						mask[t.idx(q.x + dx * sp, q.y + dz * sp)] = 1
+	return mask
 
 
 func _route_point(p: Vector2) -> Vector2:

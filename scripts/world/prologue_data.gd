@@ -19,6 +19,8 @@ const GROUND_KINDS := ["grass", "dirt", "moss", "forest"]
 const BASE_ROCK := 2
 const BASE_COBBLE := 6
 const BASE_SAND := 7
+const SNOW := 31              # Terrain3D slot of the snow on the peaks (after the villages' paving)
+const SNOW_Y := 150.0         # snow lies from about here up (only the tallest mountains reach it)
 
 
 ## Texture slot of a biome's ground kind ("grass", "dirt", "moss", "forest").

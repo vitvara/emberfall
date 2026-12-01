@@ -122,11 +122,31 @@ const AURA_COLORS := {
 }
 
 
-func build(cid: String, c: Color) -> HeroRig:
+## The model files build() would load for this hero (load them ahead with CharModel.request/loaded).
+static func assets_for(cid: String, dressed := {}, hero := {}) -> Array:
+	var look: Dictionary = SKINS.get(cid, SKINS["warden"])
+	var race := String(hero.get("race", ""))
+	var sex := String(hero.get("sex", "Male"))
+	if race == "human" or (race == "elf" and CharModel.elf_dressed_available()):
+		var d: Dictionary = dressed.duplicate() if dressed.has("chest") else Races.starter(cid)
+		d["body"] = sex
+		d["race"] = race
+		d["look"] = hero.get("look", {})
+		if hero.get("no_helm", false):
+			d["head"] = ""
+		return CharModel.dressed_assets(d)
+	if race in ["elf", "orc"]:
+		return CharModel.assets(race.capitalize() + "_" + sex, look["outfit"], look["opts"])
+	if not dressed.is_empty():
+		return CharModel.dressed_assets(dressed)
+	return CharModel.assets(look["race"], look["outfit"], look["opts"])
+
+
+func build(cid: String, c: Color, dressed := {}, look := {}) -> HeroRig:
 	class_id = cid
 	col = c
 	if CharModel.available():
-		_build_skinned(cid)
+		_build_skinned(cid, dressed, look)
 	else:
 		_build_procedural(cid, c)
 	Models.apply_outline(self, 0.022)
@@ -134,10 +154,33 @@ func build(cid: String, c: Color) -> HeroRig:
 	return self
 
 
-## Rigged Quaternius character: race body + outfit, animated by clips; weapons ride the hand bones.
-func _build_skinned(cid: String) -> void:
+## Rigged Quaternius character: race body + outfit (or the base body dressed in the hero's worn outfit
+## pieces), animated by clips; weapons ride the hand bones.
+func _build_skinned(cid: String, dressed := {}, hero := {}) -> void:
 	var look: Dictionary = SKINS.get(cid, SKINS["warden"])
-	cm = CharModel.create(look["race"], look["outfit"], look["opts"])
+	var race := String(hero.get("race", ""))
+	var sex := String(hero.get("sex", "Male"))
+	if (race == "human" and CharModel.dressed_available()) or (race == "elf" and CharModel.elf_dressed_available()):
+		# the hero's body in the worn pieces, else the class's starter outfit
+		var d: Dictionary = dressed.duplicate() if dressed.has("chest") else Races.starter(cid)
+		d["body"] = sex
+		d["race"] = race
+		d["look"] = hero.get("look", {})     # (hair, eyes, skin, build: Appearance)
+		if hero.get("no_helm", false):       # (the create screen: the face shows)
+			d["head"] = ""
+		cm = CharModel.create_dressed(d)
+	elif race in ["elf", "orc"]:
+		# the race kit's body (and head) in the class's outfit
+		var opts: Dictionary = (look["opts"] as Dictionary).duplicate()
+		if race == "orc":
+			opts["skin_tint"] = Races.ORC_SKIN
+		else:
+			opts.erase("skin_tint")
+		cm = CharModel.create(race.capitalize() + "_" + sex, look["outfit"], opts)
+	elif not dressed.is_empty() and CharModel.dressed_available():
+		cm = CharModel.create_dressed(dressed)
+	else:
+		cm = CharModel.create(look["race"], look["outfit"], look["opts"])
 	add_child(cm)
 	body = cm
 	torso = _node(cm, Vector3(0, TORSO_Y, 0))   # sword-aiming frame; the spine follows its twist and lean
@@ -147,6 +190,10 @@ func _build_skinned(cid: String) -> void:
 	_ik = HeroIK.new()
 	_ik.rig = self
 	cm.skeleton.add_child(_ik)
+	if cm.pad_hinge != null:       # (the shoulder pads follow the arms as HeroIK leaves them)
+		cm.skeleton.move_child(cm.pad_hinge, -1)
+	if cm.flap_hinge != null:      # (the belt plates follow the legs as the IK leaves them)
+		cm.skeleton.move_child(cm.flap_hinge, -1)
 	for b in ["spine_01", "spine_02", "spine_03", "upperarm_l", "lowerarm_l", "hand_l", "upperarm_r", "lowerarm_r",
 			"hand_r", "thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"]:
 		_bones[b] = cm.bone(b)

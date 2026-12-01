@@ -1002,4 +1002,5 @@ def main():
         export(fn(), fn.__name__)
 
 
-main()
+if __name__ == "__main__":
+    main()

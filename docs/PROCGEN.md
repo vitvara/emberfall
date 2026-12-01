@@ -35,6 +35,21 @@ proof renders check this and count the off-palette pixels, which must be 0.
 A biome is a data table (`TerrainGen.BIOMES`): noise settings, ridge mix, warp, erosion amount,
 sea level, plus texture rules for grass, rock and sand by slope and height.
 
+**The prologue's mountains** (`PrologueGen._mountain`, `after_erosion`) are massifs, not cones: the
+outline is domain-warped; spurs run down from the top (`1 - |cos(n/2·θ)|`: sharp crests, U-shaped
+valleys between that bite deeper toward the foot); ridged noise adds crests and gullies. Each mountain is
+one of three kinds (`MT_KINDS`, in `MT_ORDER`). A **range** is a long ridge beside the road (1.45 × 0.68 of
+its radius) with a row of summits along it. A **horn** is one sharp summit with 2-3 lesser horns on its ridges.
+A **table** is short and broad: a flat top on sheer, buttressed walls, a lone stack on top, and one ramp up
+the side facing the road. The old cones' heights times `MT_TALL` (1.3) set the scale, and each kind's `tall` scales that. Thermal erosion leaves them standing
+(`TerrainGen.hard`). After the erosion, their steep ground is cut into tilted cliff bands, a ledge and then
+a wall, 15-22 m a band. Rivers that come off them fall down the bands as waterfalls. Last, `_smooth_mountains()` shaves any cell
+standing more than 0.6 m proud of its neighbours, then blurs three times, so no spikes are left on the 2 m grid.
+The horn tips are rounded too. The rock texture uses
+Terrain3D's projection on faces steeper than 45° so it doesn't smear. The cliffs wall off much of each mountain,
+so `_lookouts()` tries the best ten spots in turn and keeps the first a trail reaches. Trails never cross the
+deep river.
+
 ## 2. Choosing a site
 
 Score every cell, then pick the best one ([Colyar and Matthews](https://history.siggraph.org/?p=136742)

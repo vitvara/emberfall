@@ -20,11 +20,15 @@ var _attack_t := 0.0
 var _t := 0.0
 
 
-## look: {"race", "outfit", "opts"} as for CharModel.create; torch: carry a burning torch;
+## look: {"race", "outfit", "opts"} as for CharModel.create, or an outfit NPC ({"kind": "outfit", ...} as for
+## CharModel.create_outfit: OutfitDye.npc(role, seed) makes one); torch: carry a burning torch;
 ## weapon: a blade model file (assets/models/weapons) held in the right hand instead.
 func build(look: Dictionary, torch := false, scale_k := 1.0, weapon := "", weapon_len := 1.0) -> MobRig:
 	if CharModel.available():
-		cm = CharModel.create(look["race"], look["outfit"], look.get("opts", {}))
+		if String(look.get("kind", "")) == "outfit":
+			cm = CharModel.create_outfit(look)
+		else:
+			cm = CharModel.create(look["race"], look["outfit"], look.get("opts", {}))
 		add_child(cm)
 		cm.scale = Vector3.ONE * scale_k
 		if weapon != "":

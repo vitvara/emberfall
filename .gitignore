@@ -8,3 +8,6 @@ deploy/
 assets/models/quaternius/
 art/out/
 __pycache__/
+
+# Baked character files (bodies, outfits, armour textures): built from the Quaternius packs by art/ scripts; ~490 MB
+assets/chars/

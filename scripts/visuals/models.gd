@@ -120,8 +120,10 @@ static func blob_shadow(radius: float) -> MeshInstance3D:
 	return mi
 
 
-static func make_hero(class_id: String, c: Color) -> Node3D:
-	return HeroRig.new().build(class_id, c)
+## dressed: outfit pieces worn from the bag ({chest, legs}, see Wardrobe.look()); look: the hero's race and
+## body ({race, sex}, see Races; {} = the class's own look).
+static func make_hero(class_id: String, c: Color, dressed := {}, look := {}) -> Node3D:
+	return HeroRig.new().build(class_id, c, dressed, look)
 
 
 ## Fire dragon. scale_factor 1.0 = raid boss, ~0.26 = whelp.

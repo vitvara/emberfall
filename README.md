@@ -179,12 +179,13 @@ Emberfall grows in layers: first a world worth walking through, then reasons to 
 - [x] Light: every lamp, brazier and crystal lights its surroundings, with subtle particles
 - [x] Decoration: 40 themed decorations, gardens and crops, themed paving and building materials
 - [x] The raid, five classes, bots, online realms, MMO-style login and hero roster, saved positions
+- [x] Biome art: each biome's own painted grass and forest floor, a 3D ground layer of grass, flowers and
+      pebbles per biome, and ~10,000 wild props (boulders, logs, ferns, heather, toadstools, glowcaps, reeds)
+- [x] Decoration along the paths: milestones, fingerposts, fences, wagons and a wayside shrine on every road
+      between villages, each in its village's style ([docs/BIOME_ART.md](docs/BIOME_ART.md))
 
 **Next**
 - [ ] **Mountains and terrain:** more realistic, more beautiful mountains, cliffs and valleys
-- [ ] **Biome art:** models and ground textures for each biome, and a richer 3D ground layer (grass,
-      flowers, stones)
-- [ ] **Decoration along the paths:** waystones, fences, carts and shrines on the roads between villages
 - [ ] **Trader huts, phase one:** huts along the roads with a merchant NPC who sells to heroes
 - [ ] **Trader huts, phase two:** step inside; with items, weapons and armour, heroes repair their gear there
 - [ ] **Story:** a storyline across the villages that leads to the Ashen Causeway and the dragon
@@ -266,7 +267,7 @@ After `--`:
 
 | Flag | What it does |
 |---|---|
-| `--prologue=<class> [--at=<village>\|bridge\|ford\|lookout0\|x,z]` | Start on the island as a new hero, anywhere |
+| `--prologue=<class> [--at=<village>\|bridge\|ford\|wade\|lookout0\|x,z]` | Start on the island as a new hero, anywhere (`wade`: walk back and forth across the ford, after `--wade-delay=<sec>`, at `--wade-speed=<m/s>`) |
 | `--prologuebot [--pshots=<dir>]` | A bot walks the whole island road and reports leg times, stuck spots and FPS |
 | `--autostart=<class> [--autoplay]` | Start the raid right away (bots can play your hero) |
 | `--menu=<screen>`, `--menu=demo [--sel=N]` | Open a menu screen; `demo` shows character select with sample heroes |

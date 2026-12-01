@@ -288,6 +288,14 @@ func _draw_full() -> void:
 		var at := _to_screen(l[0]) - Vector2(sz.x * 0.5, -fs * 0.35)
 		_canvas.draw_string_outline(font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0.08, 0.05, 0.03, 0.85))
 		_canvas.draw_string(font, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UITheme.GOLD)
+	if hub.prologue != null:   # wayside shrines (WayDecor): a small gold lozenge each
+		for q in hub.prologue.shrines:
+			var c := _to_screen(q)
+			var r := clampf(3.0 + _zoom, 4.0, 8.0)
+			var dia := PackedVector2Array([c + Vector2(0, -r * 1.4), c + Vector2(r, 0), c + Vector2(0, r * 1.4), c + Vector2(-r, 0)])
+			_canvas.draw_colored_polygon(dia, Color(0.08, 0.05, 0.03, 0.85))
+			_canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r * 0.6, 0), c + Vector2(0, r),
+				c + Vector2(-r * 0.6, 0)]), UITheme.GOLD)
 	_draw_quest(_canvas, func(q: Vector2) -> Vector2: return _to_screen(q), 1.4)
 	var p := Vector2(hub.player.position.x, hub.player.position.z)
 	_draw_arrow(_canvas, _to_screen(p), hub.player.rotation.y, 12.0)

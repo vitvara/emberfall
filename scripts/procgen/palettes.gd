@@ -54,8 +54,8 @@ const BIOME := {
 		"accent":  ["#f2d04a", "#c4402a", "#f6eedc", "#7a4a9a"],
 		"bark":    ["#1e1612", "#3a2a20", "#5a4232", "#7e6148"],
 	},
-	"mystic": {   # enchanted glade: blue-green grass, teal crowns with pale mint light, violet bark
-		"grass":   ["#123a34", "#1e5c4c", "#2f8a6a", "#6cc59a"],
+	"mystic": {   # enchanted glade: indigo-violet moss lit teal at the tips, teal crowns with pale mint light, violet bark
+		"grass":   ["#241e3a", "#383056", "#4a4c70", "#6e8e96"],
 		"soil":    ["#2a2230", "#443850", "#665a76", "#9488a6"],
 		"rock":    ["#2c2a3a", "#48465c", "#6c6a84", "#9a98b2"],
 		"water":   ["#14365a", "#2a6a96", "#8aa4b0", "#c2d6da"],

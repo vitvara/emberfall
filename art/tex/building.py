@@ -372,16 +372,34 @@ def scale(rng):
     return _shingles(rng, rows=8, per_row=6, bulge=0.6, varied=False)
 
 
+def crag(rng):
+    """Wild rock (boulders, outcrops): a few big flat facets, each lit as one plane (WoW-style painted rock), a
+    lighter rim where facets meet, dark hairline cracks, soft grain."""
+    f1, f2, ids, cell = P.voronoi(N, 7, rng, jitter=1.0)
+    edge = (f2 - f1) / cell
+    face = P.per_cell(ids, rng)
+    ridge = 1.0 - P.smooth(edge, 0.0, 0.08)
+    h = P.norm(face * 0.6 + P.smooth(edge, 0.0, 0.4) * 0.4)
+    grain = P.noise(N, 4, rng)
+    g1, g2, _, gc = P.voronoi(N, 26, rng, jitter=1.0)
+    cr = (1.0 - P.smooth((g2 - g1) / gc, 0.0, 0.035)) * P.smooth(P.noise(N, 30, rng), 0.5, 0.62)
+    tone = 0.3 + 0.45 * face + ridge * 0.18 + (grain - 0.5) * 0.12 + (P.noise(N, 40, rng) - 0.5) * 0.15
+    tone = tone * (1.0 - 0.55 * cr)
+    h = np.clip(h - cr * 0.3, 0, 1)
+    return np.clip(tone, 0, 1).astype(np.float32), h.astype(np.float32), 5.0
+
+
 TEXTURES = [("plaster", plaster), ("timber", timber), ("stone", stone), ("shingle", shingle),
             ("slate", slate), ("plank", plank), ("brick", brick), ("fieldstone", fieldstone),
             ("boards", boards), ("moonstone", moonstone), ("thatch", thatch), ("scale", scale),
-            ("render", render), ("mottle", mottle)]
+            ("render", render), ("mottle", mottle), ("crag", crag)]
 # The preview colours each texture with a village that uses it: texture → (city, ramp)
 PREVIEW = {"plaster": ("millbrook", "plaster"), "timber": ("millbrook", "timber"), "stone": ("castle", "stone"),
            "shingle": ("millbrook", "roof"), "slate": ("hollowmere", "roof"), "plank": ("millbrook", "timber"),
            "brick": ("emberleaf", "brick"), "fieldstone": ("hollowmere", "stone"), "boards": ("millbrook", "timber"),
            "moonstone": ("glimmerwood", "moon"), "thatch": ("millbrook", "thatch"), "scale": ("glimmerwood", "roof"),
-           "render": ("hollowmere", "plaster"), "mottle": ("emberleaf", "cloth")}
+           "render": ("hollowmere", "plaster"), "mottle": ("emberleaf", "cloth"),
+           "crag": ("hollowmere", "stone")}
 
 
 # ------------------------------------------------------------------ output + preview
@@ -415,7 +433,7 @@ def build():
         city, ramp = PREVIEW[name]
         tiles.append(to_ramp(tone, palette(city)[ramp]))
     tiles += [np.zeros_like(tiles[0])] * (-len(tiles) % 7)
-    sheet = np.concatenate([np.concatenate(tiles[:7], axis=1), np.concatenate(tiles[7:], axis=1)], axis=0)
+    sheet = np.concatenate([np.concatenate(tiles[k:k + 7], axis=1) for k in range(0, len(tiles), 7)], axis=0)
     P.save_png(os.path.join(P.ROOT, "art", "out", "building_tex_preview.png"), sheet.astype(np.float32))
 
 

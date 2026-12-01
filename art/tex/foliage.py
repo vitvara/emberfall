@@ -153,4 +153,5 @@ def main():
     print("foliage: wrote", OUT)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -33,7 +33,7 @@ B0 and B1 block **every** task below.
 | ☑ C0.1 | `Progression` formula module (§8 Phase 0) | S | B0, B1 | C0.2, C3.1 | new `scripts/data/progression.gd` | All functions in §8 P0 exist |
 | ☑ C0.2 | Check script: prints the tables, asserts level 20 = today's class stats | H | C0.1 | C1.1 | new `scripts/dev/progression_check.gd` | Tables match the doc; check passes |
 | ☑ C1.1 | `Unit.level` (default 20); `_compute_stats` uses `hero_stats` | S | C0.2 | C1.2, C1.3, C2.1 | `unit.gd` | Level 1 = 7% of today's stats; level 20 exact |
-| ☐ C1.1b | *(found in C1.1)* Character sheet (`hud.gd` `_sheet_text`) shows level-scaled stats, not raw `base_stats` | H | C1.1 | none | `hud.gd` | A level-1 sheet shows ~7% primaries and the level |
+| ☑ C1.1b | *(found in C1.1)* Character sheet (`hud.gd` `_sheet_text`) shows level-scaled stats, not raw `base_stats` | H | C1.1 | none | `hud.gd` | A level-1 sheet shows ~7% primaries and the level |
 | ☐ C1.2 | Scale flat `base` in `Unit.roll()` and absorbs by `P(level)` | S | C1.1 | C1.4, C2.5 | `unit.gd` | A level-1 auto attack does 7% of today's |
 | ☐ C1.3 | XP, level up (heal, banner), save level/XP in `client.cfg` | S | C1.1 | C2.4, C5.1, C5.2, Q1.3 | new `scripts/core/hero_progress.gd`, `main.gd`, `hud.gd` | Kill → XP → level up → restart keeps the level |
 | ☐ C1.4 | **Gate:** raid regression check (offline practice plays as before) | S | C1.2 | C2.1 | none (run and compare) | Same damage numbers in the raid as before C1.1 |
@@ -50,7 +50,8 @@ B0 and B1 block **every** task below.
 |---|---|---|---|---|---|---|
 | ☑ C3.1 | Items get `armor_type` and default `ilvl`; `Progression.item_stats` | S | C0.1 | C3.2, D1 | `items.gd`, `progression.gd` | Every item reports stats from the formula |
 | ☑ C3.2 | Item instances `"id@ilvl:rarity"` in the bag; old saves still load | S | C3.1 | C3.3, C3.4, C4.1, O1 | `wardrobe.gd` | An old `client.cfg` loads unchanged |
-| ☐ C3.2b | *(found in C3.2)* Item slots and tooltips read instances (`Wardrobe.base_id`/`parse`): icon, rarity colour, ilvl | S | C3.2 | C4.1 | `item_slot.gd`, `inventory_ui.gd` | `"ranger_top@9:epic"` shows icon, epic colour, ilvl 9 |
+| ☑ C3.2b | *(found in C3.2)* Item slots and tooltips read instances (`Wardrobe.base_id`/`parse`): icon, rarity colour, ilvl | S | C3.2 | C4.1 | `item_slot.gd`, `inventory_ui.gd` | `"ranger_top@9:epic"` shows icon, epic colour, ilvl 9 |
+| ☐ C3.2c | *(found in C3.2b)* `Items.get_item/slot_of/rarity_color/ilvl_of` accept instance strings (strip `@…`; rarity from the instance) | H | C3.2 | C4.1 | `items.gd` | `get_item("ranger_top@9:epic")` = `get_item("ranger_top")` |
 | ☐ C3.3 | Equip/unequip → `Unit.refresh_gear()` | S | C3.2, C1.1 *(and after C2.3, same file)* | C3.5, C3.6, C5.1 | `unit.gd`, `wardrobe.gd` | Wearing Emberguard raises armour by the formula |
 | ☐ C3.4 | Who can wear what (plate / leather / cloth) + greyed-out items | H | C3.2 | none | `wardrobe.gd`, `inventory_ui.gd` | A cloth class can't equip plate |
 | ☐ C3.5 | Tooltips: ilvl, armour, stats, green/red compared with what's worn | S | C3.3 | MS2 | `item_slot.gd`, `inventory_ui.gd` | Tooltip numbers match the formula |

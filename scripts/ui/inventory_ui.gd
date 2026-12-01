@@ -313,9 +313,9 @@ func _can_drop(from: ItemSlot, to: ItemSlot) -> bool:
 	if from.kind == "bag" and to.kind == "bag":
 		return true
 	if from.kind == "bag" and to.kind == "equip":
-		return Items.slot_of(from.item) == to.slot_name
+		return Items.slot_of(Wardrobe.base_id(from.item)) == to.slot_name
 	if from.kind == "equip" and to.kind == "bag":
-		return to.item == "" or Items.slot_of(to.item) == from.slot_name
+		return to.item == "" or Items.slot_of(Wardrobe.base_id(to.item)) == from.slot_name
 	return false
 
 

@@ -93,10 +93,11 @@ func _make_custom_tooltip(_for_text: String) -> Object:
 		else:
 			return null
 	else:
-		var it := Items.get_item(item)
-		var rc := Items.rarity_color(item).darkened(0.35)
-		l.text = "[b][color=#%s]%s[/color][/b]\n%s · %s\n[i]%s[/i]\n\n%s" % [rc.to_html(false), it["name"],
-			Items.SLOT_NAMES.get(it["slot"], ""), it["type"], it["desc"],
+		var inst := Wardrobe.parse(item)
+		var it := Items.get_item(String(inst["id"]))
+		var rc := rarity_color_of(item).darkened(0.35)
+		l.text = "[b][color=#%s]%s[/color][/b]\n%s · %s\n%s · Item level %d\n[i]%s[/i]\n\n%s" % [rc.to_html(false), it["name"],
+			Items.SLOT_NAMES.get(it["slot"], ""), it["type"], String(inst["rarity"]).capitalize(), int(inst["ilvl"]), it["desc"],
 			"Click to take it off." if kind == "equip" else "Click to wear it."]
 	return l
 
@@ -105,7 +106,7 @@ func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
 	draw_style_box(UITheme.slot(), r)
 	if item != "":
-		var rc := Items.rarity_color(item)
+		var rc := rarity_color_of(item)
 		draw_rect(r.grow(-3), Color(rc, 0.75), false, 2.0)
 		draw_icon(self, r.grow(-8), item)
 	elif kind == "equip":
@@ -147,7 +148,13 @@ static func _line(ci: CanvasItem, r: Rect2, pts: Array, c: Color, w := 2.0) -> v
 	ci.draw_polyline(_pts(r, pts), c, w, true)
 
 
+## Rarity colour of an item instance string ("id@ilvl:rarity" or a plain id).
+static func rarity_color_of(inst: String) -> Color:
+	return Items.RARITY.get(String(Wardrobe.parse(inst)["rarity"]), Items.RARITY["common"])
+
+
 static func draw_icon(ci: CanvasItem, r: Rect2, id: String) -> void:
+	id = Wardrobe.base_id(id)
 	var ic: Dictionary = Items.get_item(id).get("icon", {})
 	var main: Color = ic.get("main", Color.GRAY)
 	var second: Color = ic.get("second", main.darkened(0.3))

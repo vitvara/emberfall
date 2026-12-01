@@ -37,6 +37,11 @@ var party_rows: Array = []
 var action_slots: Array = []
 var cast_bar: ProgressBar
 var cast_text: Label
+var xp_bar: ProgressBar  # C5.2: thin XP bar under the action bar
+var _xp_shown := 0.0
+var _xp_lvl := -1
+var _xp_filling := false
+var _xp_dev := -1.0  # --xpbar=<0..1>: fake fill for screenshots
 var emote_label: Label
 var error_label: Label
 var msg_label: Label
@@ -80,6 +85,9 @@ func _ready() -> void:
 	Net.chat_received.connect(_on_chat)
 	Net.ability_failed.connect(func(t: String): _on_error(t))
 	Net.vote_changed.connect(_on_vote)
+	for a in OS.get_cmdline_user_args():
+		if String(a).begins_with("--xpbar="):
+			_xp_dev = float(String(a).get_slice("=", 1))
 
 
 # ------------------------------------------------------------------ helpers
@@ -350,6 +358,24 @@ func _build_action_bar() -> void:
 	v.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fight_ui.add_child(v)
+	# XP bar: a VBox child right under the buttons, same span as them (n*68 + gaps), 8 px tall
+	xp_bar = _bar(Color(0.6, 0.35, 0.95), 6)
+	xp_bar.custom_minimum_size = Vector2(w - 6, 8)
+	xp_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	xp_bar.mouse_filter = Control.MOUSE_FILTER_PASS  # (tooltip)
+	xp_bar.visible = false
+	for i in range(1, 10):  # 10 faint segment ticks
+		var tick := ColorRect.new()
+		tick.color = Color(0, 0, 0, 0.45)
+		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tick.anchor_left = i / 10.0
+		tick.anchor_right = i / 10.0
+		tick.anchor_top = 0.0
+		tick.anchor_bottom = 1.0
+		tick.offset_left = -0.5
+		tick.offset_right = 0.5
+		xp_bar.add_child(tick)
+	_xp_lvl = -1
 	cast_bar = _bar(Color(1, 0.75, 0.2), 18)
 	cast_text = _bar_label(cast_bar, 12)
 	v.add_child(cast_bar)
@@ -357,6 +383,7 @@ func _build_action_bar() -> void:
 	h.add_theme_constant_override("separation", 6)
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(h)
+	v.add_child(xp_bar)
 	for i in n:
 		var aid: String = u.ability_ids[i]
 		var ab: Dictionary = GameData.ABILITIES[aid]
@@ -941,6 +968,7 @@ func _process(delta: float) -> void:
 		_update_unit_frame(target_ui, t)
 	_update_party()
 	_update_action_bar()
+	_update_xp_bar(delta)
 	_update_cast_bar()
 	timer_label.text = "Time %s   ·   Enrage %s" % [RaidWorld.fmt_time(world.fight_time),
 		RaidWorld.fmt_time(float(GameData.BOSS["enrage_time"]))]
@@ -968,6 +996,7 @@ func _process_training(delta: float) -> void:
 	if t != null:
 		_update_unit_frame(target_ui, t)
 	_update_action_bar()
+	_update_xp_bar(delta)
 	_update_cast_bar()
 	if sheet.visible:
 		sheet_label.text = _sheet_text(world.player)
@@ -1078,6 +1107,40 @@ func _update_action_bar() -> void:
 			if t != null and not u.in_range(t, ab["range"]):
 				m = Color(1, 0.45, 0.45)
 		b.modulate = m
+
+
+## C5.2: the XP bar eases toward xp / xp_to_next(level). On a level up it fills to full, then
+## restarts from 0 and eases to the remainder. Hidden at the cap or with no hero (dev/sim/raid).
+func _update_xp_bar(delta: float) -> void:
+	if xp_bar == null or not is_instance_valid(xp_bar):
+		return
+	const SPEED := 0.6  # bar widths per second
+	var lvl: int = HeroProgress.level if HeroProgress.active else Progression.LEVEL_CAP
+	var need := Progression.xp_to_next(lvl) if lvl < Progression.LEVEL_CAP else 1
+	var frac := float(HeroProgress.xp) / need if HeroProgress.active else 0.0
+	if _xp_dev >= 0.0:
+		frac = _xp_dev
+	if _xp_lvl < 0 or lvl < _xp_lvl:  # first frame, or another hero: snap
+		_xp_lvl = lvl
+		_xp_shown = frac
+		_xp_filling = false
+	elif lvl > _xp_lvl:  # level up: fill, then reset
+		_xp_lvl = lvl
+		_xp_filling = true
+	if _xp_filling:
+		_xp_shown = move_toward(_xp_shown, 1.0, delta * SPEED)
+		if _xp_shown >= 1.0:
+			_xp_filling = false
+			_xp_shown = 0.0
+	else:
+		_xp_shown = move_toward(_xp_shown, frac, delta * SPEED)
+	var on := _xp_dev >= 0.0 or _xp_filling or (HeroProgress.active and lvl < Progression.LEVEL_CAP)
+	xp_bar.visible = on
+	if not on:
+		return
+	xp_bar.value = _xp_shown
+	var cur := roundi(frac * need) if _xp_dev >= 0.0 else HeroProgress.xp
+	xp_bar.tooltip_text = "Level %d — %d / %d (%d%%)" % [lvl, cur, need, floori(frac * 100.0)]
 
 
 func _update_cast_bar() -> void:

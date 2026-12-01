@@ -37,8 +37,10 @@ var _strollers: Array = []   # Strollers, one per village
 var _plan := {}            # the village being built: its work sites (WorkSites.plan)
 var _ambient: Array = []   # townsfolk (VillageFolk): {def, spot, look, unit}, made only while the hero is near
 var _amb_t := 0.0
-const AMB_NEAR := 70.0
-const AMB_FAR := 95.0
+const AMB_NEAR := 50.0   # townsfolk exist only this close to the hero (cheaper than the 70 m before)
+const AMB_FAR := 65.0
+const AMB_SHADOW := 25.0 # beyond this their shadows are off
+const AMB_FREEZE := 35.0 # beyond this the ones who never move stop animating
 var npcs := {}                # npc id -> Unit (the named people of the villages)
 var shrines: Array = []       # hub-local Vector2 of each wayside shrine (WorldMap marks them)
 var _inns: Array = []         # the walk-in inns built so far (see _build_inn)
@@ -1405,12 +1407,29 @@ func _tick_ambient(delta: float) -> void:
 		if u != null and not is_instance_valid(u):
 			a["unit"] = null
 			u = null
+		if u != null:
+			_folk_lod(a, u, d)
 		if u == null and d < AMB_NEAR and made < 3:
 			a["unit"] = _make_folk(a)
 			made += 1
 		elif u != null and d > AMB_FAR:
 			(u as Node).queue_free()
 			a["unit"] = null
+
+
+## Distance LOD for a townsperson's Unit: cheaper meshes sooner (lod_bias), no shadow past AMB_SHADOW, and the ones
+## who stay put (talkers and workers) freeze their animation past AMB_FREEZE.
+func _folk_lod(a: Dictionary, u: Unit, d: float) -> void:
+	var far := d > AMB_SHADOW
+	if a.get("far", false) != far:
+		a["far"] = far
+		for m in u.find_children("*", "MeshInstance3D", true, false):
+			(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if far \
+				else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var idle := String(a["idle"])
+	if a["sim"] == null and (idle == "Idle_Talking" or WorkProps.is_work(idle)):
+		var frozen := d > AMB_FREEZE
+		u.process_mode = Node.PROCESS_MODE_DISABLED if frozen else Node.PROCESS_MODE_INHERIT
 
 
 func _make_folk(a: Dictionary) -> Unit:
@@ -1421,6 +1440,8 @@ func _make_folk(a: Dictionary) -> Unit:
 	var u := Unit.new()
 	u.world = world
 	var rig := MobRig.new().build(look)
+	for m in rig.find_children("*", "MeshInstance3D", true, false):
+		(m as MeshInstance3D).lod_bias = 0.35   # (townsfolk drop to the cheaper mesh levels early)
 	rig.idle_clip = String(a["idle"])
 	a["rig"] = rig
 	world.add_child(u)

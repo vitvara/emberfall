@@ -35,19 +35,26 @@ var shrines: Array = []       # hub-local Vector2 of each wayside shrine (WorldM
 ## Named people per village id: [npc id, name, OutfitDye role, idle clip, ring angle (deg), ring distance from the square's centre].
 const PEOPLE := {
 	# The village cast from docs/STORY.md ("People and how they are linked"): [id, name, look role, idle clip,
-	# ring angle (deg), ring distance (m)]. Ids are what QuestLog "talk" steps name; "elder" is Marta.
-	"millbrook": [["elder", "Elder Marta Greaves", "elder", "Idle_Talking", 200.0, 6.0],
-		["hal", "Hal Brannock", "farmer", "Idle", 110.0, 9.0], ["elsie", "Elsie Brannock", "villager", "Idle_Talking", 140.0, 8.0],
-		["odo", "Odo Pike", "farmer", "Idle_FoldArms", 290.0, 8.0], ["nan", "Old Nan Hollis", "elder", "Idle", 30.0, 10.0],
-		["tobin", "Tobin Ashby", "villager", "Idle", 330.0, 7.0]],
-	"hollowmere": [["brenna", "Headwoman Brenna Flint", "elder", "Idle_FoldArms", 200.0, 6.0],
-		["lissa", "Lissa Flint", "villager", "Idle_Talking", 120.0, 8.0], ["bram", "Bram Cotter", "farmer", "Idle", 30.0, 10.0],
-		["agna", "Mother Agna Cotter", "priest", "Idle_Talking", 300.0, 8.0]],
-	"emberleaf": [["rosalind", "Rosalind Thorne", "merchant", "Idle_Talking", 200.0, 6.0],
-		["pruett", "Guildmaster Aldous Pruett", "noble", "Idle_FoldArms", 100.0, 8.0], ["fenn", "Fenn Pruett", "villager", "Idle", 130.0, 9.0],
-		["mags", "Mags the Cooper", "merchant", "Idle", 300.0, 9.0]],
-	"glimmerwood": [["seraphine", "Keeper Seraphine Vale", "priest", "Idle_Talking", 200.0, 6.0],
-		["ilyra", "Ilyra Vale", "hunter", "Idle_FoldArms", 120.0, 8.0], ["wick", "Old Wick the Lamplighter", "villager", "Idle", 320.0, 9.0]],
+	# spot]. Spot: "well" (by the square's well), "inn" / "door" (at the inn's / the next house's door, facing
+	# the street), "with:<id>" (a step from that person, the two facing each other: a conversation).
+	# Ids are what QuestLog "talk" steps name; "elder" is Marta.
+	"millbrook": [["elder", "Elder Marta Greaves", "elder", "Idle_Talking", "well"],
+		["odo", "Odo Pike", "farmer", "Idle_Talking", "with:elder"],
+		["elsie", "Elsie Brannock", "villager", "Idle_Talking", "door"],
+		["tobin", "Tobin Ashby", "villager", "Idle_Talking", "with:elsie"],
+		["hal", "Hal Brannock", "farmer", "Fixing_Kneeling", "door"],
+		["nan", "Old Nan Hollis", "elder", "Farm_Harvest", "door"]],
+	"hollowmere": [["brenna", "Headwoman Brenna Flint", "elder", "Idle_Talking", "well"],
+		["lissa", "Lissa Flint", "villager", "Idle_Talking", "with:brenna"],
+		["bram", "Bram Cotter", "farmer", "Idle_FoldArms", "door"],
+		["agna", "Mother Agna Cotter", "priest", "Farm_Harvest", "door"]],
+	"emberleaf": [["rosalind", "Rosalind Thorne", "merchant", "Idle_FoldArms", "inn"],
+		["pruett", "Guildmaster Aldous Pruett", "noble", "Idle_Talking", "well"],
+		["fenn", "Fenn Pruett", "villager", "Idle_Talking", "with:pruett"],
+		["mags", "Mags the Cooper", "merchant", "Fixing_Kneeling", "door"]],
+	"glimmerwood": [["seraphine", "Keeper Seraphine Vale", "priest", "Idle_Talking", "well"],
+		["ilyra", "Ilyra Vale", "hunter", "Idle_Talking", "with:seraphine"],
+		["wick", "Old Wick the Lamplighter", "villager", "Idle", "door"]],
 }
 const WILD_PATCH := 128.0
 const GROUPS_PER_FRAME := 200
@@ -220,14 +227,46 @@ func npc(npc_id: String) -> Unit:
 	return npcs.get(npc_id)
 
 
-## The village's named people (PEOPLE), each on free ground near the square (outside every house, decoration
-## and other person), facing the square's centre.
+## The village's named people (PEOPLE): talkers in pairs facing each other (by the well or at a door), the
+## others at a house door facing the street, busy with their own idle (kneeling at work, gathering...).
 func _village_people(v: Dictionary) -> void:
 	var c: Vector2 = v["centre"]
 	var taken: Array = []
+	var spots := {}   # npc id -> Vector2
+	var houses: Array = v["buildings"].filter(func(b): return String(b["kind"]) == "house")
+	houses.sort_custom(func(x, y): return (x["at"] as Vector2).distance_to(c) < (y["at"] as Vector2).distance_to(c))
+	var hi := [0]
 	for e in PEOPLE.get(String(v["id"]), []):
-		var spot := _free_spot(v, c, deg_to_rad(float(e[4])), float(e[5]), taken)
+		var id := String(e[0])
+		var where := String(e[4])
+		var spot := Vector2.INF
+		var look := Vector2.INF   # the point the person faces
+		if where.begins_with("with:") and spots.has(where.substr(5)):
+			var pid := where.substr(5)
+			var p: Vector2 = spots[pid]
+			spot = _beside(v, p, c, taken)
+			look = p
+			npcs[pid].rotation.y = _yaw_to(p, spot)   # (the partner turns to face them back)
+		elif where == "well":
+			spot = _ring_spot(v, c, 3.2, hash(id), taken)
+			look = c
+		else:
+			var kind := "inn" if where == "inn" else "house"
+			var pool: Array = v["buildings"].filter(func(b): return String(b["kind"]) == "inn") if kind == "inn" else houses
+			var start: int = 0 if kind == "inn" else hi[0]
+			for i in range(start, pool.size()):
+				var d := _door_spot(v, pool[i], taken)
+				if d.x < INF:
+					spot = d
+					look = d + _front(pool[i]) * 4.0
+					if kind == "house":
+						hi[0] = i + 1
+					break
+		if spot.x == INF:   # (no free door: the square, facing the well)
+			spot = _ring_spot(v, c, 6.0, hash(id), taken)
+			look = c
 		taken.append(spot)
+		spots[id] = spot
 		var u := Unit.new()
 		u.world = world
 		var rig := MobRig.new().build(_person_look(String(e[1]), String(e[2])))
@@ -238,10 +277,59 @@ func _village_people(v: Dictionary) -> void:
 		u.role = "npc"
 		u.untargetable = true
 		u.nameplate.modulate = UITheme.GOLD
+		if where.begins_with("with:"):
+			u.nameplate.offset.y += 70.0   # (two names side by side: lift the second, in screen space, off the first)
 		u.position = Vector3(spot.x, PrologueData.walk_y(spot.x, spot.y), spot.y)
-		u.rotation.y = atan2(-(c.x - spot.x), -(c.y - spot.y)) + PI
+		u.rotation.y = _yaw_to(spot, look)
 		world._block(spot.x, spot.y, 0.5)
-		npcs[String(e[0])] = u
+		npcs[id] = u
+
+
+## A Node3D rotation.y that turns a person at `from` to face `to`.
+static func _yaw_to(from: Vector2, to: Vector2) -> float:
+	return atan2(to.x - from.x, to.y - from.y)
+
+
+## A building's front (its local +Z, where VillageGen puts the door and the street).
+static func _front(b: Dictionary) -> Vector2:
+	var yaw := float(b.get("yaw", 0.0))
+	return Vector2(sin(yaw), cos(yaw))
+
+
+## A free spot on the street in front of the building's door (sliding along the wall if a prop is there), or INF.
+func _door_spot(v: Dictionary, b: Dictionary, taken: Array) -> Vector2:
+	var f := _front(b)
+	var side := Vector2(f.y, -f.x)
+	var base: Vector2 = (b["at"] as Vector2) + f * (float(b["d"]) * 0.5 + 1.6)
+	for off in [0.0, 1.5, -1.5, 3.0, -3.0]:
+		var q: Vector2 = base + side * float(off)
+		if _spot_clear(v, q, taken, 1.0):
+			return q
+	return Vector2.INF
+
+
+## A free spot on a ring round `c`, starting at an angle from `sd` and turning round.
+func _ring_spot(v: Dictionary, c: Vector2, dist: float, sd: int, taken: Array) -> Vector2:
+	var a0 := float(absi(sd) % 360) * PI / 180.0
+	for ring in 6:
+		for k in 16:
+			var a := a0 + TAU * k / 16.0
+			var q := c + Vector2(cos(a), sin(a)) * (dist + ring * 1.0)
+			if _spot_clear(v, q, taken, 1.0):
+				return q
+	return c + Vector2(cos(a0), sin(a0)) * dist
+
+
+## A conversation partner's spot: 1.7 m from `p`, tried first on the side away from the square's centre.
+func _beside(v: Dictionary, p: Vector2, c: Vector2, taken: Array) -> Vector2:
+	var out := (p - c).normalized() if p.distance_to(c) > 0.1 else Vector2.RIGHT
+	var others := taken.filter(func(t): return (t as Vector2).distance_to(p) > 0.1)
+	for k in 12:
+		var a := ((k + 1) >> 1) * (1 if k % 2 == 0 else -1) * TAU / 12.0
+		var q := p + out.rotated(a) * 1.7
+		if _spot_clear(v, q, others, 1.0):
+			return q
+	return p + out * 1.7
 
 
 func _person_look(nm: String, role: String) -> Dictionary:
@@ -251,31 +339,20 @@ func _person_look(nm: String, role: String) -> Dictionary:
 	return OutfitDye.npc(role if OutfitDye.ROLES.has(role) else "villager", hash(nm))
 
 
-## The first point on the ring (angle, distance), widening the ring and turning round, that is clear of the
-## village's houses (their footprint plus 2 m), decorations and the people already placed.
-func _free_spot(v: Dictionary, c: Vector2, ang: float, dist: float, taken: Array) -> Vector2:
-	for ring in 8:
-		for k in 24:
-			var a := ang + TAU * k / 24.0
-			var q := c + Vector2(cos(a), sin(a)) * (dist + ring * 1.5)
-			if _spot_clear(v, q, taken):
-				return q
-	return c + Vector2(cos(ang), sin(ang)) * dist
-
-
-func _spot_clear(v: Dictionary, q: Vector2, taken: Array) -> bool:
+## Clear of the village's houses (their footprint plus `pad`), decorations and the people already placed.
+func _spot_clear(v: Dictionary, q: Vector2, taken: Array, pad := 2.0) -> bool:
 	for b in v["buildings"]:
 		var yaw := float(b.get("yaw", 0.0))
 		var rel: Vector2 = q - (b["at"] as Vector2)
 		var lx := rel.x * cos(yaw) - rel.y * sin(yaw)
 		var lz := rel.x * sin(yaw) + rel.y * cos(yaw)
-		if absf(lx) < float(b["w"]) * 0.5 + 2.0 and absf(lz) < float(b["d"]) * 0.5 + 2.0:
+		if absf(lx) < float(b["w"]) * 0.5 + pad and absf(lz) < float(b["d"]) * 0.5 + pad:
 			return false
 	for e in v.get("decor", []):
 		if (e[1] as Vector2).distance_to(q) < 1.5:
 			return false
 	for t in taken:
-		if (t as Vector2).distance_to(q) < 3.0:
+		if (t as Vector2).distance_to(q) < 2.5:
 			return false
 	return PrologueData.walkable(q.x, q.y)
 

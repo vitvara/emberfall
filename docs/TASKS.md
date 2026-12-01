@@ -38,7 +38,7 @@ B0 and B1 block **every** task below.
 | ☑ C1.3 | XP, level up (heal, banner), save level/XP in `client.cfg` | S | C1.1 | C2.4, C5.1, C5.2, Q1.3 | new `scripts/core/hero_progress.gd`, `main.gd`, `hud.gd` | Kill → XP → level up → restart keeps the level |
 | ☐ C1.3b | *(found in C1.3)* New heroes start at level 1; heroes with a saved section keep 20 (`HeroProgress.select`) | H | C2.2 | none | `hero_progress.gd` | New hero = level 1 at Millbrook; old hero = 20 |
 | ☐ C1.3c | *(found in C1.3)* Level-up sound (+ short golden sparks on the hero) via the existing SFX helper | H | C1.3 | none | `hub_world.gd` | One chime per level gained |
-| ☐ C1.4 | **Gate:** raid regression check (offline practice plays as before) | S | C1.2 | C2.1 | none (run and compare) | Same damage numbers in the raid as before C1.1 |
+| ☑ C1.4 | **Gate:** raid regression check (offline practice plays as before) | S | C1.2 | C2.1 | none (run and compare) | Same damage numbers in the raid as before C1.1 |
 | ☐ C2.1 | `setup_mob(level, rank, archetype)` + `Progression.mob` | S | C1.4 | C2.2, C2.3, C2.4, A1.7 | `unit.gd` | A level-5 elite has the §4 HP and hit |
 | ☐ C2.2 | Convert every hard-coded mob (place, world, farm regions, training dummy) | S | C2.1 | C4.1, D2 | `place_region.gd`, `world_region.gd`, `farm_region.gd`, `hub_world.gd` | No mob uses a raw HP number |
 | ☐ C2.3 | Armour mitigation by attacker level | S | C2.1 | C2.5 | `unit.gd` | On-level plate blocks ~60% at every level |

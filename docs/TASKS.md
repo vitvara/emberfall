@@ -34,7 +34,7 @@ B0 and B1 block **every** task below.
 | ☑ C0.2 | Check script: prints the tables, asserts level 20 = today's class stats | H | C0.1 | C1.1 | new `scripts/dev/progression_check.gd` | Tables match the doc; check passes |
 | ☑ C1.1 | `Unit.level` (default 20); `_compute_stats` uses `hero_stats` | S | C0.2 | C1.2, C1.3, C2.1 | `unit.gd` | Level 1 = 7% of today's stats; level 20 exact |
 | ☑ C1.1b | *(found in C1.1)* Character sheet (`hud.gd` `_sheet_text`) shows level-scaled stats, not raw `base_stats` | H | C1.1 | none | `hud.gd` | A level-1 sheet shows ~7% primaries and the level |
-| ☐ C1.2 | Scale flat `base` in `Unit.roll()` and absorbs by `P(level)` | S | C1.1 | C1.4, C2.5 | `unit.gd` | A level-1 auto attack does 7% of today's |
+| ☑ C1.2 | Scale flat `base` in `Unit.roll()` and absorbs by `P(level)` | S | C1.1 | C1.4, C2.5 | `unit.gd` | A level-1 auto attack does 7% of today's |
 | ☐ C1.3 | XP, level up (heal, banner), save level/XP in `client.cfg` | S | C1.1 | C2.4, C5.1, C5.2, Q1.3 | new `scripts/core/hero_progress.gd`, `main.gd`, `hud.gd` | Kill → XP → level up → restart keeps the level |
 | ☐ C1.4 | **Gate:** raid regression check (offline practice plays as before) | S | C1.2 | C2.1 | none (run and compare) | Same damage numbers in the raid as before C1.1 |
 | ☐ C2.1 | `setup_mob(level, rank, archetype)` + `Progression.mob` | S | C1.4 | C2.2, C2.3, C2.4, A1.7 | `unit.gd` | A level-5 elite has the §4 HP and hit |

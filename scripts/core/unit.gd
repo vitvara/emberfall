@@ -603,7 +603,7 @@ func _apply_effect(e: Dictionary, t: Unit, ab: Dictionary, point = null) -> void
 ## Rolls base + coef × power with variance, crit and damage mods. Returns [amount, crit].
 func roll(base, coef, school: String, is_heal: bool) -> Array:
 	var power: float = attack_power if (school == "physical" or school == "bleed") else spell_power
-	var amt: float = (float(base) + float(coef) * power) * randf_range(0.95, 1.05)
+	var amt: float = (float(base) * Progression.P(level) + float(coef) * power) * randf_range(0.95, 1.05)
 	var chance: float = crit_phys if (school == "physical" or school == "bleed") else crit_spell
 	var crit := randf() * 100.0 < chance
 	if crit:
@@ -684,7 +684,7 @@ func add_aura(aura_id: String, caster: Unit, duration_override := -1.0) -> void:
 		a["remaining"] = duration_override
 	if def.has("absorb"):
 		var ab: Dictionary = def["absorb"]
-		a["absorb"] = float(ab["base"]) + float(ab["coef"]) * caster.spell_power
+		a["absorb"] = float(ab["base"]) * Progression.P(caster.level) + float(ab["coef"]) * caster.spell_power
 	_refresh_max_hp()
 	if def.has("apply_heal_pct"):
 		receive_heal(max_hp * float(def["apply_heal_pct"]), caster, def["name"])

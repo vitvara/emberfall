@@ -51,7 +51,7 @@ B0 and B1 block **every** task below.
 | ☑ C3.1 | Items get `armor_type` and default `ilvl`; `Progression.item_stats` | S | C0.1 | C3.2, D1 | `items.gd`, `progression.gd` | Every item reports stats from the formula |
 | ☑ C3.2 | Item instances `"id@ilvl:rarity"` in the bag; old saves still load | S | C3.1 | C3.3, C3.4, C4.1, O1 | `wardrobe.gd` | An old `client.cfg` loads unchanged |
 | ☑ C3.2b | *(found in C3.2)* Item slots and tooltips read instances (`Wardrobe.base_id`/`parse`): icon, rarity colour, ilvl | S | C3.2 | C4.1 | `item_slot.gd`, `inventory_ui.gd` | `"ranger_top@9:epic"` shows icon, epic colour, ilvl 9 |
-| ☐ C3.2c | *(found in C3.2b)* `Items.get_item/slot_of/rarity_color/ilvl_of` accept instance strings (strip `@…`; rarity from the instance) | H | C3.2 | C4.1 | `items.gd` | `get_item("ranger_top@9:epic")` = `get_item("ranger_top")` |
+| ☑ C3.2c | *(found in C3.2b)* `Items.get_item/slot_of/rarity_color/ilvl_of` accept instance strings (strip `@…`; rarity from the instance) | H | C3.2 | C4.1 | `items.gd` | `get_item("ranger_top@9:epic")` = `get_item("ranger_top")` |
 | ☐ C3.3 | Equip/unequip → `Unit.refresh_gear()` | S | C3.2, C1.1 *(and after C2.3, same file)* | C3.5, C3.6, C5.1 | `unit.gd`, `wardrobe.gd` | Wearing Emberguard raises armour by the formula |
 | ☐ C3.4 | Who can wear what (plate / leather / cloth) + greyed-out items | H | C3.2 | none | `wardrobe.gd`, `inventory_ui.gd` | A cloth class can't equip plate |
 | ☐ C3.5 | Tooltips: ilvl, armour, stats, green/red compared with what's worn | S | C3.3 | MS2 | `item_slot.gd`, `inventory_ui.gd` | Tooltip numbers match the formula |

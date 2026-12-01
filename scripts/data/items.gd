@@ -302,16 +302,25 @@ static func has(id: String) -> bool:
 	return ITEMS.has(id)
 
 
+## The template id of an entry ("ranger_top@9:epic" -> "ranger_top"; a plain id comes back as it is).
+static func base_of(id: String) -> String:
+	return id.get_slice("@", 0)
+
+
 static func get_item(id: String) -> Dictionary:
-	return ITEMS.get(id, {})
+	return ITEMS.get(base_of(id), {})
 
 
 static func slot_of(id: String) -> String:
-	return String(ITEMS.get(id, {}).get("slot", ""))
+	return String(ITEMS.get(base_of(id), {}).get("slot", ""))
 
 
+## Rarity colour: an instance's explicit ":rarity" if it has one, else the template's.
 static func rarity_color(id: String) -> Color:
-	return RARITY.get(String(ITEMS.get(id, {}).get("rarity", "common")), RARITY["common"])
+	var inst_rarity := id.get_slice(":", 1) if id.contains(":") else ""
+	if inst_rarity != "" and RARITY.has(inst_rarity):
+		return RARITY[inst_rarity]
+	return RARITY.get(String(ITEMS.get(base_of(id), {}).get("rarity", "common")), RARITY["common"])
 
 
 ## The piece's texture paths on a body ("Male" | "Female"): basecolor, normal, orm, mask.
@@ -332,7 +341,10 @@ static func textures(id: String, body: String) -> Dictionary:
 
 ## Item level (default from the template; stats are computed from it, never stored).
 static func ilvl_of(id: String) -> int:
-	return int(ITEMS.get(id, {}).get("ilvl", 1))
+	var il := id.get_slice("@", 1).get_slice(":", 0) if id.contains("@") else ""
+	if il.is_valid_int():
+		return il.to_int()
+	return int(ITEMS.get(base_of(id), {}).get("ilvl", 1))
 
 
 static func armor_type_of(id: String) -> String:

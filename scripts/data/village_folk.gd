@@ -192,3 +192,26 @@ static func lines(p: Dictionary, names: Dictionary) -> Array:
 		var tx: Array = KIND_TEXT.get(r[0], [r[0].capitalize() + " of", r[0].capitalize() + " of"])
 		out.append("%s %s" % [tx[0 if p["body"] == "Male" else 1], nm])
 	return out
+
+
+## `count` more people for the village's quiet corners (PrologueWorld finds the spots): each stands about, a friend
+## of somebody in the village.
+static func extras(vid: String, count: int, folk: Array) -> Array:
+	var town: Dictionary = TOWNS.get(vid, TOWNS["millbrook"])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("extra|" + vid)
+	var used := {"_vid": vid + "_x", "_n": 0}
+	for p in folk:
+		used[String(p["name"]).replace(" ", "")] = true
+	var out: Array = []
+	for i in count:
+		var sur: String = (town["names"] as Array)[rng.randi() % (town["names"] as Array).size()]
+		var p := _person(rng, used, sur, "Male" if rng.randf() < 0.5 else "Female", rng.randf() < 0.2)
+		p["trade"] = ["wanderer", "gleaner", "pedlar", "idler", "carter"][rng.randi() % 5]
+		p["role"] = "villager"
+		p["idle"] = ["Idle", "Idle_FoldArms", "Idle_Talking"][rng.randi() % 3]
+		p["house"] = -1
+		var other: Dictionary = folk[rng.randi() % folk.size()]
+		p["rel"].append(["friend", other["id"]])
+		out.append(p)
+	return out

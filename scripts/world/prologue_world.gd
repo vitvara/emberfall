@@ -31,6 +31,8 @@ var _props: Array = []        # its output: [wild items, way items]
 var _groups: Array = []       # [key, [Transform3D]] still to build (a few hundred a frame: no hitch)
 var _wild_node: Node3D
 var _life: VillageLife
+var _heat_statics: Array = []   # (dev, NPC_DUMP) where this village's standing people are
+var _strollers: Array = []   # Strollers, one per village
 var _plan := {}            # the village being built: its work sites (WorkSites.plan)
 var _ambient: Array = []   # townsfolk (VillageFolk): {def, spot, look, unit}, made only while the hero is near
 var _amb_t := 0.0
@@ -161,6 +163,8 @@ func _process(delta: float) -> void:
 
 func _physics_process(_delta: float) -> void:
 	_tick_inns()
+	for sc in _strollers:
+		(sc as Strollers).step(_delta)
 	_tick_ambient(_delta)
 
 
@@ -532,6 +536,7 @@ func _village_people(v: Dictionary) -> Array:
 		u.role = "npc"
 		u.untargetable = true
 		u.nameplate.modulate = UITheme.GOLD
+		u.nameplate.no_depth_test = false   # (houses and carts hide a name, like anything else)
 		if where.begins_with("with:"):
 			u.nameplate.offset.y += 70.0   # (two names side by side: lift the second, in screen space, off the first)
 		u.position = Vector3(spot.x, PrologueData.walk_y(spot.x, spot.y), spot.y)
@@ -1245,10 +1250,14 @@ func _village_folk(v: Dictionary, houses: Array, taken: Array) -> void:
 	print("[folk] %s: %d named + %d townsfolk" % [v["name"], PEOPLE.get(String(v["id"]), []).size(), folk.size()])
 	var door_of := {}   # household → [door spot of its first member, house]
 	var rings := 0
+	var want_walk := int(folk.size() * 0.45)
+	var sim := Strollers.make(v, want_walk)
+	_strollers.append(sim)
+	var sk := 0
 	for p in folk:
 		var spot := Vector2.INF
 		var look := Vector2.INF
-		var hi := int(p["house"]) % maxi(houses.size(), 1)
+		var hi := (int(p["house"]) * houses.size() / maxi(int(folk.back()["house"]) + 1, 1)) % maxi(houses.size(), 1)   # (spread over all the houses, not just the inner ones)
 		var idle := String(p["idle"])
 		if WorkProps.is_work(idle):   # (workers go to a garden or a shed: only walkers and talkers are on the street)
 			var slot := WorkSites.take(_plan, WorkProps.kind(idle, String(p["trade"])))
@@ -1257,6 +1266,12 @@ func _village_folk(v: Dictionary, houses: Array, taken: Array) -> void:
 			else:
 				spot = slot["spot"]
 				look = slot["look"]
+		var walker: Variant = null
+		if spot.x == INF and idle in ["Idle", "Idle_FoldArms"] and not bool(p["chat"]) and sk < sim.walkers.size():
+			walker = sim.walkers[sk]   # (a walker of the village roads, not a doorstep sitter)
+			sk += 1
+			spot = walker["pos"]
+			look = c
 		if spot.x < INF:
 			pass
 		elif bool(p["chat"]) and door_of.has(p["house"]):
@@ -1274,12 +1289,92 @@ func _village_folk(v: Dictionary, houses: Array, taken: Array) -> void:
 			rings += 1
 			spot = _ring_spot(v, c, 8.0 + float(rings % 7) * 4.0, hash(String(p["id"])), taken)
 			look = c
-		taken.append(spot)
+		if walker == null:
+			taken.append(spot)
 		var lines := VillageFolk.lines(p, names)
-		_ambient.append({"p": p, "idle": idle, "spot": spot, "look": look, "lines": lines, "unit": null, "city": String(v["city"])})
+		if walker == null:
+			_heat_statics.append(spot)
+		_ambient.append({"p": p, "idle": idle, "sim": walker, "spot": spot, "look": look, "lines": lines, "unit": null, "city": String(v["city"])})
+
+	_fill_quiet_cells(v, folk, names, taken, sim)
+	if OS.has_environment("NPC_DUMP"):
+		var st: Array = _heat_statics.duplicate()
+		for e in PEOPLE.get(String(v["id"]), []):
+			if npcs.has(String(e[0])):
+				st.append(Vector2(npcs[String(e[0])].position.x, npcs[String(e[0])].position.z))
+		NpcHeat.render(v, st, sim)
+	_heat_statics.clear()
+
+
+## Every 14 m square of the village (out to 70 m) gets somebody: where no road walker passes and nobody stands, a
+## few more people stand about on clear ground (at most QUIET_MAX per village).
+const QUIET_MAX := 30
+func _fill_quiet_cells(v: Dictionary, folk: Array, names: Dictionary, taken: Array, sim: Strollers) -> void:
+	var c: Vector2 = v["centre"]
+	var cell := 14.0
+	var covered := {}
+	for rt in sim.routes:
+		for q in (rt["pts"] as PackedVector2Array):
+			covered[Vector2i(floori((q.x - c.x) / cell), floori((q.y - c.y) / cell))] = true
+	for t in taken:
+		covered[Vector2i(floori((t.x - c.x) / cell), floori((t.y - c.y) / cell))] = true
+	for e in PEOPLE.get(String(v["id"]), []):
+		if npcs.has(String(e[0])):
+			var np: Vector3 = npcs[String(e[0])].position
+			covered[Vector2i(floori((np.x - c.x) / cell), floori((np.z - c.y) / cell))] = true
+	var roads := WorkSites._village_roads(v)
+	var spots: Array = []
+	var empties: Array = []
+	for ix in range(-6, 6):
+		for iz in range(-6, 6):
+			var mid := Vector2((ix + 0.5) * cell, (iz + 0.5) * cell)
+			if mid.length() <= 70.0 and not covered.has(Vector2i(ix, iz)):
+				empties.append(mid)
+	empties.sort_custom(func(a, b): return a.length() < b.length())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("quiet|" + String(v["id"]))
+	for mid in empties:
+		if spots.size() >= QUIET_MAX:
+			break
+		for k in 14:
+			var q: Vector2 = c + mid + Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0))
+			if not _spot_clear(v, q, taken, 1.6) or WorkSites._road_gap(roads, q) < 1.5:
+				continue
+			var in_garden := false
+			for g in v.get("gardens", []):
+				if WorkSites._in_rect(q, g["at"], _front(g), float(g["w"]) * 0.5 + 1.0, float(g["d"]) * 0.5 + 1.0):
+					in_garden = true
+			if in_garden:
+				continue
+			spots.append(q)
+			taken.append(q)
+			break
+	if spots.is_empty():
+		return
+	var more := VillageFolk.extras(String(v["id"]), spots.size(), folk)
+	for p in more:
+		names[String(p["id"])] = String(p["name"])
+	for i in more.size():
+		var p: Dictionary = more[i]
+		var q: Vector2 = spots[i]
+		_heat_statics.append(q)
+		_ambient.append({"p": p, "idle": String(p["idle"]), "sim": null, "spot": q, "look": c, "lines": VillageFolk.lines(p, names),
+			"unit": null, "city": String(v["city"])})
 
 
 func _tick_ambient(delta: float) -> void:
+	for a in _ambient:   # (a walker's Unit follows its simulation every frame)
+		var sm: Variant = a["sim"]
+		if sm == null:
+			continue
+		a["spot"] = sm["pos"]
+		var wu = a["unit"]
+		if wu != null and is_instance_valid(wu):
+			var q: Vector2 = sm["pos"]
+			(wu as Unit).position = Vector3(q.x, PrologueData.walk_y(q.x, q.y), q.y)
+			(wu as Unit).rotation.y = lerp_angle((wu as Unit).rotation.y, float(sm["heading"]), clampf(delta * 6.0, 0.0, 1.0))
+			if a.has("rig") and is_instance_valid(a["rig"]):
+				(a["rig"] as MobRig).idle_clip = String(sm["idle"])
 	_amb_t -= delta
 	if _amb_t > 0.0 or _ambient.is_empty() or world == null or world.player == null:
 		return
@@ -1309,6 +1404,7 @@ func _make_folk(a: Dictionary) -> Unit:
 	u.world = world
 	var rig := MobRig.new().build(look)
 	rig.idle_clip = String(a["idle"])
+	a["rig"] = rig
 	world.add_child(u)
 	u.setup_mob(String(p["name"]), 500.0, 0.0, 0.5, rig, 2.25, 1.2)
 	u.team = "npc"
@@ -1327,9 +1423,9 @@ func _make_folk(a: Dictionary) -> Unit:
 	u.rotation.y = _yaw_to(spot, a["look"])
 	u.set_meta("trade", String(p["trade"]))
 	u.set_meta("relations", a["lines"])
-	if not a.get("blocked", false):
+	if a["sim"] == null and not a.get("blocked", false):
 		a["blocked"] = true
 		world._block(spot.x, spot.y, 0.5)
-	if String(a["idle"]) in ["Idle", "Idle_FoldArms"]:
+	if a["sim"] == null and String(a["idle"]) in ["Idle", "Idle_FoldArms"]:
 		_life.add_walker(u)
 	return u

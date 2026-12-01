@@ -119,7 +119,9 @@ func _process(delta: float) -> void:
 		cm.stop_once()
 		cm.play_loop("Death01")
 		return
-	if _speed > 4.5:
+	if unit.team == "npc" and _speed > 0.3:   # (townsfolk always walk, never jog)
+		cm.play_loop("Walk", clampf(_speed / 1.3, 0.7, 1.4))
+	elif _speed > 4.5:
 		cm.play_loop("Sprint", clampf(_speed / 6.0, 0.7, 1.5))
 	elif _speed > 0.4:
 		cm.play_loop("Jog_Fwd", clampf(_speed / 3.4, 0.7, 1.6))

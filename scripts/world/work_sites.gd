@@ -19,6 +19,7 @@ const KINDS := ["timber", "craft", "timber", "craft"]
 static func plan(v: Dictionary, houses: Array) -> Dictionary:
 	var out := {"farm": [], "timber": [], "craft": [], "sheds": []}
 	var roads := _village_roads(v)
+	out["roads"] = roads
 	var c: Vector2 = v["centre"]
 	for g in v.get("gardens", []):
 		var at: Vector2 = g["at"]
@@ -145,6 +146,7 @@ static func build(node: Node3D, pl: Dictionary, world: HubWorld) -> void:
 		var n := Node3D.new()
 		n.transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(at.x, ground, at.y))
 		holder.add_child(n)
+		_ground(holder, at, yaw, pl["roads"], k)
 		_shed(n, String(sh["kind"]), k)
 		_shed_blockers(world, n.transform)
 		k += 1
@@ -271,3 +273,46 @@ static func _bucket(n: Node3D, at: Vector3) -> void:
 	Models.part(n, Models.cyl(0.19, 0.15, 0.34), w, at + Vector3(0, 0.17, 0))
 	Models.part(n, Models.cyl(0.2, 0.2, 0.025), Models.mat(Color(0.2, 0.32, 0.45), 0.0, 0.2), at + Vector3(0, 0.34, 0))
 	Models.part(n, Models.cyl(0.205, 0.205, 0.03), Models.mat(Color(0.4, 0.4, 0.42), 0.0, 0.5), at + Vector3(0, 0.12, 0))
+
+
+## A trodden yard under and in front of the shed, and a hand-bent path from its front to the nearest road.
+static func _ground(holder: Node3D, at: Vector2, yaw: float, roads: Array, k: int) -> void:
+	var f := Vector2(sin(yaw), cos(yaw))
+	_decal(holder, at + f * 0.7, yaw, Vector2(W + 2.6, D + 3.2))
+	var start := at + f * (D * 0.5 + 1.2)
+	var best := Vector2.INF
+	var bd := 1e9
+	var bhw := 1.6
+	for r in roads:
+		var q: Vector2 = Geometry2D.get_closest_point_to_segment(start, r[0], r[1])
+		if q.distance_to(start) < bd:
+			bd = q.distance_to(start)
+			best = q
+			bhw = float(r[2])
+	if best.x == INF or bd > 60.0 or bd < 1.0:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("path%d|%d" % [k, int(at.x * 10.0)])
+	var end := best + (start - best).normalized() * bhw * 0.4
+	var side := Vector2(-(end - start).y, (end - start).x).normalized()
+	var ctl := (start + end) * 0.5 + side * rng.randf_range(-1.0, 1.0) * minf(5.0, bd * 0.25)   # (bent, never a straight line)
+	var n := int(ceil(bd / 1.3))
+	for i in n + 1:
+		var t := float(i) / n
+		var p := (1.0 - t) * (1.0 - t) * start + 2.0 * (1.0 - t) * t * ctl + t * t * end
+		var tg := (2.0 * (1.0 - t) * (ctl - start) + 2.0 * t * (end - ctl)).normalized()
+		_decal(holder, p, atan2(tg.x, tg.y), Vector2(rng.randf_range(1.9, 2.5), 2.6))
+
+
+static func _decal(holder: Node3D, p: Vector2, yaw: float, size: Vector2) -> void:
+	var d := Decal.new()
+	d.size = Vector3(size.x, 3.0, size.y)
+	d.texture_albedo = WorkTex.texture("dirt_soft")
+	d.position = Vector3(p.x, PrologueData.height(p.x, p.y) + 0.5, p.y)
+	d.rotation.y = yaw
+	d.upper_fade = 0.4
+	d.lower_fade = 0.4
+	d.distance_fade_enabled = true
+	d.distance_fade_begin = 70.0
+	d.distance_fade_length = 20.0
+	holder.add_child(d)

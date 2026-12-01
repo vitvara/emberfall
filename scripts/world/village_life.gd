@@ -87,7 +87,7 @@ func _add_animal(node: Node3D, c: Vector2, r: float, seed_k: int) -> void:
 	var ap: AnimationPlayer = null
 	for x in model.find_children("*", "AnimationPlayer", true, false):
 		ap = x
-	var a := {"n": n, "c": c, "r": r, "spd": 1.4, "ap": ap,
+	var a := {"n": n, "c": c, "r": r, "spd": 1.1, "ap": ap,
 		"t": rng.randf_range(0.5, 4.0), "ph": 0.0, "to": Vector2.ZERO, "moving": false, "clip": ""}
 	var p := _pick(c, r, c + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(1.0, r), 0.0)
 	if p.x == INF:
@@ -219,7 +219,7 @@ func _tick_walker(w: Dictionary, delta: float) -> void:
 					w["state"] = 0
 					w["t"] = randf_range(10.0, 25.0)
 				return
-			here += d.normalized() * minf(1.3 * delta, d.length())
+			here += d.normalized() * minf(1.05 * delta, d.length())
 			u.position = Vector3(here.x, PrologueData.walk_y(here.x, here.y), here.y)
 			u.rotation.y = lerp_angle(u.rotation.y, PrologueWorld._yaw_to(here, to), clampf(delta * 8.0, 0.0, 1.0))
 		2:   # a pause out there, then home

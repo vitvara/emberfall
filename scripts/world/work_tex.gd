@@ -27,7 +27,7 @@ static func mat(key: String, scale: float, tint: Color) -> StandardMaterial3D:
 static func texture(key: String) -> ImageTexture:
 	if _tex.has(key):
 		return _tex[key]
-	var img := Image.create(N, N, false, Image.FORMAT_RGB8)
+	var img := Image.create(N, N, false, Image.FORMAT_RGBA8 if key == "dirt_soft" else Image.FORMAT_RGB8)
 	var fn := FastNoiseLite.new()
 	fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	fn.seed = hash(key)
@@ -45,6 +45,8 @@ static func texture(key: String) -> ImageTexture:
 			_wicker(img, fn)
 		"clay":
 			_flat(img, fn, Color(0.72, 0.42, 0.26), 0.12)
+		"dirt_soft":
+			_dirt(img, fn)
 		_:
 			_cloth(img, fn, key)
 	img.generate_mipmaps()
@@ -137,3 +139,18 @@ static func _cloth(img: Image, fn: FastNoiseLite, key: String) -> void:
 
 static func _h(i: int) -> float:
 	return float(posmod(hash(i), 1000)) / 1000.0
+
+
+## Trodden earth with pebbles, its edge frayed by noise and faded to nothing: laid as a Decal over grass for the
+## yard of a shed and the path from it to the road (the same warm brown as the village streets).
+static func _dirt(img: Image, fn: FastNoiseLite) -> void:
+	for y in N:
+		for x in N:
+			var u := float(x) / (N - 1)
+			var v := float(y) / (N - 1)
+			var c := Color(0.4, 0.27, 0.15) * (0.82 + fn.get_noise_2d(x * 2.5, y * 2.5) * 0.3 + fn.get_noise_2d(x * 9.0, y * 9.0) * 0.08)
+			if fn.get_noise_2d(x * 11.0 + 300.0, y * 11.0) > 0.62:
+				c = Color(0.62, 0.52, 0.38)   # a pebble
+			var edge := minf(minf(u, 1.0 - u), minf(v, 1.0 - v))
+			var a := smoothstep(0.02, 0.3, edge + fn.get_noise_2d(x * 3.0, y * 3.0 + 77.0) * 0.12)
+			img.set_pixel(x, y, Color(c.r, c.g, c.b, a))

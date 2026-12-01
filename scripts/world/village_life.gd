@@ -4,13 +4,14 @@ extends Node3D
 ##   chimney smoke   a soft grey plume over each chimney cap (at most SMOKE_MAX per village)
 ##   window glow     at most GLOW_MAX warm lights outside the windows nearest the square
 ##   villagers       the named people who stand alone drift a few metres out along their gaze and back
-##   animals         hens (peck and scratch) and a dog (trots about) wander the square
+##   animals         a Shiba Inu (Ultimate Animated Animal Pack, assets/models/animals) wanders the square
 ## Everything is driven from here, only near the hero (ACTIVE_R); nothing here is solid or gameplay.
 
 const SMOKE_MAX := 10
 const GLOW_MAX := 4
 const ACTIVE_R := 70.0
-const HENS := 3
+const DOG := "res://assets/models/animals/ShibaInu.fbx"
+const DOG_SCALE := 0.22
 
 var world: HubWorld
 var _walkers: Array = []   # {u: Unit, home: Vector2, yaw: float, t: float, state: int, to: Vector2, from: Vector2}
@@ -55,9 +56,7 @@ func add_village(v: Dictionary, node: Node3D, placed: Dictionary, solo: Array) -
 		_walkers.append({"u": u, "home": _xz(u), "yaw": u.rotation.y, "t": randf_range(2.0, 12.0),
 			"state": 0, "to": Vector2.ZERO, "from": Vector2.ZERO})
 	var h := hash(String(v["id"]))
-	for i in HENS:
-		_add_animal(node, c, 6.5, "hen", h + i)
-	_add_animal(node, c, 8.0, "dog", h + 99)
+	_add_animal(node, c, 8.0, h + 99)
 
 
 func _smoke(at: Vector3) -> GPUParticles3D:
@@ -71,17 +70,21 @@ func _smoke(at: Vector3) -> GPUParticles3D:
 
 # ------------------------------------------------------------------ animals
 
-func _add_animal(node: Node3D, c: Vector2, r: float, kind: String, seed_k: int) -> void:
+func _add_animal(node: Node3D, c: Vector2, r: float, seed_k: int) -> void:
+	if not ResourceLoader.exists(DOG):
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = absi(seed_k)
 	var n := Node3D.new()
-	var head := Node3D.new()
-	if kind == "hen":
-		_hen(n, head, rng.randf() < 0.5)
-	else:
-		_dog(n, head)
-	var a := {"n": n, "c": c, "r": r, "spd": 0.8 if kind == "hen" else 1.9, "kind": kind, "head": head,
-		"t": rng.randf_range(0.5, 4.0), "ph": rng.randf() * 6.0, "to": Vector2.ZERO, "moving": false}
+	var model: Node3D = (load(DOG) as PackedScene).instantiate()
+	model.scale = Vector3.ONE * DOG_SCALE
+	model.rotation.y = PI   # (the model faces +Z, the walk heads down -Z)
+	n.add_child(model)
+	var ap: AnimationPlayer = null
+	for x in model.find_children("*", "AnimationPlayer", true, false):
+		ap = x
+	var a := {"n": n, "c": c, "r": r, "spd": 1.4, "ap": ap,
+		"t": rng.randf_range(0.5, 4.0), "ph": 0.0, "to": Vector2.ZERO, "moving": false, "clip": ""}
 	var p := _pick(c, r, c + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(1.0, r), 0.0)
 	if p.x == INF:
 		n.queue_free()
@@ -91,38 +94,18 @@ func _add_animal(node: Node3D, c: Vector2, r: float, kind: String, seed_k: int) 
 	node.add_child(n)
 	a["to"] = p
 	_animals.append(a)
+	_clip(a, "Idle")
 
 
-func _hen(n: Node3D, head: Node3D, white: bool) -> void:
-	var body := Color(0.93, 0.92, 0.88) if white else Color(0.62, 0.34, 0.16)
-	var bm := Models.mat(body)
-	Models.part(n, Models.box(0.2, 0.2, 0.3), bm, Vector3(0, 0.22, 0))
-	Models.part(n, Models.box(0.16, 0.2, 0.1), bm, Vector3(0, 0.34, 0.2), Vector3(-0.5, 0, 0))   # tail up the back
-	head.position = Vector3(0, 0.34, -0.15)
-	n.add_child(head)
-	Models.part(head, Models.box(0.1, 0.12, 0.1), bm, Vector3(0, 0.04, -0.03))
-	Models.part(head, Models.box(0.04, 0.03, 0.07), Models.mat(Color(0.9, 0.65, 0.15)), Vector3(0, 0.03, -0.1))
-	Models.part(head, Models.box(0.03, 0.05, 0.07), Models.mat(Color(0.8, 0.15, 0.12)), Vector3(0, 0.11, -0.03))
-	var lm := Models.mat(Color(0.85, 0.6, 0.2))
-	Models.part(n, Models.box(0.03, 0.12, 0.03), lm, Vector3(-0.05, 0.06, 0))
-	Models.part(n, Models.box(0.03, 0.12, 0.03), lm, Vector3(0.05, 0.06, 0))
-
-
-func _dog(n: Node3D, head: Node3D) -> void:
-	var cm := Models.mat(Color(0.5, 0.36, 0.22))
-	var dm := Models.mat(Color(0.3, 0.2, 0.12))
-	Models.part(n, Models.box(0.24, 0.26, 0.62), cm, Vector3(0, 0.46, 0))
-	head.position = Vector3(0, 0.62, -0.36)
-	n.add_child(head)
-	Models.part(head, Models.box(0.2, 0.2, 0.22), cm, Vector3(0, 0, 0))
-	Models.part(head, Models.box(0.1, 0.09, 0.14), dm, Vector3(0, -0.04, -0.16))
-	Models.part(head, Models.box(0.05, 0.12, 0.06), dm, Vector3(-0.1, 0.1, 0.02))
-	Models.part(head, Models.box(0.05, 0.12, 0.06), dm, Vector3(0.1, 0.1, 0.02))
-	Models.part(n, Models.box(0.07, 0.07, 0.3), cm, Vector3(0, 0.6, 0.42), Vector3(0.7, 0, 0))   # tail
-	for sx in [-0.08, 0.08]:
-		for sz in [-0.22, 0.22]:
-			Models.part(n, Models.box(0.07, 0.34, 0.07), dm, Vector3(sx, 0.17, sz))
-	Models.part(n, Models.box(0.25, 0.1, 0.4), dm, Vector3(0, 0.54, 0.05))   # saddle-dark back patch
+func _clip(a: Dictionary, name: String) -> void:
+	var ap: AnimationPlayer = a["ap"]
+	if ap == null or a["clip"] == name:
+		return
+	a["clip"] = name
+	var full := "AnimalArmature|" + name
+	if ap.has_animation(full):
+		ap.get_animation(full).loop_mode = Animation.LOOP_LINEAR
+		ap.play(full, 0.25)
 
 
 ## A free, walkable point within r of c, reachable from `from` (no house or tree on the way); INF if none found.
@@ -176,36 +159,28 @@ func _process(delta: float) -> void:
 
 func _tick_animal(a: Dictionary, delta: float) -> void:
 	var n: Node3D = a["n"]
-	var head: Node3D = a["head"]
-	var hen: bool = a["kind"] == "hen"
-	a["ph"] += delta
 	var here := Vector2(n.position.x, n.position.z)
 	if not a["moving"]:
 		a["t"] -= delta
-		if hen:   # peck: the head dips
-			head.rotation.x = clampf(sin(a["ph"] * 7.0), 0.0, 1.0) * 0.9 if int(a["ph"] / 2.0) % 2 == 0 else 0.0
-		else:
-			head.rotation.x = 0.0
 		if a["t"] <= 0.0:
-			var p := _pick(a["c"], a["r"], here, 1.5)
+			var p := _pick(a["c"], a["r"], here, 2.0)
 			if p.x < INF:
 				a["to"] = p
 				a["moving"] = true
+				_clip(a, "Walk")
 			else:
 				a["t"] = 2.0
 		return
 	var to: Vector2 = a["to"]
 	var d := to - here
-	if d.length() < 0.15:
+	if d.length() < 0.2:
 		a["moving"] = false
-		a["t"] = randf_range(1.5, 6.0) if hen else randf_range(3.0, 9.0)
+		a["t"] = randf_range(4.0, 12.0)
+		_clip(a, ["Idle", "Idle", "Idle_2", "Eating"][randi() % 4])
 		return
-	var step := d.normalized() * minf(a["spd"] * delta, d.length())
-	here += step
+	here += d.normalized() * minf(a["spd"] * delta, d.length())
 	n.position = Vector3(here.x, PrologueData.walk_y(here.x, here.y), here.y)
-	n.rotation.y = lerp_angle(n.rotation.y, PrologueWorld._yaw_to(here, to), clampf(delta * 8.0, 0.0, 1.0))
-	n.position.y += absf(sin(a["ph"] * (14.0 if hen else 10.0))) * (0.02 if hen else 0.04)
-	head.rotation.x = sin(a["ph"] * 14.0) * 0.12 if hen else 0.0
+	n.rotation.y = lerp_angle(n.rotation.y, PrologueWorld._yaw_to(here, to), clampf(delta * 6.0, 0.0, 1.0))
 
 
 func _tick_walker(w: Dictionary, delta: float) -> void:

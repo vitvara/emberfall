@@ -36,7 +36,7 @@ B0 and B1 block **every** task below.
 | ☑ C1.1b | *(found in C1.1)* Character sheet (`hud.gd` `_sheet_text`) shows level-scaled stats, not raw `base_stats` | H | C1.1 | none | `hud.gd` | A level-1 sheet shows ~7% primaries and the level |
 | ☑ C1.2 | Scale flat `base` in `Unit.roll()` and absorbs by `P(level)` | S | C1.1 | C1.4, C2.5 | `unit.gd` | A level-1 auto attack does 7% of today's |
 | ☑ C1.3 | XP, level up (heal, banner), save level/XP in `client.cfg` | S | C1.1 | C2.4, C5.1, C5.2, Q1.3 | new `scripts/core/hero_progress.gd`, `main.gd`, `hud.gd` | Kill → XP → level up → restart keeps the level |
-| ☐ C1.3b | *(found in C4.1)* Kill XP uses the mob's `rank` (elite / mini-boss), not only `is_boss` | H | C1.3 | C4.2 | `hub_world.gd` | An elite kill gives 3× normal XP |
+| ☑ C1.3b | *(found in C4.1)* Kill XP uses the mob's `rank` (elite / mini-boss), not only `is_boss` | H | C1.3 | C4.2 | `hub_world.gd` | An elite kill gives 3× normal XP |
 | ☐ C1.3b | *(found in C1.3)* New heroes start at level 1; heroes with a saved section keep 20 (`HeroProgress.select`) | H | C2.2, D3 (user: wait for prologue monsters) | none | `hero_progress.gd` | New hero = level 1 at Millbrook; old hero = 20 |
 | ☑ C1.3c | *(found in C1.3)* Level-up sound (+ short golden sparks on the hero) via the existing SFX helper | H | C1.3 | none | `hub_world.gd` | One chime per level gained |
 | ☑ X1 | *(found in C1.3c)* Sound foundation: `Sfx` helper, audio buses (Master/Music/SFX/UI/Ambience), volume sliders saved in client.cfg; move the level-up chime into it | S | none | sound tasks | new `sfx.gd`, `default_bus_layout.tres`, `project.godot`, `hub_world.gd`, `hud.gd` | Chime via Sfx on SFX bus; sliders persist; --sim/--server silent |

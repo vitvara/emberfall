@@ -1582,7 +1582,10 @@ func on_unit_died(u: Unit) -> void:
 func _grant_kill_xp(u: Unit) -> void:
 	if online or not HeroProgress.active or player == null or u.team != "enemy" or not u.damage_by.has(player):
 		return
-	grant_xp(Progression.mob_xp(u.level, "dungeon_boss" if u.is_boss else "normal"), "kill")
+	var rank := u.rank if Progression.RANK_XP.has(u.rank) else "normal"
+	if rank == "normal" and u.is_boss:
+		rank = "dungeon_boss"  # legacy boss flag without a rank
+	grant_xp(Progression.mob_xp(u.level, rank), "kill")
 
 
 ## Offline: add XP to the hero (n in XP units); on level-up heal, announce and chime once. source is for the log.

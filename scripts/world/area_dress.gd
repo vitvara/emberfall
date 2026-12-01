@@ -498,6 +498,7 @@ static func _fence(root: Node3D, g: Callable, rng: RandomNumberGenerator, a: Vec
 		var p1: Variant = posts[i + 1]
 		if p0 != null and not p0[1] and p1 != null and not p1[1] and rng.randf() > 0.25:
 			_beam(root, wood, p0[0], p1[0], 0.07, 0.1, 0.0, 0.08)
+			_solid(root, g.call(a.lerp(b, float(i) / n)), g.call(a.lerp(b, float(i + 1) / n)), 0.15)   # a rail: blocks
 		elif p0 != null and not p0[1] and rng.randf() < 0.6:   # the rail hangs from this post to the ground
 			var q1: Vector3 = g.call(a.lerp(b, (i + 0.8) / n))
 			_beam(root, wood, p0[0], q1 + Vector3(0, 0.03, 0), 0.07, 0.1)
@@ -505,7 +506,10 @@ static func _fence(root: Node3D, g: Callable, rng: RandomNumberGenerator, a: Vec
 			var q2 := a.lerp(b, (i + 0.5) / n) + Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.6, 0.6))
 			var d2 := Vector2.from_angle(rng.randf() * TAU) * 0.8
 			_beam(root, wood, (g.call(q2 - d2) as Vector3) + Vector3(0, 0.02, 0), (g.call(q2 + d2) as Vector3) + Vector3(0, 0.02, 0), 0.07, 0.08)
-	_solid(root, g.call(a), g.call(b), 0.25)
+	for i in n + 1:   # each standing post blocks; only a run with its rail blocks, a gap lets you through
+		if posts[i] != null:
+			var pp: Vector3 = g.call(a.lerp(b, float(i) / n))
+			_solid(root, pp, pp, 0.25)
 
 
 ## A dead tree: the trunk 0.5 m in the ground, bare branches growing out of it, crows' nests sitting in the

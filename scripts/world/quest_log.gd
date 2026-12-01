@@ -16,12 +16,14 @@ extends Node
 signal progressed(step: int)
 signal progress_changed(data: Dictionary)
 signal quest_completed(quest: Dictionary)   # reward: quest["reward"] (Q1.3 pays it out)
+signal item_rewarded(inst: String, in_bag: bool)   # C4.3: a rolled item instance "id@ilvl:rarity" was handed over
 
 var hub: HubWorld
 var step := -1              # legacy chain: index of its current quest (-1: not started, the farm's quest is running)
 var chains: Array = []      # Array of chains; a chain is an Array of quests
 var progress := {}          # quest id -> step index of the quest in progress
 var done: Array = []        # ids of finished quests
+var pending_items: Array = []   # C4.3: reward items that did not fit the full bag; retried on load / next reward (saved as "pending")
 var _started := false
 var _ui := false
 var _killed := {}
@@ -109,18 +111,22 @@ func load_data(data: Variant) -> void:
 	var d := data as Dictionary
 	progress.clear()
 	done = (d.get("done", []) as Array).duplicate()
+	pending_items = (d.get("pending", []) as Array).duplicate()
 	for k in d:
-		if k != "done":
+		if k != "done" and k != "pending":
 			progress[String(k)] = int(d[k])
 	_started = true
 	_reset_step()
 	_sync_step()
 	_refresh()
+	claim_pending()
 
 
 func save_data() -> Dictionary:
 	var d := progress.duplicate()
 	d["done"] = done.duplicate()
+	if not pending_items.is_empty():
+		d["pending"] = pending_items.duplicate()
 	return d
 
 
@@ -232,6 +238,47 @@ func _grant_quest_xp(q: Dictionary) -> void:
 	hub.grant_xp(n, "quest")
 
 
+## C4.3 item reward: reward.loot = {zone?: "Millbrook", rank?: "elite", level?: int, armor?: "plate"} rolls a real
+## instance "id@ilvl:rarity" via Loot.roll (guaranteed: re-rolled until the rank's drop chance hits). Zone defaults to
+## the quest's village tier, level to the hero's. Goes to the bag; a full bag keeps it in pending_items (saved,
+## retried by claim_pending() on load and on the next reward). The legacy reward.item string is untouched.
+func _grant_quest_item(q: Dictionary) -> void:
+	var r := q.get("reward", {}) as Dictionary
+	if r.has("loot"):
+		var spec := r["loot"] as Dictionary
+		var zone := String(spec.get("zone", String(q.get("village", "")).capitalize()))
+		var rng := RandomNumberGenerator.new()
+		rng.randomize()
+		var rank := String(spec.get("rank", "normal"))
+		var level := int(spec.get("level", HeroProgress.level))
+		var got: Array[String] = []
+		for n in 50:
+			got = Loot.roll(level, rank, String(spec.get("armor", "")), rng, zone)
+			if not got.is_empty():
+				break
+		if not got.is_empty():
+			pending_items.append(got[0])
+	claim_pending()
+
+
+## Move pending reward items into the bag; whatever does not fit stays pending.
+func claim_pending() -> void:
+	if pending_items.is_empty():
+		return
+	var left: Array[String] = []
+	for inst in pending_items:
+		var l := Wardrobe.take_into_bag([inst])
+		if l.is_empty():
+			_show_banner("Reward: " + String(inst).get_slice("@", 0).replace("_", " "))
+			item_rewarded.emit(String(inst), true)
+		else:
+			left.append(String(inst))
+			item_rewarded.emit(String(inst), false)
+	pending_items = left
+	if not left.is_empty():
+		_show_banner("Bag full: reward item waiting")
+
+
 ## The current step is done: next step, or finish the quest (reward signal, chain unlocks the next one).
 func _advance() -> void:
 	var q := active_quest()
@@ -251,6 +298,7 @@ func _advance() -> void:
 	_sync_step()
 	quest_completed.emit(q)
 	_grant_quest_xp(q)
+	_grant_quest_item(q)
 	progressed.emit(step)
 	progress_changed.emit(save_data())
 	_refresh()

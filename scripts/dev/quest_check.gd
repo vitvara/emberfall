@@ -11,6 +11,10 @@ func cur(q: QuestLog) -> String:
 	return String(q.current().get("goal", "<none>"))
 
 func _init() -> void:
+	Wardrobe.no_save = true
+	Wardrobe.ensure_loaded()
+	Wardrobe.bag.fill("")
+	var bag0: Array = Wardrobe.bag.duplicate()
 	var q := QuestLog.new()
 	root.add_child(q)
 	q.setup(null, true)
@@ -37,11 +41,38 @@ func _init() -> void:
 	ok(cur(q2) == "Gather wheels", "load mid-quest")
 	var got: Array = []
 	q2.quest_completed.connect(func(d): got.append(d["id"]))
-	q.report_collect("wheel")
+	var n_before := Wardrobe.bag.filter(func(x): return x != "").size()
 	q2.report_collect("wheel")
 	ok(cur(q2) == "Gather wheels", "collect counter restarts on load (1 of 2)")
 	q2.report_collect("wheel")
 	ok(got == ["t_one"], "quest_completed")
+	# C4.3: the reward is a rolled instance in the bag (level-5 elite, Emberleaf tier since level 5 >= 5? zone Millbrook given)
+	var n_after := Wardrobe.bag.filter(func(x): return x != "").size()
+	ok(n_after == n_before + 1, "reward item in bag")
+	var inst := ""
+	for x in Wardrobe.bag:
+		if x != "" and not bag0.has(x) and String(x).contains("@"):
+			inst = String(x)
+	ok(inst.begins_with("farmhand_") and Items.ilvl_of(inst) >= 5 and inst.contains(":"), "reward is rolled farmhand instance: " + inst)
+	ok(not q2.save_data().has("pending"), "no pending when bag has room")
+	# full bag -> pending, saved, loaded, claimed later
+	var qf := QuestLog.new()
+	root.add_child(qf)
+	qf.setup(null, true)
+	var keep: Array = Wardrobe.bag.duplicate()
+	for i in Wardrobe.bag.size():
+		if Wardrobe.bag[i] == "":
+			Wardrobe.bag[i] = "farmhand_boots"
+	qf._grant_quest_item(WorldData.QUEST_TEST[0][0])
+	ok(qf.pending_items.size() == 1 and qf.save_data().has("pending"), "full bag keeps reward pending")
+	var qg := QuestLog.new()
+	root.add_child(qg)
+	qg.setup(null, true)
+	qg.chains = WorldData.QUEST_TEST
+	var sv := qf.save_data()
+	Wardrobe.bag = keep.duplicate()
+	qg.load_data(sv)
+	ok(qg.pending_items.is_empty() and Wardrobe.bag.filter(func(x): return x != "").size() == keep.filter(func(x): return x != "").size() + 1, "pending claimed on load")
 	ok(q2.active_quest()["id"] == "t_two", "chain unlock")
 	q2.update_positions(Vector3(0, 0, 0))
 	ok(cur(q2) == "Go to the well", "not there yet")

@@ -83,7 +83,7 @@ const QUESTS := []
 
 ## Dev test chain using every step type; not active unless QuestLog.use_chains(WorldData.QUEST_TEST) is called.
 const QUEST_TEST := [[
-	{"id": "t_one", "title": "Test One", "village": "millbrook", "giver": "elder", "reward": {"xp": 0.25, "item": ""}, "steps": [
+	{"id": "t_one", "title": "Test One", "village": "millbrook", "giver": "elder", "reward": {"xp": 0.25, "item": "", "loot": {"zone": "Millbrook", "rank": "elite", "level": 5}}, "steps": [
 		{"type": "cutscene", "goal": "Watch", "pages": ["A", "B"]},
 		{"type": "talk", "goal": "Talk to the elder", "npc": "elder", "pages": ["Hello", "Go on"]},
 		{"type": "kill", "goal": "Kill rats", "targets": {"rat": 2, "crow": 1}},

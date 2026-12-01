@@ -8,7 +8,7 @@ extends RefCounted
 ##
 ## Not synced to the realm yet: other players still see the class look.
 
-const SLOTS := ["head", "shoulders", "chest", "hands", "waist", "legs", "feet"]
+const SLOTS := ["head", "shoulders", "chest", "hands", "waist", "legs", "feet", "weapon"]
 const BAG_SIZE := 30
 const CFG := "user://client.cfg"
 
@@ -75,6 +75,9 @@ const WEARS := {
 
 ## Whether the class can wear this bag/worn entry. Items without an armor_type (trinkets) and unknown classes: true.
 static func can_wear(inst, class_id: String) -> bool:
+	var wc := String(Items.get_item(base_id(String(inst))).get("class", ""))   # (a weapon: made for one class)
+	if wc != "" and wc != class_id:
+		return false
 	var at := Items.armor_type_of(base_id(String(inst)))
 	if at == "" or not WEARS.has(class_id):
 		return true
@@ -134,7 +137,9 @@ static func ensure_loaded() -> void:
 	if not cf.has_section(sec):         # (a new hero: the class's starter outfit on, the rest in the bag)
 		var st := Races.starter(hero_class)
 		worn = st.duplicate()
-		bag = Items.ITEMS.keys().filter(func(id): return not owns_worn(id))
+		var ids: Array = Items.ITEMS.keys().filter(func(id): return not owns_worn(id) and can_wear(id, hero_class))
+		ids.sort_custom(func(a, b): return Items.slot_of(a) == "weapon" and Items.slot_of(b) != "weapon")   # (weapons first: the bag is short)
+		bag = ids
 	for id in worn.values():            # (an item from an older save that no longer exists)
 		if not valid(id):
 			worn.clear()
@@ -268,9 +273,21 @@ static func worn_items() -> Array:
 	return out
 
 
+## The held weapon's model spec ({"file", "len", "guard", "roll"}), {} = the class's own weapon.
+static func weapon_spec() -> Dictionary:
+	ensure_loaded()
+	var inst := String(worn.get("weapon", ""))
+	if inst == "" or not valid(inst) or not can_wear(inst, hero_class):
+		return {}
+	return Items.get_item(base_id(inst)).get("weapon", {})
+
+
 static func _gear_changed() -> void:
 	if player_unit != null and is_instance_valid(player_unit) and player_unit.has_method("refresh_gear"):
 		player_unit.refresh_gear()
+		var m = player_unit.get("model")
+		if m != null and is_instance_valid(m) and m.has_method("set_weapon"):
+			m.set_weapon(weapon_spec())
 
 
 ## Swap two bag slots (drag and drop).

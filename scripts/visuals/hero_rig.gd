@@ -142,6 +142,28 @@ static func assets_for(cid: String, dressed := {}, hero := {}) -> Array:
 	return CharModel.assets(look["race"], look["outfit"], look["opts"])
 
 
+var _blades: Array = []   # held modelled blades: {"mount", "model", "file", "len", "guard", "roll"}; set_weapon() swaps the model
+
+
+## Hold this weapon item's model ({"file", "len", "guard", "roll"}) in place of the class's own; {} = the class default.
+func set_weapon(spec: Dictionary) -> void:
+	for b in _blades:
+		var d: Dictionary = b if spec.is_empty() else spec
+		var file: String = d["file"]
+		var ln: float = d["len"]
+		var guard: float = d["guard"]
+		var roll: float = d["roll"]
+		if not WeaponModels.exists(file):
+			continue
+		if is_instance_valid(b["model"]):
+			(b["model"] as Node).queue_free()
+		var m := WeaponModels.blade(file, ln, guard)
+		m.rotation.z = roll
+		(b["mount"] as Node3D).add_child(m)
+		b["model"] = m
+		Models.apply_outline(m, 0.022)
+
+
 func build(cid: String, c: Color, dressed := {}, look := {}) -> HeroRig:
 	class_id = cid
 	col = c
@@ -151,12 +173,15 @@ func build(cid: String, c: Color, dressed := {}, look := {}) -> HeroRig:
 		_build_procedural(cid, c)
 	Models.apply_outline(self, 0.022)
 	_build_fx()
+	if not _blades.is_empty() and Wardrobe.player_unit != null and Wardrobe.hero_class == cid and not Wardrobe.weapon_spec().is_empty():
+		set_weapon(Wardrobe.weapon_spec())   # (the hero's own rig: the weapon worn from the bag)
 	return self
 
 
 ## Rigged Quaternius character: race body + outfit (or the base body dressed in the hero's worn outfit
 ## pieces), animated by clips; weapons ride the hand bones.
 func _build_skinned(cid: String, dressed := {}, hero := {}) -> void:
+	_blades.clear()
 	var look: Dictionary = SKINS.get(cid, SKINS["warden"])
 	var race := String(hero.get("race", ""))
 	var sex := String(hero.get("sex", "Male"))
@@ -484,6 +509,7 @@ func _model_blade(parent: Node3D, file: String, length: float, guard_z: float, t
 	var model := WeaponModels.blade(file, length, guard_z)
 	model.rotation.z = roll   # turn the blade about its own axis (roll PI/2: the cutting edge leads)
 	s.add_child(model)
+	_blades.append({"mount": s, "model": model, "file": file, "len": length, "guard": guard_z, "roll": roll})
 	var blade_len := length * 0.78   # guard to tip, roughly
 	var base := _node(s, Vector3(0, 0, guard_z - blade_len * 0.45))
 	var tip := _node(s, Vector3(0, 0, guard_z - blade_len))

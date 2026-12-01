@@ -6,7 +6,7 @@ extends CanvasLayer
 ## their own or mixed with another outfit's. The hero in the world changes with them.
 
 const LEFT_SLOTS := ["head", "shoulders", "chest", "hands"]
-const RIGHT_SLOTS := ["waist", "legs", "feet"]
+const RIGHT_SLOTS := ["waist", "legs", "feet", "weapon"]
 
 var hub: Node                 # HubWorld (null in a bare dev scene)
 var root: Control
@@ -255,7 +255,8 @@ func _refresh() -> void:
 		(_body_btns[b] as Button).get_parent().visible = Races.player.is_empty()
 	var look := Wardrobe.look()
 	var parts := []
-	for part in ["head", "shoulders", "chest", "hands", "waist", "legs", "feet"]:
+	look["weapon"] = Wardrobe.base_id(String(Wardrobe.worn.get("weapon", "")))
+	for part in ["head", "shoulders", "chest", "hands", "waist", "legs", "feet", "weapon"]:
 		var id := String(look.get(part, ""))
 		if id != "":
 			parts.append("%s: [color=#%s]%s[/color]" % [Items.SLOT_NAMES[part], Items.rarity_color(id).to_html(false),

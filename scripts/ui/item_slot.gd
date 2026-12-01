@@ -206,6 +206,10 @@ static func draw_icon(ci: CanvasItem, r: Rect2, id: String) -> void:
 	var trim: Color = ic.get("trim", Color(0.9, 0.7, 0.3))
 	var lw := maxf(1.5, r.size.x / 26.0)
 	match String(ic.get("shape", "tunic")):
+		"blade":        # (a weapon: a blade on the diagonal, a crossguard, a grip)
+			_shape(ci, r, [Vector2(0.78, 0.12), Vector2(0.84, 0.18), Vector2(0.3, 0.68), Vector2(0.24, 0.62)], main)
+			_line(ci, r, [Vector2(0.2, 0.52), Vector2(0.46, 0.78)], trim, lw * 2.0)
+			_line(ci, r, [Vector2(0.27, 0.7), Vector2(0.14, 0.86)], second, lw * 2.0)
 		"cuirass":
 			_shape(ci, r, _SHIRT, Color(0.32, 0.33, 0.38))                                   # mail sleeves
 			var plate := [Vector2(0.29, 0.22), Vector2(0.71, 0.22), Vector2(0.73, 0.62), Vector2(0.5, 0.8), Vector2(0.27, 0.62)]
@@ -389,6 +393,8 @@ static func draw_ghost(ci: CanvasItem, r: Rect2, slot: String) -> void:
 			pts = [Vector2(0.08, 0.4), Vector2(0.92, 0.4), Vector2(0.92, 0.6), Vector2(0.08, 0.6)]
 		"legs":
 			pts = _TROUSERS
+		"weapon":
+			pts = [Vector2(0.78, 0.12), Vector2(0.86, 0.2), Vector2(0.3, 0.74), Vector2(0.2, 0.84), Vector2(0.16, 0.8), Vector2(0.26, 0.7)]
 		"feet":
 			pts = [Vector2(0.3, 0.1), Vector2(0.55, 0.1), Vector2(0.56, 0.6), Vector2(0.88, 0.72), Vector2(0.9, 0.9), Vector2(0.28, 0.9)]
 	if pts.size() >= 3:

@@ -2,9 +2,12 @@ class_name CreatureRig
 extends Node3D
 ## A creature monster from a generated glb (art/models/quadruped.py): its AnimationPlayer clips idle / run /
 ## bite / die (+ lash for the Rat Queen; the boar's "bite" is a tusk gore), driven from the Unit like MobRig. Run speed follows how fast the unit actually moves.
+## Birds (art/models/bird.py, the crow) name their clips idle / fly / glide / peck / die: "run" plays fly and "bite"
+## plays peck (ALIAS). The fly clip flaps in place at standing height; lifting the bird is the flying code's job.
 ## Without the glb (headless realm, pack not built) it is a plain stand-in blob.
 
 const RUN_SPEED := 1.7   # m/s the "run" clip was made for
+const ALIAS := {"run": "fly", "bite": "peck"}   # bird clip names, used when the glb has no run / bite
 
 var unit: Unit
 var _ap: AnimationPlayer
@@ -27,7 +30,7 @@ func build(path: String, scale_k := 1.0, shadow_r := 0.5) -> CreatureRig:
 		add_child(root)
 		_ap = root.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		if _ap != null:
-			for n in ["idle", "run"]:
+			for n in ["idle", "run", "fly", "glide"]:
 				if _ap.has_animation(n):
 					_ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 			_ap.get_animation("die").loop_mode = Animation.LOOP_NONE if _ap.has_animation("die") else 0
@@ -39,7 +42,14 @@ func build(path: String, scale_k := 1.0, shadow_r := 0.5) -> CreatureRig:
 	return self
 
 
+func _clip(name: String) -> String:
+	if _ap != null and not _ap.has_animation(name) and ALIAS.has(name) and _ap.has_animation(ALIAS[name]):
+		return ALIAS[name]
+	return name
+
+
 func _play(clip: String, speed := 1.0) -> void:
+	clip = _clip(clip)
 	if _ap == null or not _ap.has_animation(clip):
 		return
 	if _cur != clip:
@@ -51,10 +61,10 @@ func _play(clip: String, speed := 1.0) -> void:
 ## One-shot action from the game ("heavy" etc.): the bite; creatures with a "lash" clip (Rat Queen) swing
 ## it on "heavy" and on every 3rd attack.
 func play(action: String, _target: Unit = null) -> void:
-	if _ap == null or unit == null or not unit.alive or not _ap.has_animation("bite"):
+	if _ap == null or unit == null or not unit.alive or not _ap.has_animation(_clip("bite")):
 		return
 	_attacks += 1
-	var clip := "bite"
+	var clip := _clip("bite")
 	if _ap.has_animation("lash") and (action == "heavy" or _attacks % 3 == 0):
 		clip = "lash"
 	_cur = ""
@@ -90,6 +100,7 @@ func _process(delta: float) -> void:
 	if _once > 0.0:
 		return
 	if _speed > 0.3:
-		_play("run", clampf(_speed / RUN_SPEED, 0.6, 2.2))
+		var flap := _clip("run") != "run"   # (a wingbeat keeps its own tempo, roughly)
+		_play("run", clampf(_speed / RUN_SPEED, 0.8, 1.3) if flap else clampf(_speed / RUN_SPEED, 0.6, 2.2))
 	else:
 		_play("idle")

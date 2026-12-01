@@ -31,6 +31,10 @@ var _props: Array = []        # its output: [wild items, way items]
 var _groups: Array = []       # [key, [Transform3D]] still to build (a few hundred a frame: no hitch)
 var _wild_node: Node3D
 var _life: VillageLife
+var _ambient: Array = []   # townsfolk (VillageFolk): {def, spot, look, unit}, made only while the hero is near
+var _amb_t := 0.0
+const AMB_NEAR := 70.0
+const AMB_FAR := 95.0
 var npcs := {}                # npc id -> Unit (the named people of the villages)
 var shrines: Array = []       # hub-local Vector2 of each wayside shrine (WorldMap marks them)
 var _inns: Array = []         # the walk-in inns built so far (see _build_inn)
@@ -156,6 +160,7 @@ func _process(delta: float) -> void:
 
 func _physics_process(_delta: float) -> void:
 	_tick_inns()
+	_tick_ambient(_delta)
 
 
 func in_area(p: Vector3) -> bool:
@@ -520,8 +525,10 @@ func _village_people(v: Dictionary) -> Array:
 		u.rotation.y = _yaw_to(spot, look)
 		world._block(spot.x, spot.y, 0.5)
 		npcs[id] = u
-		if not paired.has(id) and where != "well":
+		WorkProps.attach(u, String(e[3]))
+		if not paired.has(id) and where != "well" and not WorkProps.is_work(String(e[3])):
 			solo.append(u)
+	_village_folk(v, houses, taken)
 	return solo
 
 
@@ -1209,3 +1216,91 @@ func _lookouts() -> void:
 	mi.name = "Cairns"
 	mi.mesh = bg.commit()
 	add_child(mi)
+
+
+# ------------------------------------------------------------------ townsfolk
+
+## Places the village's unnamed townsfolk (VillageFolk): each household at its house's door (a couple chatting side
+## by side), the rest on the street. Their Units are made when the hero comes near (_tick_ambient).
+func _village_folk(v: Dictionary, houses: Array, taken: Array) -> void:
+	var c: Vector2 = v["centre"]
+	var folk := VillageFolk.folk(String(v["id"]), (v["buildings"] as Array).size(), PEOPLE.get(String(v["id"]), []).size())
+	var names := {}
+	for e in PEOPLE.get(String(v["id"]), []):
+		names[String(e[0])] = String(e[1])
+	for p in folk:
+		names[String(p["id"])] = String(p["name"])
+	print("[folk] %s: %d named + %d townsfolk" % [v["name"], PEOPLE.get(String(v["id"]), []).size(), folk.size()])
+	var door_of := {}   # household → [door spot of its first member, house]
+	var rings := 0
+	for p in folk:
+		var spot := Vector2.INF
+		var look := Vector2.INF
+		var hi := int(p["house"]) % maxi(houses.size(), 1)
+		if bool(p["chat"]) and door_of.has(p["house"]):
+			var first: Vector2 = door_of[p["house"]]
+			spot = _beside(v, first, c, taken)
+			look = first
+		elif not houses.is_empty():
+			var h: Dictionary = houses[hi]
+			spot = _door_spot(v, h, taken)
+			if spot.x < INF:
+				look = spot + _front(h) * 4.0
+				if not door_of.has(p["house"]):
+					door_of[p["house"]] = spot
+		if spot.x == INF:   # (no free door: out on the street, facing the square)
+			rings += 1
+			spot = _ring_spot(v, c, 8.0 + float(rings % 7) * 4.0, hash(String(p["id"])), taken)
+			look = c
+		taken.append(spot)
+		var lines := VillageFolk.lines(p, names)
+		_ambient.append({"p": p, "spot": spot, "look": look, "lines": lines, "unit": null, "city": String(v["city"])})
+
+
+func _tick_ambient(delta: float) -> void:
+	_amb_t -= delta
+	if _amb_t > 0.0 or _ambient.is_empty() or world == null or world.player == null:
+		return
+	_amb_t = 0.4
+	var hp := Vector2(world.player.position.x, world.player.position.z)
+	var made := 0
+	for a in _ambient:
+		var u = a["unit"]
+		var d := hp.distance_to(a["spot"])
+		if u != null and not is_instance_valid(u):
+			a["unit"] = null
+			u = null
+		if u == null and d < AMB_NEAR and made < 3:
+			a["unit"] = _make_folk(a)
+			made += 1
+		elif u != null and d > AMB_FAR:
+			(u as Node).queue_free()
+			a["unit"] = null
+
+
+func _make_folk(a: Dictionary) -> Unit:
+	var p: Dictionary = a["p"]
+	var spot: Vector2 = a["spot"]
+	var look: Dictionary = OutfitDye.npc(String(p["role"]), hash(String(p["id"])), String(p["race"]), String(p["body"])) \
+		if CharModel.dressed_available() else _person_look(String(p["name"]), String(p["role"]))
+	var u := Unit.new()
+	u.world = world
+	var rig := MobRig.new().build(look)
+	rig.idle_clip = String(p["idle"])
+	world.add_child(u)
+	u.setup_mob(String(p["name"]), 500.0, 0.0, 0.5, rig, 2.25, 1.2)
+	u.team = "npc"
+	u.role = "npc"
+	u.untargetable = true
+	u.nameplate.modulate = UITheme.GOLD.darkened(0.25)
+	u.position = Vector3(spot.x, PrologueData.walk_y(spot.x, spot.y), spot.y)
+	u.rotation.y = _yaw_to(spot, a["look"])
+	u.set_meta("trade", String(p["trade"]))
+	u.set_meta("relations", a["lines"])
+	if not a.get("blocked", false):
+		a["blocked"] = true
+		world._block(spot.x, spot.y, 0.5)
+	WorkProps.attach(u, String(p["idle"]), String(p["trade"]))
+	if String(p["idle"]) in ["Idle", "Idle_FoldArms"]:
+		_life.add_walker(u)
+	return u

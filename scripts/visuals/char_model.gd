@@ -17,9 +17,9 @@ const HEAD_BONES := ["Head", "neck_01"]
 const LOCO := ["Idle", "Walk", "Jog_Fwd", "Sprint", "Jump", "Sword_Idle", "Spell_Simple_Idle", "Death01",
 	"Idle_Talking", "Crouch_Idle", "Fixing_Kneeling", "Idle_Torch",
 	# Universal Animation Library 2
-	"Idle_Shield", "Idle_FoldArms", "Idle_Rail_Call", "Hit_Knockback", "Farm_Harvest", "Sword_Regular_Combo"]
+	"Idle_Shield", "Idle_FoldArms", "Idle_Rail_Call", "Hit_Knockback", "Farm_Harvest", "Farm_Watering", "Farm_PlantSeed", "Sword_Regular_Combo"]
 const ANIM2_PATH := DIR + "anim/UAL2_Standard.glb"
-const LOOPED := ["Sword_Idle", "Fixing_Kneeling", "Idle_Rail_Call", "Farm_Harvest", "Farm_Watering", "Sword_Regular_Combo"]
+const LOOPED := ["Sword_Idle", "Fixing_Kneeling", "Idle_Rail_Call", "Farm_Harvest", "Farm_Watering", "Farm_PlantSeed", "Sword_Regular_Combo"]
 
 static var _head_cache := {}      # race -> {mesh_name: Mesh}
 static var _anim_lib: AnimationLibrary

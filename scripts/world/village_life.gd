@@ -53,10 +53,14 @@ func add_village(v: Dictionary, node: Node3D, placed: Dictionary, solo: Array) -
 		l.distance_fade_length = 12.0
 		node.add_child(l)
 	for u in solo:
-		_walkers.append({"u": u, "home": _xz(u), "yaw": u.rotation.y, "t": randf_range(2.0, 12.0),
-			"state": 0, "to": Vector2.ZERO, "from": Vector2.ZERO})
+		add_walker(u)
 	var h := hash(String(v["id"]))
 	_add_animal(node, c, 8.0, h + 99)
+
+
+func add_walker(u: Unit) -> void:
+	_walkers.append({"u": u, "home": _xz(u), "yaw": u.rotation.y, "t": randf_range(2.0, 12.0),
+		"state": 0, "to": Vector2.ZERO, "from": Vector2.ZERO})
 
 
 func _smoke(at: Vector3) -> GPUParticles3D:
@@ -151,6 +155,7 @@ func _process(delta: float) -> void:
 		var n: Node3D = a["n"]
 		if pp.distance_to(Vector2(n.position.x, n.position.z)) < ACTIVE_R:
 			_tick_animal(a, delta)
+	_walkers = _walkers.filter(func(w): return is_instance_valid(w["u"]))   # (townsfolk are freed when the hero leaves)
 	for w in _walkers:
 		var u: Unit = w["u"]
 		if is_instance_valid(u) and pp.distance_to(_xz(u)) < ACTIVE_R:

@@ -16,6 +16,7 @@ static var bag: Array = []          # BAG_SIZE item instances ("" = empty): "id"
 static var worn := {}               # slot -> item instance
 static var body := "Male"           # the dressed hero's body: "Male" | "Female"
 static var _loaded := false
+static var player_unit: Object = null   # (the hero's Unit: gets refresh_gear() whenever the worn set changes)
 static var hero := ""               # whose wardrobe ("" = a shared one: dev scenes)
 static var hero_class := "warden"
 static var got_shoulders := false   # (the one-time pauldron hand-out done for this hero)
@@ -217,6 +218,7 @@ static func equip(i: int) -> bool:
 	bag[i] = String(worn.get(slot, ""))
 	worn[slot] = id
 	save()
+	_gear_changed()
 	return true
 
 
@@ -232,7 +234,26 @@ static func unequip(slot: String, to := -1) -> bool:
 	bag[to] = worn[slot]
 	worn.erase(slot)
 	save()
+	_gear_changed()
 	return true
+
+
+## Worn items as Progression items ({"slot", "ilvl", "rarity"}); what the class can't wear gives no stats.
+static func worn_items() -> Array:
+	ensure_loaded()
+	var out := []
+	for slot in worn:
+		var inst := String(worn[slot])
+		if inst == "" or not valid(inst) or not can_wear(inst, hero_class):
+			continue
+		var p := parse(inst)
+		out.append({"slot": String(slot), "ilvl": int(p["ilvl"]), "rarity": String(p["rarity"])})
+	return out
+
+
+static func _gear_changed() -> void:
+	if player_unit != null and is_instance_valid(player_unit) and player_unit.has_method("refresh_gear"):
+		player_unit.refresh_gear()
 
 
 ## Swap two bag slots (drag and drop).

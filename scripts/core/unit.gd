@@ -111,6 +111,8 @@ func setup_class(cid: String, display_name: String) -> void:
 	_compute_stats()
 	max_hp = max_hp_base
 	hp = max_hp
+	if is_player:
+		Wardrobe.player_unit = self    # (C3.3: gear changes call refresh_gear)
 	match resource_type:
 		"mana":
 			resource = max_resource
@@ -161,6 +163,8 @@ func _compute_stats() -> void:
 	# Level 20 is the class line as it is. Gear is not wired yet, so the hero is taken as wearing a full
 	# on-level rare set: that is exactly Progression.reference_stats (= hero_stats with that set).
 	var s: Dictionary = Progression.reference_stats(class_id, level) if class_id != "" else base_stats
+	if class_id != "" and is_player and HeroProgress.active:   # (C3.3: the offline hero's real gear)
+		s = Progression.hero_stats(class_id, level, Wardrobe.worn_items())
 	# C2.6: the flat 200 HP and the agi/int -> crit/dodge ratings follow P(level) too (as WoW's rating
 	# conversion), so a hero is the same fighter at every level; level 20 unchanged.
 	var p := Progression.P(level) if class_id != "" else 1.0
@@ -175,6 +179,19 @@ func _compute_stats() -> void:
 	base_haste = float(s["haste"])
 	if resource_type == "mana":
 		max_resource = float(s["int"]) * 15.0
+
+
+## Gear changed (equip/unequip, load): recompute the stats from what is worn; HP and resource keep their share.
+func refresh_gear() -> void:
+	if class_id == "" or not alive:
+		return
+	var hp_frac := hp / maxf(max_hp, 1.0)
+	var res_frac := resource / maxf(max_resource, 1.0)
+	_compute_stats()
+	max_hp = max_hp_base
+	hp = maxf(1.0, max_hp * hp_frac)
+	if resource_type == "mana":
+		resource = max_resource * res_frac
 
 
 func _make_nameplate(height: float) -> void:

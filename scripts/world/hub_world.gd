@@ -226,7 +226,7 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	player.setup_class(class_id, display_name)
 	if not online and HeroProgress.active:   # (offline hero: the saved level; dev/sim paths stay at 20)
 		player.level = HeroProgress.level
-		player._compute_stats()
+		player._compute_stats()          # (with the worn gear: C3.3)
 		player.max_hp = player.max_hp_base
 		player.hp = player.max_hp
 	player.position = SPAWN

@@ -124,10 +124,23 @@ func add(cells: PackedInt32Array, hw: float, kind: String) -> void:
 		net[i] = 1
 		raw.append(Vector2(i % nx, i / nx) * sp)
 	var pts := _resample(_chaikin(raw, 3), 1.0)
+	var ys := profile(pts)
+	var stair := _stairs(ys)
+	roads.append({"pts": pts, "y": ys, "hw": hw, "kind": kind, "stair": stair})
+
+
+## Give a road whose points were moved (e.g. squared up to a bridge) a fresh height profile.
+func reprofile(r: Dictionary) -> void:
+	r["y"] = profile(r["pts"])
+	r["stair"] = _stairs(r["y"])
+
+
+## A smoothed height profile along points: the bumps taken out, the climb kept.
+func profile(pts: PackedVector2Array) -> PackedFloat32Array:
 	var ys := PackedFloat32Array()
 	for p in pts:
 		ys.append(t.h(p.x, p.y))
-	for _pass in 3:   # take the bumps out, keep the climb
+	for _pass in 3:
 		var sm := ys.duplicate()
 		for k in range(1, ys.size() - 1):
 			var acc := 0.0
@@ -138,12 +151,16 @@ func add(cells: PackedInt32Array, hw: float, kind: String) -> void:
 				cnt += 1
 			sm[k] = acc / cnt
 		ys = sm
+	return ys
+
+
+func _stairs(ys: PackedFloat32Array) -> PackedByteArray:
 	var stair := PackedByteArray()
-	stair.resize(pts.size())
-	for k in range(1, pts.size() - 1):
+	stair.resize(ys.size())
+	for k in range(1, ys.size() - 1):
 		if absf(ys[k + 1] - ys[k - 1]) / 2.0 > MAX_GRADE * 0.8:
 			stair[k] = 1
-	roads.append({"pts": pts, "y": ys, "hw": hw, "kind": kind, "stair": stair})
+	return stair
 
 
 ## A paved round place (the village square): levelled to its mean height.

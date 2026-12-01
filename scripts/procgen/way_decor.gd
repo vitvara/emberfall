@@ -328,15 +328,20 @@ func _cart(at: Callable, s: float, hw: float, ok: Callable, k: int) -> bool:
 	return false
 
 
-## Fingerposts: where a spur or trail leaves a trunk road, and on each trunk road just outside each village.
+## Fingerposts: where a spur, trail or footpath leaves a trunk road (a footpath also off a village street),
+## and on each trunk road just outside each village.
 func _junctions(trunks: Array) -> void:
 	var posts: Array = []
+	var streets: Array = trunks.duplicate()
 	for r in L["roads"]:
-		if not String(r["kind"]) in ["spur", "trail"]:
+		if String(r["kind"]) in ["main", "lane"]:
+			streets.append(r)
+	for r in L["roads"]:
+		if not String(r["kind"]) in ["spur", "trail", "path"]:
 			continue
 		var pts: PackedVector2Array = r["pts"]
 		for end in [pts[0], pts[pts.size() - 1]]:
-			for t in trunks:
+			for t in (streets if String(r["kind"]) == "path" else trunks):
 				var tp: PackedVector2Array = t["pts"]
 				for k in range(0, tp.size(), 2):
 					if tp[k].distance_to(end) < 6.0:

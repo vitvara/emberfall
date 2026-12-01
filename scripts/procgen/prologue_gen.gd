@@ -50,6 +50,7 @@ var rng := RandomNumberGenerator.new()
 var origin := Vector2.ZERO     # hub-local position of local (0, 0)
 var t: TerrainGen
 var trunk: RoadGen              # roads between the villages, spurs to huts, trails to lookouts
+var ways: RoadGen               # footpaths to the quest areas and farm tracks (_area_paths)
 var vgens: Array = []           # VillageGen per village
 var sites: Array = []           # hub-local village centres (after refining)
 var mountains: Array = []       # {"c": hub Vector2, "r", "h"}
@@ -93,6 +94,7 @@ func generate() -> void:
 	timings["paths"] = Time.get_ticks_msec() - t0
 	t0 = Time.get_ticks_msec()
 	_villages()
+	_area_paths()
 	timings["villages"] = Time.get_ticks_msec() - t0
 	_carve_rivers()   # (again: roads and house pads filled parts of the beds; the crossings become fords)
 	_settle_rivers()
@@ -776,14 +778,148 @@ func _tower_site(c: Vector2) -> Vector2:
 	return best
 
 
-## One edge field for all roads (trunk, trails, spurs and every village's), for painting and trees.
+## One edge field for all roads (trunk, trails, spurs, every village's, the footpaths), for painting and trees.
 func _edges() -> void:
 	edge = trunk.edge_d.duplicate()
-	for vg in vgens:
-		var e: PackedFloat32Array = (vg as VillageGen).roads.edge_d
+	for rg in vgens.map(func(vg): return (vg as VillageGen).roads) + ([ways] if ways != null else []):
+		var e: PackedFloat32Array = (rg as RoadGen).edge_d
 		for i in edge.size():
 			if e[i] < edge[i]:
 				edge[i] = e[i]
+
+
+# ------------------------------------------------------------------ footpaths and farm tracks
+
+## Footpaths and farm tracks, built like the roads (docs/PROCGEN.md §3): every quest area round a village
+## (WorldData.QUEST_SPAWNS) gets a footpath from its gate (a rectangle's west side) or edge to the first road it
+## meets, by RoadGen's cheapest way over the ground (grade cost, a price per stream cell so it crosses water
+## square-on, a wiggle field so it wanders); a rectangular field also gets a farm track from its shack door
+## round the north strip to the path at the gate. Smoothed (Chaikin), resampled, profiled and carved like the
+## roads, painted from the same edge field, decorated by WayDecor, crossings found by _fords (a plank bridge
+## over a brook). Kinds "path" (built from the road to the area) and "track"; tagged "area": "<village>/<id>".
+func _area_paths() -> void:
+	ways = RoadGen.new(t)
+	var wig := FastNoiseLite.new()
+	wig.seed = rseed + 91
+	wig.frequency = 0.025
+	ways.wiggle = wig
+	ways.wiggle_k = 1.4
+	for i in ways.net.size():
+		if trunk.net[i] == 1:
+			ways.net[i] = 1
+	for vg in vgens:
+		var vn: PackedByteArray = (vg as VillageGen).roads.net
+		for i in vn.size():
+			if vn[i] == 1:
+				ways.net[i] = 1
+	for k in VILLAGES.size():
+		var vid := String(VILLAGES[k]["id"])
+		var vc: Vector2 = (vgens[k] as VillageGen).centre
+		for area in WorldData.QUEST_SPAWNS.get(vid, {}).get("areas", []):
+			var c: Vector2 = vc + Vector2(float(area["at"][0]), float(area["at"][1]))
+			var tag := vid + "/" + String(area["id"])
+			if area.has("rect"):
+				var half := Vector2(float(area["rect"][0]), float(area["rect"][1])) * 0.5
+				var gate := c + Vector2(-half.x, 8.0)
+				_way([gate, vc], 0.9, "path", tag)
+				_way([c + Vector2(half.x * 0.68, -half.y * 0.62), c + Vector2(half.x * 0.15, -half.y * 0.68),
+					c + Vector2(-half.x * 0.6, -half.y * 0.45), gate], 1.0, "track", tag)
+			else:
+				_way([c - (c - vc).normalized() * float(area["radius"]) * 0.85, vc], 0.9, "path", tag)
+	_square_crossings()
+	ways.carve()
+
+
+## One footpath or track through `stops` (local), the last leg ending on the first road or path it meets.
+## A "path" is stored from the road end to the area.
+func _way(stops: Array, hw: float, kind: String, tag: String) -> void:
+	var cells := PackedInt32Array()
+	for j in stops.size() - 1:
+		var a: Vector2 = stops[j]
+		var b: Vector2 = stops[j + 1]
+		var win := Rect2(a, Vector2.ZERO).expand(b).grow(60.0)
+		var wr := Rect2i(int(win.position.x / 2.0), int(win.position.y / 2.0), int(win.size.x / 2.0), int(win.size.y / 2.0)) \
+			.intersection(Rect2i(1, 1, t.nx - 2, t.nz - 2))
+		var part := ways.find(ways.cell(a), ways.cell(b), j == stops.size() - 2, wr)
+		if part.is_empty():
+			push_warning("prologue: no %s for %s" % [kind, tag])
+			return
+		cells.append_array(part if cells.is_empty() else part.slice(1))
+	if kind == "path":
+		cells.reverse()
+	var before := ways.roads.size()
+	ways.add(cells, hw, kind)
+	if ways.roads.size() > before:
+		ways.roads[-1]["area"] = tag
+
+
+## Paths cross a brook square-on, on the line its footbridge takes (_footbridge): the points within a few
+## metres of each crossing are bent onto the line through the brook's centre across the current, easing back
+## into the path's own line, and the path gets a fresh height profile.
+func _square_crossings() -> void:
+	for road in ways.roads:
+		var pts: PackedVector2Array = road["pts"]
+		var moved := false
+		for r in rivers:
+			if String(r["kind"]) != "brook":
+				continue
+			var rp: PackedVector2Array = r["pts"]
+			var k := 0
+			while k < pts.size():
+				var j := _nearest_pt(rp, hub(pts[k]))
+				if hub(pts[k]).distance_to(rp[j]) > float(r["hw"][j]) + 0.5:
+					k += 1
+					continue
+				var k0 := k
+				while k < pts.size() and hub(pts[k]).distance_to(rp[_nearest_pt(rp, hub(pts[k]))]) <= float(r["hw"][j]) + 0.5:
+					k += 1
+				var m := (k0 + k - 1) / 2
+				var c := _crossing(r, hub(pts[m]), pts[mini(m + 3, pts.size() - 1)] - pts[maxi(m - 3, 0)])
+				var cl := local(c[0])
+				var n: Vector2 = c[1]
+				var tg := n.orthogonal()
+				var span := float(c[2]) + 2.5
+				for kk in range(maxi(m - 30, 0), mini(m + 31, pts.size())):
+					var q := pts[kk] - cl
+					var w := 1.0 - smoothstep(span, span + 10.0, absf(q.dot(n)))
+					pts[kk] -= tg * q.dot(tg) * w
+				moved = true
+		if moved:
+			road["pts"] = pts
+			ways.reprofile(road)
+
+
+## Where a road crossing near hub point `p` (heading `dir`) meets river r: [hub centre-line point, the unit
+## normal across the current (pointing along dir), the half width there, the water level there].
+func _crossing(r: Dictionary, p: Vector2, dir: Vector2) -> Array:
+	var rp: PackedVector2Array = r["pts"]
+	var j := _nearest_pt(rp, p)
+	var n := (rp[mini(j + 1, rp.size() - 1)] - rp[maxi(j - 1, 0)]).normalized().orthogonal()
+	if n.dot(dir) < 0.0:
+		n = -n
+	return [rp[j], n, float(r["hw"][j]), float(r["y"][j])]
+
+
+## A plank footbridge where a road or path crosses a brook: square across the water whatever the road's angle
+## (_square_crossings already bent paths onto this line), from bank to bank, each end out where the ground
+## stands a little above the water so the deck rests on it there. PrologueData walks heroes on the deck.
+func _footbridge(r: Dictionary, p: Vector2, dir: Vector2, road: Dictionary) -> Dictionary:
+	var c := _crossing(r, p, dir)
+	var n: Vector2 = c[1]
+	var hw := float(c[2])
+	var ends: Array = []
+	for sg in [-1.0, 1.0]:
+		var d := hw + 0.6
+		while d < hw + 3.5:
+			var q := local(c[0] + n * float(sg) * d)
+			if t.h(q.x, q.y) >= float(c[3]) + 0.2:
+				break
+			d += 0.25
+		ends.append(c[0] + n * float(sg) * d)
+	var a: Vector2 = ends[0]
+	var b: Vector2 = ends[1]
+	return {"a": a, "b": b, "hw": float(road["hw"]) + 0.2, "y0": t.h(local(a).x, local(a).y), "y1": t.h(local(b).x, local(b).y),
+		"kind": road["kind"], "style": "plank", "hump": 0.12, "water": c[3]}
 
 
 # ------------------------------------------------------------------ rivers
@@ -1337,17 +1473,21 @@ func _settle_rivers() -> void:
 	_carve_rivers()
 
 
-## Where roads meet the rivers: a ford through a shallow one (stepping stones, gravel), a bridge over the deep
-## one, from bank to bank (deck ends on the ground just past each bank; PrologueData walks heroes on it).
+## Where roads meet the rivers: a ford through a shallow one (stepping stones, gravel), a stone bridge over the
+## deep one and a plank footbridge (_footbridge) over a brook (narrow, but in a cutting), each from bank to bank
+## (deck ends on the ground just past each bank; PrologueData walks heroes on it).
 func _fords() -> void:
 	fords.clear()
 	bridges.clear()
 	var all_roads: Array = trunk.roads.duplicate()
 	for vg in vgens:
 		all_roads.append_array((vg as VillageGen).roads.roads)
+	if ways != null:
+		all_roads.append_array(ways.roads)
 	for r in rivers:
 		var rp: PackedVector2Array = r["pts"]
 		var deep := String(r["kind"]) == "deep"
+		var brook := String(r["kind"]) == "brook"
 		for road in all_roads:
 			if String(road["kind"]) == "square":
 				continue
@@ -1359,7 +1499,7 @@ func _fords() -> void:
 				if k < pts.size():
 					var p := hub(pts[k])
 					for j in range(0, rp.size(), 2):
-						if p.distance_to(rp[j]) < maxf(float(r["hw"][j]), 2.2) + (float(r["bank"]) if deep else 0.0):   # (2.2: every 2nd point is 4 m apart)
+						if p.distance_to(rp[j]) < maxf(float(r["hw"][j]), 2.2) + (float(r["bank"]) if deep else (1.0 if brook else 0.0)):   # (2.2: every 2nd point is 4 m apart)
 							wet = true
 							rj = j
 							break
@@ -1375,6 +1515,8 @@ func _fords() -> void:
 						var b := pts[k1]
 						bridges.append({"a": hub(a), "b": hub(b), "hw": float(road["hw"]) + 0.7,
 							"y0": t.h(a.x, a.y), "y1": t.h(b.x, b.y), "kind": road["kind"]})
+					elif brook:
+						bridges.append(_footbridge(r, hub(pts[mid]), dir, road))
 					else:
 						var j := 0
 						var bd := INF
@@ -1744,12 +1886,15 @@ func layout() -> Dictionary:
 		v["buildings"] = bl
 		villages.append(v)
 	var roads: Array = []
-	for rg in [trunk] + vgens.map(func(vg): return (vg as VillageGen).roads):
+	for rg in [trunk] + vgens.map(func(vg): return (vg as VillageGen).roads) + ([ways] if ways != null else []):
 		for r in (rg as RoadGen).roads:
 			var pts := PackedVector2Array()
 			for q in (r["pts"] as PackedVector2Array):
 				pts.append(hub(q))
-			roads.append({"kind": r["kind"], "hw": r["hw"], "pts": pts, "y": r["y"], "stair": r["stair"]})
+			var e := {"kind": r["kind"], "hw": r["hw"], "pts": pts, "y": r["y"], "stair": r["stair"]}
+			if r.has("area"):
+				e["area"] = r["area"]
+			roads.append(e)
 	var hl: Array = []
 	for b in huts:
 		var e: Dictionary = (b as Dictionary).duplicate()

@@ -74,8 +74,16 @@ for castles, Emilien et al. for villages):
   an angle, the way people's feet wear them. The same goes for water: a brook branches off a real river
   and drains back out (see the rivers in `PrologueGen.layout()`).
   The East Field's brook is one (see the water rule below).
-  Footpaths (`AreaDress.path_points`) start on the nearest village road, wander in slow waves
-  and end at the area's gate; `AreaDress.farm_track` curves from the gate to the shack door.
+  Footpaths and farm tracks are built like the roads (`PrologueGen._area_paths`, a `RoadGen` of their own):
+  from each quest area's gate or edge the cheapest way over the ground (grade cost, a price per stream cell,
+  a wiggle field so they wander) to the first road or path they meet, Chaikin-smoothed, resampled,
+  profiled and carved, painted from the same edge field as the roads (clean edge, soft worn verge), kinds
+  `"path"` (stored road end first) and `"track"`, tagged `"area": "<village>/<id>"` in `layout["roads"]`
+  (`AreaDress.path_points` / `farm_track` read them). WayDecor puts a fingerpost where a path leaves a
+  trunk road or village street. Where a path crosses a brook, `_square_crossings` bends it onto the line
+  square across the current and `_fords` builds a plank footbridge there (`_footbridge`: `"style": "plank"`
+  in `layout["bridges"]`, bank to bank, deck ends on the ground; `PrologueWorld._plank_bridge` draws posts
+  planted in the ground and rails post to post; PrologueData walks heroes on it).
 - **Rule (user, 2026-12-01): water only flows down or level, never up.** One water system: every river and
   every branch (brook, mill race) is an entry of `layout["rivers"]`, drawn by `PrologueWorld._rivers` with
   `shaders/river.gdshader`, carved by `PrologueGen._carve_rivers` and waded via `WaterFx`. Along each one the
@@ -91,7 +99,7 @@ for castles, Emilien et al. for villages):
   (`"spur": true`) from the mountain nearest Millbrook, down past the field and on to the sea; its meander is
   swayed so no run is straight. `_east_field_brook()` branches the brook (`"kind": "brook"`,
   `"brook": "east_field"`) off the spur north-east of the field, round its north, west and south sides along
-  the fence (the footpath crosses it on the west) and back into the spur downstream. The field lies in a
+  the fence (the footpath crosses it on the west, on its footbridge) and back into the spur downstream. The field lies in a
   shallow basin with a low ridge to the south, so the brook runs in a 1-2 m cutting there.
 - Smooth the result (Chaikin or Catmull-Rom). **Carve** it into the terrain: level the road across its
   width, but keep the slope along it. Where the grade is above the cap inside the village, put in

@@ -176,7 +176,6 @@ func build(world: HubWorld) -> void:
 		_snow(cimg, pr, w)
 		_blight(cimg, pr, w)
 		_hgt = himg.get_data().to_float32_array()
-		_paths(cimg, pr)
 	var origin := hub.global_position + Vector3(area_r.position.x, 0, area_r.position.y)
 	terrain.data.import_images([himg, cimg, null], origin, 0.0, 1.0)
 
@@ -204,6 +203,11 @@ func _blight(cimg: Image, pr: Rect2i, w: int) -> void:
 				r = half.length() + 6.0
 			var lo := Vector2i(((c - Vector2(r, r) * 1.5) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
 			var hi := Vector2i(((c + Vector2(r, r) * 1.5) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
+			var ways: Array = []   # (the area's footpath and farm track keep their own baked road paint)
+			for way in [AreaDress.path_points(vid, area), AreaDress.farm_track(vid, area)]:
+				for k in range(0, (way as PackedVector2Array).size(), 2):
+					if (way[k] as Vector2).distance_to(c) < r * 1.6:
+						ways.append(way[k])
 			for py in range(lo.y, hi.y + 1):
 				for px in range(lo.x, hi.x + 1):
 					var x := PrologueData.rect.position.x + px * SPACING
@@ -214,6 +218,11 @@ func _blight(cimg: Image, pr: Rect2i, w: int) -> void:
 						var qd := (Vector2(x, z) - c).abs() - half
 						var sd := Vector2(maxf(qd.x, 0.0), maxf(qd.y, 0.0)).length() + minf(maxf(qd.x, qd.y), 0.0)
 						a = 1.0 - smoothstep(-2.0, 5.0, sd + n.get_noise_2d(x, z) * 5.0)
+					if not ways.is_empty() and a > 0.02:
+						var wd := INF
+						for q: Vector2 in ways:
+							wd = minf(wd, q.distance_squared_to(Vector2(x, z)))
+						a *= smoothstep(0.8, 2.6, sqrt(wd))
 					if a < 0.02:
 						continue
 					var bits := Terrain3DUtil.as_uint(cimg.get_pixel(pr.position.x + px, pr.position.y + py).r)
@@ -226,57 +235,6 @@ func _blight(cimg: Image, pr: Rect2i, w: int) -> void:
 					if _pcover.size() > ci + 1:
 						_pcover[ci] *= 1.0 - smoothstep(0.1, 0.5, a)
 						_pcover[ci + 1] *= 1.0 - smoothstep(0.1, 0.5, a)
-
-
-## The dirt footpaths to every monster area (AreaDress.path_points), plus the East Field's farm track:
-## the village's dirt texture painted along each, 1.5-2 m wide, no grass on it.
-func _paths(cimg: Image, pr: Rect2i) -> void:
-	var n := FastNoiseLite.new()
-	n.seed = 9
-	n.frequency = 0.2
-	for vid in WorldData.QUEST_SPAWNS:
-		var biome := "hills"
-		for v in PrologueData.layout.get("villages", []):
-			if String(v["id"]) == vid:
-				biome = String(v["biome"])
-		var tex := PrologueData.tex_id(biome, "dirt")
-		for area in WorldData.QUEST_SPAWNS[vid].get("areas", []):
-			var ad: Dictionary = (area as Dictionary).duplicate()
-			var lines: Array = [AreaDress.path_points(vid, ad)]
-			if area.has("rect"):
-				var c := AreaDress.village_centre(vid) + Vector2(float(area["at"][0]), float(area["at"][1]))
-				var hf := AreaDress.rect_half(area)
-				lines.append(AreaDress.farm_track(c, hf))
-			for pts in lines:
-				for k in pts.size() - 1:
-					var a: Vector2 = pts[k]
-					var b: Vector2 = pts[k + 1]
-					var lo := Vector2i((Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2(4, 4) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
-					var hi := Vector2i((Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2(4, 4) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
-					for py in range(lo.y, hi.y + 1):
-						for px in range(lo.x, hi.x + 1):
-							var x := PrologueData.rect.position.x + px * SPACING
-							var z := PrologueData.rect.position.y + py * SPACING
-							var p := Vector2(x, z)
-							var ab := b - a
-							var f := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
-							var d := p.distance_to(a + ab * f) + n.get_noise_2d(x, z) * 0.5
-							var al := 1.0 - smoothstep(0.7, 1.5, d)
-							if al < 0.03:
-								continue
-							var bits := Terrain3DUtil.as_uint(cimg.get_pixel(pr.position.x + px, pr.position.y + py).r)
-							var cur := Terrain3DUtil.get_blend(bits) if Terrain3DUtil.get_overlay(bits) == tex else 0
-							if cur > int(al * 255.0):
-								continue
-							var top := Terrain3DUtil.get_overlay(bits) if Terrain3DUtil.get_blend(bits) > 127 else Terrain3DUtil.get_base(bits)
-							var base := top if top != tex else Terrain3DUtil.get_base(bits)
-							bits = (bits & ~Terrain3DUtil.enc_base(31) & ~Terrain3DUtil.enc_overlay(31) & ~Terrain3DUtil.enc_blend(255)) \
-								| Terrain3DUtil.enc_base(base) | Terrain3DUtil.enc_overlay(tex) | Terrain3DUtil.enc_blend(int(clampf(al * 1.3, 0.0, 1.0) * 255.0))
-							cimg.set_pixel(pr.position.x + px, pr.position.y + py, Color(Terrain3DUtil.as_float(bits), 0, 0, 1))
-							var ci := (py * _pw + px) * 2
-							if _pcover.size() > ci + 1 and al > 0.2:
-								_pcover[ci] *= 1.0 - smoothstep(0.2, 0.5, al)
-								_pcover[ci + 1] *= 1.0 - smoothstep(0.2, 0.5, al)
 
 
 ## Snow lying on the high mountains (PrologueData.SNOW_Y and up): the ground texture blends to snow

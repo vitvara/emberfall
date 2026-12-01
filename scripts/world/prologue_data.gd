@@ -37,7 +37,7 @@ static var _nx := 0
 static var _nz := 0
 static var _sp := 2.0
 static var _deep := PackedByteArray()  # per cell: 1 under a deep river's water (not walkable)
-static var _bridges: Array = []        # [a, b, dir, len, hw, y0, y1]
+static var _bridges: Array = []        # [a, b, dir, len, hw, y0, y1, hump]
 static var _inns: Array = []           # [at, local +X, local +Z, hx, hz, floor y, door x, ramp end z, ramp foot y]
 
 
@@ -82,7 +82,8 @@ static func _load() -> void:
 	for br in layout.get("bridges", []):
 		var a: Vector2 = br["a"]
 		var b: Vector2 = br["b"]
-		_bridges.append([a, b, (b - a).normalized(), a.distance_to(b), float(br["hw"]), float(br["y0"]), float(br["y1"])])
+		_bridges.append([a, b, (b - a).normalized(), a.distance_to(b), float(br["hw"]), float(br["y0"]), float(br["y1"]),
+			float(br.get("hump", deck_hump(a.distance_to(b))))])
 	for v in layout.get("villages", []):   # the walk-in inns (BuildingGen.inn_plan): their floor, up the door steps
 		for b in v["buildings"]:
 			if String(b["kind"]) != "inn":
@@ -131,7 +132,7 @@ static func bridge_y(x: float, z: float) -> float:
 		if absf(rel.cross(br[2])) > float(br[4]):
 			continue
 		var f := clampf(along / float(br[3]), 0.0, 1.0)
-		return lerpf(float(br[5]), float(br[6]), f) + deck_hump(float(br[3])) * sin(PI * f)
+		return lerpf(float(br[5]), float(br[6]), f) + float(br[7]) * sin(PI * f)
 	return -INF
 
 

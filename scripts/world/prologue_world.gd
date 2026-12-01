@@ -1025,6 +1025,9 @@ func _city_near(p: Vector2) -> String:
 ## wall down to an arch over the water. Heroes walk the deck (PrologueData.walk_y); the parapets block.
 func _bridges() -> void:
 	for br in layout.get("bridges", []):
+		if String(br.get("style", "stone")) == "plank":
+			_plank_bridge(br)
+			continue
 		var a: Vector2 = br["a"]
 		var b: Vector2 = br["b"]
 		var hw := float(br["hw"])
@@ -1071,6 +1074,76 @@ func _bridges() -> void:
 		for sg in [-1.0, 1.0]:
 			var o := side * float(sg) * (hw - 0.2)
 			world._block_line(Vector3(a.x + o.x, 0, a.y + o.y), Vector3(b.x + o.x, 0, b.y + o.y), 0.25)
+
+
+## A plank footbridge over a brook (PrologueGen._footbridge): square across the water, its ends resting on the
+## ground past each bank. Two stringers under cross planks (a slight hump, as PrologueData.bridge_y walks it);
+## posts planted in the ground (in the bed mid-stream) every ~1.6 m along both sides, a hand rail and a knee
+## rail running post centre to post centre so every joint meets. The rails block like the stone parapets.
+func _plank_bridge(br: Dictionary) -> void:
+	var a: Vector2 = br["a"]
+	var b: Vector2 = br["b"]
+	var hw := float(br["hw"])
+	var y0 := float(br["y0"])
+	var y1 := float(br["y1"])
+	var hump := float(br.get("hump", 0.12))
+	var length := a.distance_to(b)
+	var dir := (b - a) / maxf(length, 0.01)
+	var side := Vector2(-dir.y, dir.x)
+	var d3 := Vector3(dir.x, 0, dir.y)
+	var s3 := Vector3(side.x, 0, side.y)
+	var deck := func(f: float) -> float: return lerpf(y0, y1, f) + hump * sin(PI * f)
+	var bg := BuildingGen.new(_city_near((a + b) * 0.5))
+	bg.begin()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(a.x * 13.0 + a.y * 7.0)
+	# cross planks, end to end from bank to bank (deck surface = deck(f))
+	bg.use("plank")
+	var n := maxi(int(length / 0.34), 3)
+	for i in n:
+		var f := (i + 0.5) / n
+		var p := a + dir * length * f
+		var y: float = deck.call(f) - 0.05
+		var w := hw - rng.randf_range(0.0, 0.08)
+		bg.cuboid(Vector3(p.x, y, p.y) + s3 * rng.randf_range(-0.04, 0.04), d3 * (length / n * 0.5 - 0.015), Vector3(0, 0.05, 0), s3 * w, 0.6)
+	# stringers under the planks, a segment per plank pair so they follow the hump; their ends sit on the ground
+	bg.use("timber")
+	var m := maxi(n / 2, 2)
+	for sg in [-1.0, 1.0]:
+		for i in m:
+			var f0 := float(i) / m
+			var f1 := float(i + 1) / m
+			var p0 := a + dir * length * f0 + side * float(sg) * (hw - 0.22)
+			var p1 := a + dir * length * f1 + side * float(sg) * (hw - 0.22)
+			var q0 := Vector3(p0.x, deck.call(f0) - 0.2, p0.y)
+			var q1 := Vector3(p1.x, deck.call(f1) - 0.2, p1.y)
+			bg.cuboid((q0 + q1) * 0.5, (q1 - q0) * 0.5 + d3 * 0.03, Vector3(0, 0.1, 0), s3 * 0.09, 0.6)
+	# posts both sides, planted 0.35 m into the ground or the bed, up to rail height; rails post to post
+	var np := maxi(int(ceilf(length / 1.6)), 2)
+	for sg in [-1.0, 1.0]:
+		var tops: Array = []
+		var knees: Array = []
+		for i in np + 1:
+			var f := float(i) / np
+			var p := a + dir * length * f + side * float(sg) * (hw + 0.06)
+			var dy: float = deck.call(f)
+			var foot := minf(PrologueData.height(p.x, p.y), dy - 0.3) - 0.35
+			var top := dy + 0.95
+			bg.cuboid(Vector3(p.x, (foot + top) * 0.5, p.y), d3 * 0.07, Vector3(0, (top - foot) * 0.5, 0), s3 * 0.07, 0.6)
+			tops.append(Vector3(p.x, top - 0.06, p.y))
+			knees.append(Vector3(p.x, dy + 0.45, p.y))
+		for rail in [tops, knees]:
+			for i in np:
+				var r0: Vector3 = rail[i]
+				var r1: Vector3 = rail[i + 1]
+				bg.cuboid((r0 + r1) * 0.5 + s3 * float(sg) * 0.06, (r1 - r0) * 0.5, Vector3(0, 0.045, 0), s3 * 0.035, 0.6)
+	var mi := MeshInstance3D.new()
+	mi.name = "Footbridge"
+	mi.mesh = bg.commit()
+	add_child(mi)
+	for sg in [-1.0, 1.0]:
+		var o := side * float(sg) * (hw + 0.06)
+		world._block_line(Vector3(a.x + o.x, 0, a.y + o.y), Vector3(b.x + o.x, 0, b.y + o.y), 0.2)
 
 
 ## Stepping stones across each ford, beside the road's line through the water.

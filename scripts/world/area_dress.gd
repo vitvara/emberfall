@@ -19,16 +19,6 @@ static func rect_half(area: Dictionary) -> Vector2:
 	return Vector2(float(area["rect"][0]), float(area["rect"][1])) * 0.5
 
 
-## The East Field's irrigation brook course, hub-local: a branch of the spur river generated with the rest of
-## the water (PrologueGen._east_field_brook, "brook": "east_field" in layout["rivers"]) and drawn, carved and
-## waded like every river. Empty on old bakes without it.
-static func brook_points() -> PackedVector2Array:
-	for r in PrologueData.layout.get("rivers", []):
-		if String(r.get("brook", "")) == "east_field":
-			return r["pts"]
-	return PackedVector2Array()
-
-
 ## The village's hub-local centre.
 static func village_centre(vid: String) -> Vector2:
 	for v in PrologueData.layout.get("villages", []):
@@ -37,54 +27,32 @@ static func village_centre(vid: String) -> Vector2:
 	return Vector2.ZERO
 
 
-## The dirt footpath to an area, hub-local: it leaves the village's own road (the road point inside the village
-## nearest the area, so the path joins it), wanders gently, and ends at the area's edge (a rectangle's gate in
-## its west side). No ruler-straight run: the sideways drift is a few slow waves, tapering to nothing at both
-## ends so it meets the road and the gate square. `area` needs "at", "radius" (+ "rect").
+## The footpath to an area, hub-local, from the road it leaves to the area's gate or edge: generated with the
+## roads (PrologueGen._area_paths, RoadGen) and carved, painted and bridged like them. Empty on old bakes.
 static func path_points(vid: String, area: Dictionary) -> PackedVector2Array:
-	var vc := village_centre(vid)
-	var c := vc + Vector2(float(area["at"][0]), float(area["at"][1]))
-	var end: Vector2
-	if area.has("rect"):
-		end = c + Vector2(-rect_half(area).x, 8.0)
-	else:
-		end = c - (c - vc).normalized() * float(area["radius"]) * 0.85
-	var start := vc + (end - vc).normalized() * 76.0   # (fallback: a bake without roads)
-	var bd := INF
+	return _way(vid, area, "path")
+
+
+## A field's farm track, hub-local, from the shack door round the north strip to the path at the gate
+## (PrologueGen._area_paths). Empty without one.
+static func farm_track(vid: String, area: Dictionary) -> PackedVector2Array:
+	return _way(vid, area, "track")
+
+
+static func _way(vid: String, area: Dictionary, kind: String) -> PackedVector2Array:
+	var tag := vid + "/" + String(area["id"])
 	for r in PrologueData.layout.get("roads", []):
-		for q: Vector2 in r["pts"]:
-			if q.distance_to(vc) < 95.0 and q.distance_to(end) < bd:
-				bd = q.distance_to(end)
-				start = q
-	var dir := (end - start).normalized()
-	var nrm := Vector2(-dir.y, dir.x)
-	var len := start.distance_to(end)
-	var n := maxi(int(len / 12.0), 3)
-	var h := absf(float(hash(str(area["id"]) + vid))) * 0.001
-	var ctl := PackedVector2Array()
-	for i in n + 1:
-		var t := float(i) / n
-		var side := (sin(t * 5.3 + h) * 0.6 + sin(t * 11.0 + h * 2.3) * 0.4) * minf(len * 0.07, 6.0)
-		ctl.append(start.lerp(end, t) + nrm * side * sin(t * PI))
-	return RoadGen._resample(RoadGen._chaikin(ctl, 3), 4.0)
+		if String(r.get("area", "")) == tag and String(r["kind"]) == kind:
+			return r["pts"]
+	return PackedVector2Array()
 
 
-## The East Field's farm track, hub-local: from the gate (where the footpath ends), curving in and across the
-## north strip past the cart to the farmer's shack door. Gentle bends, no corners.
-static func farm_track(c: Vector2, half: Vector2) -> PackedVector2Array:
-	var ctl := PackedVector2Array([c + Vector2(-half.x, 8.0),
-		c + Vector2(-half.x + 9.0, -half.y * 0.15),
-		c + Vector2(-half.x * 0.62, -half.y * 0.5),
-		c + Vector2(-half.x * 0.25, -half.y * 0.7),
-		c + Vector2(half.x * 0.15, -half.y * 0.68),
-		c + Vector2(half.x * 0.45, -half.y * 0.66),
-		c + Vector2(half.x * 0.68, -half.y * 0.62)])
-	return RoadGen._resample(RoadGen._chaikin(ctl, 3), 2.5)
-
-
-## Sparse path decorations: a fingerpost near the village end, a few stones, one fence bit at the end.
+## Sparse path decorations: a few stones along the verge, one fence bit near the area end (the fingerpost at
+## the road junction is WayDecor's).
 static func dress_path(region: Node3D, vid: String, area: Dictionary) -> void:
 	var pts := path_points(vid, area)
+	if pts.size() < 20:
+		return
 	var root := Node3D.new()
 	root.name = "AreaPath_" + String(area["id"])
 	region.add_child(root)
@@ -92,29 +60,19 @@ static func dress_path(region: Node3D, vid: String, area: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(String(area["id"]))
 	var wood := _rp("timber", 0.85, 0.2, 0.0)
-	var board := _rp("plank", 1.0, 0.2, 0.0)
-	var i0 := mini(4, pts.size() - 1)
-	var side := Vector2(-(pts[i0 + 1 if i0 + 1 < pts.size() else i0] - pts[i0 - 1]).normalized().y, (pts[i0 + 1 if i0 + 1 < pts.size() else i0] - pts[i0 - 1]).normalized().x)
-	var fp := Node3D.new()
-	fp.position = g.call(pts[i0] + side * 2.2)
-	fp.rotation.y = rng.randf() * 0.6
-	root.add_child(fp)
-	_plank(fp, wood, Vector3(0, 1.1, 0), Vector3(0.16, 2.2, 0.16), Vector3(0, 0, 0.03))
-	_plank(fp, board, Vector3(0.35, 1.9, 0), Vector3(0.9, 0.22, 0.05), Vector3(0, 0, 0.05))
-	_plank(fp, board, Vector3(-0.3, 1.55, 0), Vector3(0.8, 0.22, 0.05), Vector3(0, 0.15, -0.06))
+	var hw := 0.9
 	var stones: Array = []
 	var smesh := Models.cyl(0.35, 0.5, 0.35)
 	smesh.radial_segments = 6
-	for i in range(3, pts.size() - 1, 3):
+	for i in range(10, pts.size() - 10, 11):
 		var nm := Vector2(-(pts[i + 1] - pts[i - 1]).normalized().y, (pts[i + 1] - pts[i - 1]).normalized().x)
 		if rng.randf() < 0.6:
-			var q: Vector2 = pts[i] + nm * rng.randf_range(1.4, 2.6) * (1.0 if rng.randf() < 0.5 else -1.0)
+			var q: Vector2 = pts[i] + nm * (hw + rng.randf_range(0.8, 1.8)) * (1.0 if rng.randf() < 0.5 else -1.0)
 			stones.append(_xf((g.call(q) as Vector3) + Vector3(0, 0.1, 0), rng.randf() * TAU, Vector3.ZERO, Vector3(1, 0.7, 1) * rng.randf_range(0.5, 1.2)))
 	_multi(root, smesh, _rp("stone", 0.8, 0.3, 0.0), stones)
-	if pts.size() > 6:
-		var e := pts.size() - 4
-		var nm2 := Vector2(-(pts[e + 1] - pts[e - 1]).normalized().y, (pts[e + 1] - pts[e - 1]).normalized().x)
-		_fence(root, g, rng, pts[e] + nm2 * 2.4, pts[e + 2] + nm2 * 2.4, wood)
+	var e := pts.size() - 12
+	var nm2 := Vector2(-(pts[e + 1] - pts[e - 1]).normalized().y, (pts[e + 1] - pts[e - 1]).normalized().x)
+	_fence(root, g, rng, pts[e] + nm2 * (hw + 1.4), pts[e + 6] + nm2 * (hw + 1.4), wood)
 
 
 ## Themed monster areas as [hub-local centre, radius] (the baked trees keep out of them; WorldTerrain paints them).
@@ -632,36 +590,7 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 	_plank(sc, cloth, Vector3(-0.7, 1.1, 0.02), Vector3(0.2, 0.55, 0.04), Vector3(0, 0, -0.2))
 	_plank(sc, cloth, Vector3(0.05, 2.5, 0), Vector3(0.36, 0.4, 0.34), Vector3(0, 0, 0.3))
 	_plank(sc, dead_wood, Vector3(0.05, 2.78, 0), Vector3(0.6, 0.06, 0.6), Vector3(0, 0, 0.3))
-	# the irrigation brook along the west side, with a plank footbridge where the path crosses it
-	var pts := brook_points()
-	if pts.size() < 2:
-		pts = PackedVector2Array([c + Vector2(-half.x - 30.0, 0.0), c + Vector2(-half.x - 30.0, 1.0)])
-	var pth := path_points(String(area.get("vid", "millbrook")), area)
-	var bi := 0   # the path point nearest the brook, and the brook point nearest it: the bridge is centred on the brook
-	var bd := INF
-	var bj := 0
-	for i in pth.size():
-		for j in pts.size():
-			var d := pth[i].distance_to(pts[j])
-			if d < bd:
-				bd = d
-				bi = i
-				bj = j
-	var bp: Vector2 = pts[bj]
-	var tg: Vector2 = (pth[mini(bi + 1, pth.size() - 1)] - pth[maxi(bi - 1, 0)]).normalized()
-	var bank_y := maxf((g.call(bp + Vector2(0, 4.5)) as Vector3).y, (g.call(bp + Vector2(0, -4.5)) as Vector3).y)
-	bank_y = maxf((g.call(bp + tg * 4.5) as Vector3).y, (g.call(bp - tg * 4.5) as Vector3).y)
-	var br := Node3D.new()
-	br.position = (g.call(bp) as Vector3)
-	br.position.y = bank_y + 0.25
-	br.rotation.y = -tg.angle()
-	root.add_child(br)
-	for i in 6:
-		_plank(br, wood_l, Vector3(-2.2 + i * 0.9, 0.0, 0), Vector3(0.8, 0.1, 1.7), Vector3(0, 0, rng.randf_range(-0.03, 0.03)))
-	for sz in [-0.8, 0.8]:
-		_plank(br, dead_wood, Vector3(0, 0.45, sz), Vector3(4.8, 0.08, 0.1), Vector3.ZERO)
-		for sx in [-2.2, 0.0, 2.2]:
-			_plank(br, dead_wood, Vector3(sx, 0.2, sz), Vector3(0.12, 0.9, 0.12), Vector3.ZERO)
+	# (the irrigation brook, the footpath and its plank footbridge come with the bake: PrologueGen, PrologueWorld)
 	# falling ash over the whole field
 	_emitter(root, c3 + Vector3(0, 4.0, 0), Vector3(half.x, 3.0, half.y), 90, 8.0, 0.12, Color(0.7, 0.7, 0.7, 0.7), false, 0.3, -0.35)
 

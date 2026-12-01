@@ -131,6 +131,14 @@ static func make_dragon(scale_factor := 1.0) -> Node3D:
 	return DragonRig.new().build(scale_factor, scale_factor < 0.5)
 
 
+## A quest monster by WorldData.MONSTERS "model" id: M1 rat (Rat Queen: scale 2); no model yet for the rest,
+## so those keep the whelp stand-in (big: the larger one).
+static func make_monster(model_id: String, scale_factor := 1.0, big := false) -> Node3D:
+	if model_id == "M1":
+		return CreatureRig.new().build("res://assets/models/quaternius/monsters/rat/rat.glb", scale_factor, 0.5)
+	return make_dragon(0.36 if big else 0.26)
+
+
 static func make_target_ring() -> MeshInstance3D:
 	var t := TorusMesh.new()
 	t.inner_radius = 0.9

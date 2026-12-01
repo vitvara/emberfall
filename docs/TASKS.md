@@ -203,3 +203,4 @@ A delay in the code chain moves Millbrook; a delay in a side lane only does if i
 | ID | Task | Model | Needs | Unblocks | Files | Done when |
 |---|---|---|---|---|---|---|
 | ☐ H1 | *(user, 2026-12-01)* Glimmerwood lights don't shine: lamps cast pools of light, crystals and windows glow at night (ambient balanced so the pools read) | O | W1 (same file) | none | `prologue_world.gd`, `village_themes.gd`, `atmosphere.gd` | Glimmerwood shots show lit pools and glowing sources; Millbrook by day unchanged |
+| ☐ H2 | *(user, 2026-12-01, backlog)* Recall: channel ~6 s out of combat to teleport to the last bound well; cooldown saved; greyed out until a well is bound | S | W2 | none | `player_controller.gd`, `prologue_world.gd`, `hud.gd` | Recall from Emberleaf lands at the bound Hollowmere well |

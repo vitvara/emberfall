@@ -8,6 +8,9 @@ var world  # RaidWorld
 var brain = null  # object with tick(delta)
 var model: Node3D
 var nameplate: Label3D
+var _bar_bg: Sprite3D       # hostile units: a small health bar under the nameplate (made by _refresh_bar)
+var _bar_fill: Sprite3D
+var _bar_pct := -1.0
 
 # Identity
 var unit_name := ""
@@ -247,6 +250,56 @@ func _refresh_plate(force := false) -> void:
 		nameplate.modulate = PLATE_RED
 
 
+const BAR_W := 100           # health bar fill, in plate pixels (the plate's pixel_size, fixed on screen)
+const BAR_H := 8
+static var _bar_tex: ImageTexture
+
+
+## Hostile units: a small, minimal health bar under the name (a dark 1 px frame round a red fill that shrinks
+## from the right). Hidden for the dead and for friendly units; redrawn only when the health changes.
+func _refresh_bar() -> void:
+	if nameplate == null:
+		return
+	var show := alive and team == "enemy"
+	if _bar_bg == null:
+		if not show:
+			return
+		if _bar_tex == null:
+			var img := Image.create(BAR_W + 2, BAR_H + 2, false, Image.FORMAT_RGBA8)
+			img.fill(Color.WHITE)
+			_bar_tex = ImageTexture.create_from_image(img)
+		_bar_bg = _bar_sprite(Color(0.05, 0.03, 0.02, 0.75), 0, Rect2(0, 0, BAR_W + 2, BAR_H + 2))
+		_bar_fill = _bar_sprite(Color(0.78, 0.16, 0.1), 1, Rect2(1, 1, BAR_W, BAR_H))
+		_bar_fill.offset.x += 1.0
+		_bar_fill.offset.y += 1.0
+	_bar_bg.visible = show
+	_bar_fill.visible = show
+	var pct := clampf(hp_pct(), 0.0, 1.0)
+	if show and pct != _bar_pct:
+		_bar_pct = pct
+		_bar_fill.region_rect.size.x = maxf(1.0, round(BAR_W * pct))
+		_bar_fill.visible = pct > 0.0
+
+
+func _bar_sprite(col: Color, prio: int, region: Rect2) -> Sprite3D:
+	var sp := Sprite3D.new()
+	sp.texture = _bar_tex
+	sp.region_enabled = true
+	sp.region_rect = region
+	sp.centered = false
+	sp.offset = Vector2(-(BAR_W + 2) * 0.5, -(BAR_H + 2) - 26.0)   # (under the name's text, left-anchored)
+	sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sp.no_depth_test = true
+	sp.fixed_size = true
+	sp.shaded = false
+	sp.pixel_size = nameplate.pixel_size
+	sp.modulate = col
+	sp.render_priority = 10 + prio
+	sp.visibility_range_end = nameplate.visibility_range_end
+	nameplate.add_child(sp)
+	return sp
+
+
 # ------------------------------------------------------------------ queries
 
 func hp_pct() -> float:
@@ -337,6 +390,7 @@ func total_absorb() -> float:
 # ------------------------------------------------------------------ tick
 
 func tick(delta: float) -> void:
+	_refresh_bar()
 	if not alive:
 		return
 	_refresh_plate()

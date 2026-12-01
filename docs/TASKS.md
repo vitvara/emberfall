@@ -113,18 +113,18 @@ look check (O + you).
 | ID | Task | Model | Needs | Unblocks | Done when |
 |---|---|---|---|---|---|
 | ☑ A0 | Search the Quaternius packs for usable animals and monsters; build or reuse per model | H | B0 | A1.1, A2, A3, A4, A5 | A list: reuse / build for M1–M14 |
-| ☑ A0b | *(user, 2026-12-01)* Re-texture the downloaded Quaternius LowPoly monster pack to the game theme (keep models + animations; gloomy palette, 20+ colours) | S (look check O + you) | A0 | A1.4, A4 | Every monster in the pack has a themed texture, imports with its animations, passes the look check |
+| ☑ A0b | *(user, 2026-12-01)* Re-texture the downloaded Quaternius LowPoly monster pack to the game theme (keep models + animations; gloomy palette, 20+ colours) | S (look check O + you) | A0 | A4 | Every monster in the pack has a themed texture, imports with its animations, passes the look check |
 | ☑ A0c | *(user, 2026-12-01)* Re-theme the free Quaternius Bestiary kit (Imp, Puglin; textured, not vertex-coloured) like A0b: repaint BaseColor to the gloomy palette, dim emissive, keep models + animations | S (look check you) | A0b | none | `art/models/`, `assets/models/quaternius/bestiary/` (git-ignored) | Imp + Puglin import with their animations, themed, user approves the contact sheet |
 | ☑ W1 | *(user, 2026-12-01)* One walk-in building per village (the inn): door gap, interior props, per-wall collision, roof fades when inside | O | none | indoor quests | `building_gen.gd`, `prologue_world.gd` | The hero walks into each village's inn; walls block; camera shows him inside |
 | ☐ W1b | *(found in W1)* Inn polish: innkeeper behind each bar (Rosalind inside), clear door-step grass/brazier, stone hearth top, no outer window over the hearth, public solids API in hub_world | S | W1 (after H1/W2/W3, same file) | none | `building_gen.gd`, `prologue_world.gd`, `hub_world.gd` | Innkeeper at each bar; clean steps |
-| ☐ A1.1 | Four-legged rig + **wolf** shape | O | A0 | A1.2, A1.3 | Preview passes the look check |
-| ☐ A1.2 | Wolf texture | S | A1.1 | A1.6 | Painted from a 20+ colour palette |
-| ☐ A1.3 | Wolf animations: idle, run, bite, howl, die | O | A1.1 | A1.4, A1.5, A1.7 | Animations play in the preview |
-| ☐ A1.4 | **Rat** on the wolf rig: shape, texture, clips *(Millbrook slice)* | S | A1.3 | A1.6, MS3 | Look check passes |
-| ☐ A1.4b | *(user, 2026-12-01; Millbrook slice)* **Rat Queen**: the A1.4 rat ~2× and bloated, crown of straw and grain stalks, scarred tail, rot-green patches, sick eye glow; rat clips + a heavier attack (tail lash or screech that calls rats); spawns in the Granary nest | S | A1.4 | MS3 | Look check next to a normal rat; she spawns in the Granary in game |
-| ☐ A1.5 | **Boar** on the wolf rig: shape, texture, clips *(Millbrook slice)* | S | A1.3 | A1.6, MS3 | Look check passes |
-| ☐ A1.6 | Variants: Old Greymuzzle, pumpkin boar *(Rat Queen moved to A1.4b)* | H | A1.2, A1.4, A1.5 | MS3, MS4, MS5 | Scale + palette variants exported |
-| ☐ A1.7 | **Code:** `MobRig` builds creature rigs (today it only builds humanoids) | S | A1.3, C2.1 | D3, A2, A4, A5 | A wolf spawns, walks, bites and dies in game |
+| ☐ A1.1 | *(rat-first, user 2026-12-01)* **Rat** body + adjustable four-legged skeleton: build from `Rat.obj` (OBJ pack in ~/Downloads, see `reports/a0_pack_search.md`), decimate to low-poly, rig with bone lengths/proportions as parameters so boar/wolf reuse it *(Millbrook slice)* | O | A0 | A1.2, A1.3 | Rat preview passes the look check; skeleton params documented |
+| ☐ A1.2 | Rat texture: mangy, gloomy palette | S | A1.1 | A1.6 | Painted from a 20+ colour palette; look check |
+| ☐ A1.3 | Rat animations: idle, run, bite, die *(merges old A1.4 "rat on the wolf rig")* | O | A1.1 | A1.4b, A1.5, A1.7 | Clips play in the preview |
+| ☐ A1.4b | *(user, 2026-12-01; Millbrook slice)* **Rat Queen**: the A1.1 rat ~2× and bloated, crown of straw and grain stalks, scarred tail, rot-green patches, sick eye glow; rat clips + a heavier attack (tail lash or screech that calls rats); spawns in the Granary nest | S | A1.2, A1.3 | MS3 | Look check next to a normal rat; she spawns in the Granary in game |
+| ☐ A1.5 | **Boar** on the rat skeleton (A1.1 params): shape, texture, clips *(Millbrook slice)* | S | A1.3 | A1.6, MS3 | Look check passes |
+| ☐ A1.6 | Variants: Old Greymuzzle, pumpkin boar *(Rat Queen moved to A1.4b)* | H | A1.2, A1.5, A1.8 | MS3, MS4, MS5 | Scale + palette variants exported |
+| ☐ A1.8 | *(moved from A1.1–A1.3, user 2026-12-01)* **Wolf** on the rat skeleton: shape, texture, clips incl. howl *(Hollowmere)* | S | A1.3 | MS4 | Look check passes |
+| ☐ A1.7 | **Code:** `MobRig` builds creature rigs (today it only builds humanoids) | S | A1.3, C2.1 | D3, A2, A4, A5 | A rat spawns, walks, bites and dies in game |
 | ☐ A2 | **Crow** (shape, bird rig O; flying movement code S) | O+S | A0, A1.7 | MS3 | Crows fly, dive and peck |
 | ☐ A3 | **Black Reeve kit** (shape O, texture S, dye variants H) | O+S+H | A0 | MS4 | Guards wear it in game |
 | ☐ A4 | **Spider** + 8-leg rig (O); Broodmother variant (H) | O+H | A0, A1.7 | MS5 | Look check passes |
@@ -154,8 +154,8 @@ look check (O + you).
 |---|---|---|
 | **MS1** | Numbers frozen | C2.6 |
 | **MS2** | Gear works (stats, tooltips, loot, character window) | MS1, C3.5, C4.2, C5.1 |
-| **MS3** | **Millbrook playable**, levels 1–3 | MS2, D3, Q2.1, Q1.3, C4.3, A1.4, A1.5, A1.6, A2, A6.1, D1b |
-| **MS4** | Hollowmere playable, levels 3–5 | MS3, Q2.2, A1.1–A1.3 (wolf), A3, A6.2 |
+| **MS3** | **Millbrook playable**, levels 1–3 | MS2, D3, Q2.1, Q1.3, C4.3, A1.1–A1.3 (rat), A1.4b, A1.5, A1.6, A2, A6.1, D1b |
+| **MS4** | Hollowmere playable, levels 3–5 | MS3, Q2.2, A1.8 (wolf), A3, A6.2 |
 | **MS5** | Emberleaf playable, levels 5–7 | MS4, Q2.3, A4, A6.3 |
 | **MS6** | Glimmerwood playable: **Prologue complete** | MS5, Q2.4, A5, A6.4 |
 
@@ -180,8 +180,8 @@ graph TD
   C33 --> C51[C5.1 character window]
   C26 --> D2[D2 roster] --> D3[D3 spawns]
   B0 --> Q11[Q1.1 QuestLog v2] --> Q21[Q2.1 Millbrook quests]
-  B0 --> A0[A0 pack search] --> A11[A1.1 wolf + rig O] --> A13[A1.3 anims O]
-  A13 --> A14[A1.4 rat] & A15[A1.5 boar]
+  B0 --> A0[A0 pack search] --> A11[A1.1 rat + rig O] --> A13[A1.3 rat anims O]
+  A13 --> A14[A1.4b Rat Queen] & A15[A1.5 boar] & A18[A1.8 wolf]
   A13 --> A17[A1.7 MobRig creatures]
   C21 --> A17
   A17 --> D3

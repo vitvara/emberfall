@@ -533,6 +533,9 @@ func _process(delta: float) -> void:
 				_spawn_t = 0.0
 	if unit != null and unit.world != null and not unit.world.visuals:
 		return  # dedicated server / headless sim: nobody sees it
+	delta = AnimLod.tick(self, delta, 14.0 * root.scale.x)   # (far off or off screen: fewer or no updates)
+	if delta == 0.0:
+		return
 	if not _skin_tried:
 		_skin_tried = true
 		if not is_whelp and DragonSkin.available():

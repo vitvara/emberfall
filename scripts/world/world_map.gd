@@ -1126,7 +1126,8 @@ func _process(_d: float) -> void:
 	_mini_mat.set_shader_parameter("span", Vector2.ONE * mini_span / rect.size)
 	_mini_mat.set_shader_parameter("px_m", 2.0 * mini_span / MINI)
 	_mini.get_parent().visible = not _full.visible and not hub.dialog_open
-	_mini.queue_redraw()
+	if Engine.get_process_frames() % 3 == 0:   # (the markers at ~20 Hz: a redraw costs ~1 ms)
+		_mini.queue_redraw()
 	if _full.visible:
 		_live.queue_redraw()
 		# (while the right button turns the camera the mouse is captured and its motion is routed to the

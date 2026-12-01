@@ -600,7 +600,7 @@ func _start_dedicated() -> void:
 
 ## Dev: --bench[=<seconds>] (with --prologue=<class> --at=<place>): wait BENCH_WARM s after the world has loaded,
 ## sample every frame for <seconds> (default 15), print one [bench] line (avg / 1%-low fps, frame ms, draws,
-## objects, tris, process ms, nodes) and quit. Engine.max_fps is lifted so the numbers are not capped at 60.
+## objects, tris, process ms, nodes) and quit. Engine.max_fps and vsync are lifted so 60 Hz caps nothing.
 const BENCH_WARM := 8.0
 var _bench := {}
 
@@ -608,6 +608,7 @@ var _bench := {}
 func _bench_tick(delta: float) -> void:
 	if _bench.is_empty():
 		Engine.max_fps = 0
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)   # (else 60 Hz caps it)
 		_bench = {"t": -BENCH_WARM, "ms": [], "draws": 0, "objs": 0, "tris": 0, "proc": 0.0, "n": 0, "rcpu": 0.0, "rgpu": 0.0}
 		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	if hub.prologue != null and hub.prologue.pending() > 0:
@@ -628,6 +629,9 @@ func _bench_tick(delta: float) -> void:
 	var dur := float(_args["bench"]) if String(_args["bench"]) != "true" else 15.0
 	if float(_bench["t"]) < dur:
 		return
+	if _args.has("benchcpu") and not _bench.has("cpu_done"):
+		_bench_cpu_tick(delta)
+		return
 	var ms: Array = _bench["ms"]
 	var n := int(_bench["n"])
 	var total := 0.0
@@ -642,6 +646,65 @@ func _bench_tick(delta: float) -> void:
 		String(_args.get("at", "?")), 1000.0 * n / total, 1000.0 * worst.size() / maxf(wt, 0.001), total / n,
 		int(_bench["draws"]) / n, int(_bench["objs"]) / n, int(_bench["tris"]) / n / 1000, float(_bench["proc"]) / n,
 		float(_bench["rcpu"]) / n, float(_bench["rgpu"]) / n, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))])
+	get_tree().quit()
+
+
+## Dev: --benchcpu (with --bench): after the bench, pause the processing nodes of one script at a time
+## (PROCESS_MODE_DISABLED for 2 s) and print how much each one's _process / _physics_process costs a frame.
+## Run it GPU-light (--gfx=low --scale=0.5) so the frame time follows the main thread.
+func _bench_cpu_tick(delta: float) -> void:
+	if not _bench.has("groups"):
+		var groups := {}
+		for n in hub.find_children("*", "", true, false):
+			if n.get_script() != null and (n.is_processing() or n.is_physics_processing()):
+				var k := String((n.get_script() as Script).resource_path.get_file())
+				if not groups.has(k):
+					groups[k] = []
+				groups[k].append(n)
+		groups["(hub_world itself)"] = [hub]
+		_bench["groups"] = groups
+		_bench["keys"] = groups.keys()
+		_bench["gi"] = -1
+		_bench["gt"] = 99.0
+		_bench["res"] = []
+	var keys: Array = _bench["keys"]
+	var groups: Dictionary = _bench["groups"]
+	_bench["gt"] = float(_bench["gt"]) + delta
+	if float(_bench["gt"]) > 0.4:
+		_bench["gacc"] = float(_bench.get("gacc", 0.0)) + delta * 1000.0
+		_bench["gn"] = int(_bench.get("gn", 0)) + 1
+	if float(_bench["gt"]) < 2.4:
+		return
+	var gi := int(_bench["gi"])
+	var avg := float(_bench.get("gacc", 0.0)) / maxf(float(_bench.get("gn", 1)), 1.0)
+	if gi == -1:
+		_bench["base"] = avg
+	elif gi < keys.size():
+		(_bench["res"] as Array).append([float(_bench["base"]) - avg, keys[gi], (groups[keys[gi]] as Array).size()])
+		for n in groups[keys[gi]]:
+			if is_instance_valid(n):
+				(n as Node).process_mode = Node.PROCESS_MODE_INHERIT
+	gi += 1
+	_bench["gi"] = gi
+	_bench["gt"] = 0.0
+	_bench["gacc"] = 0.0
+	_bench["gn"] = 0
+	if gi < keys.size():
+		for n in groups[keys[gi]]:
+			if is_instance_valid(n) and n != hub:
+				(n as Node).process_mode = Node.PROCESS_MODE_DISABLED
+			elif n == hub:
+				hub.set_process(false)
+				hub.set_physics_process(false)
+		return
+	hub.set_process(true)
+	hub.set_physics_process(true)
+	var res: Array = _bench["res"]
+	res.sort_custom(func(a, b): return a[0] > b[0])
+	print("[benchcpu] base frame %.2f ms" % float(_bench["base"]))
+	for r in res.slice(0, 15):
+		print("[benchcpu] %6.2f ms  %s (%d nodes)" % [r[0], r[1], r[2]])
+	_bench["cpu_done"] = true
 	get_tree().quit()
 
 

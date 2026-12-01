@@ -1117,7 +1117,7 @@ static func random_name() -> String:
 # ------------------------------------------------------------------ game menu (Esc in the open world)
 
 func _build_game_menu() -> void:
-	var p := _center_panel(400, 540)
+	var p := _center_panel(400, 580)
 	screens["game_menu"] = p
 	var v := _vbox(p, 10)
 	var t := UITheme.title("Game Menu", 32)
@@ -1136,10 +1136,30 @@ func _build_game_menu() -> void:
 	v.add_child(gm_party)
 	for row in [["Master", "master"], ["Music", "music"], ["Effects", "sfx"]]:
 		v.add_child(_volume_row(row[0], row[1]))
+	v.add_child(_gfx_row())
 	v.add_child(UITheme.divider())
 	v.add_child(_button("Character Select", func(): char_select_requested.emit(), 0, 46))
 	v.add_child(_button("Log Out", func(): logout_requested.emit(), 0, 46))
 	v.add_child(_button("Exit Game", func(): quit_requested.emit(), 0, 46))
+
+
+## Graphics: Low / Medium / High (Gfx), applied at once and saved.
+func _gfx_row() -> Control:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	var l := UITheme.title("Graphics", 15)
+	l.custom_minimum_size = Vector2(80, 0)
+	h.add_child(l)
+	var group := ButtonGroup.new()
+	for i in 3:
+		var b := _button(["Low", "Medium", "High"][i], func(): Gfx.set_level(i, get_tree()), 0, 30)
+		b.toggle_mode = true
+		b.button_group = group
+		b.button_pressed = Gfx.level == i
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.focus_mode = Control.FOCUS_NONE
+		h.add_child(b)
+	return h
 
 
 func _volume_row(title: String, kind: String) -> Control:

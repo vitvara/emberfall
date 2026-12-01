@@ -104,6 +104,13 @@ func _process(delta: float) -> void:
 		if unit == null:
 			return
 		_last = unit.flat_pos()
+		if cm != null and cm.tree != null:   # (the pose is advanced here, at the AnimLod rate)
+			cm.tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	delta = AnimLod.tick(self, delta)
+	if delta == 0.0:
+		return
+	if cm != null and cm.tree != null:
+		cm.tree.advance(delta)
 	_t += delta
 	var flat := unit.flat_pos()
 	var v := flat.distance_to(_last) / maxf(delta, 0.001)

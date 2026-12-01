@@ -118,6 +118,7 @@ func build(world: HubWorld) -> void:
 	add_child(terrain)
 	terrain.material.world_background = Terrain3DMaterial.NONE
 	terrain.collision.mode = Terrain3DCollision.DISABLED
+	Gfx.terrain_shadows(terrain)
 	setup_textures(terrain)
 	var area_r := area()
 	var w := int(area_r.size.x / SPACING)

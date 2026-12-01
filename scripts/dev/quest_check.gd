@@ -133,6 +133,6 @@ func _init() -> void:
 				m.update_positions(m._v3(st["to"]))
 			"reach":
 				m.update_positions(m._v3(st["at"]))
-	ok(m.done == ["mb_stranger", "mb_rats", "mb_scarecrow", "mb_seed", "mb_seal"], "millbrook chain completes: " + str(m.done) + " guard " + str(guard))
+	ok(m.done == ["mb_stranger", "mb_rats", "mb_scarecrow", "mb_seed", "mb_seal", "hm_wool", "hm_howl", "hm_letters", "hm_pen", "hm_seal"], "millbrook + hollowmere chains complete: " + str(m.done) + " guard " + str(guard))
 	print("RESULT: ", "PASS" if fails == 0 else "FAIL %d" % fails)
 	quit(fails)

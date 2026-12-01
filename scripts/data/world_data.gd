@@ -99,7 +99,7 @@ const STORY := [
 ##   collect {item, count, at?: [[x, z], ...]}; reach {place} or {at: [x, z], radius}; escort {npc, to: [x, z], radius};
 ##   sneak {to, radius, watchers: [{at, radius}]}; cutscene {pages, speaker?}
 ## (The old STORY above still plays as a legacy chain.)
-const QUESTS := [MILLBROOK]
+const QUESTS := [MILLBROOK, HOLLOWMERE]
 
 ## Millbrook (docs/STORY.md section 1): 5 quests. Coordinates are hub-local (village centre 235, 405; north gate ~ z 370).
 const MILLBROOK := [
@@ -160,6 +160,54 @@ const MILLBROOK := [
 		{"type": "talk", "goal": "Say goodbye to Tobin", "npc": "tobin", "pages": [
 			"Please. I just want to see him. I will not be any trouble. Well. Not much trouble.",
 			"Hollowmere, then. Follow the road east, past the fields. I will be right behind you!"]},
+	]},
+]
+
+## Hollowmere (docs/STORY.md section 2): 5 quests. NOTE: Hollowmere has no PLACES entry yet, so the NPC ids
+## (brenna, bram, lissa, garrick, will) are not placed and the coordinates below are PLACEHOLDERS (assumed village
+## centre ~ [420, 400], hub-local) to fix once the place exists. Kill ids need stand-ins in its PLACES entry.
+const HOLLOWMERE := [
+	{"id": "hm_wool", "title": "Wool and Warnings", "village": "hollowmere", "giver": "brenna", "reward": {"xp": 0.0, "item": ""}, "steps": [
+		{"type": "talk", "goal": "Present the petition to Headwoman Brenna", "npc": "brenna", "pages": [
+			"Millbrook bakers want to write letters to a king. Prove you are worth trusting first, stranger.",
+			"Bram Cotter keeps the sheep on the high pastures. Wolves are taking them. Go and see him."]},
+	]},
+	{"id": "hm_howl", "title": "The Grey Howl", "village": "hollowmere", "giver": "bram", "reward": {"xp": 0.0, "item": "", "loot": {"zone": "Hollowmere", "rank": "normal"}}, "steps": [
+		{"type": "talk", "goal": "Talk to Bram Cotter", "npc": "bram", "pages": [
+			"Wolves. Taking my ewes from the high pastures, one a night. Pip knows the pack's trail. He will follow you.",
+			"Kill the wolves, then Old Greymuzzle, the alpha. He holds the lookout up the mountain."]},
+		{"type": "kill", "goal": "Hunt the wolves of the high pastures", "targets": {"wolf": 4}},
+		{"type": "kill", "goal": "Slay Old Greymuzzle at the lookout", "targets": {"old_greymuzzle": 1}},
+		{"type": "talk", "goal": "Return to Bram", "npc": "bram", "pages": [
+			"The flock sleeps easy tonight. Pip likes you, and he is a fine judge.",
+			"From the lookout you saw the road north. Black smoke, over Ashenhold. Tell Brenna. The mothers have a trouble for you."]},
+	]},
+	{"id": "hm_letters", "title": "Letters That Never Came", "village": "hollowmere", "giver": "brenna", "reward": {"xp": 0.0, "item": "", "loot": {"zone": "Hollowmere", "rank": "elite"}}, "steps": [
+		{"type": "talk", "goal": "Speak with Headwoman Brenna", "npc": "brenna", "pages": [
+			"Not one son has written home. Not one, in all the years of the Levy.",
+			"Sergeant Garrick keeps the garrison ledger in his office. Search it. Quietly. He enjoys his work too much."]},
+		{"type": "sneak", "goal": "Sneak into Sergeant Garrick's office, unseen", "to": [440.0, 380.0], "radius": 3.0,
+			"watchers": [{"at": [432.0, 386.0], "radius": 6.0}, {"at": [447.0, 388.0], "radius": 6.0}]},
+		{"type": "collect", "goal": "Take the Levy Ledger", "item": "levy_ledger", "count": 1, "at": [[440.0, 378.0]]},
+		{"type": "talk", "goal": "Show the ledger to Brenna", "npc": "brenna", "pages": [
+			"Every boy's name. And beside each, the same words: Shipped. Ashenhold Quay.",
+			"Shipped where? Nobody here can say. Keep it hidden, stranger."]},
+	]},
+	{"id": "hm_pen", "title": "The Levy Pen", "village": "hollowmere", "giver": "lissa", "reward": {"xp": 0.0, "item": "", "loot": {"zone": "Hollowmere", "rank": "elite"}}, "steps": [
+		{"type": "talk", "goal": "Talk to Lissa Flint", "npc": "lissa", "pages": [
+			"Will is marched out at dawn. Tobin and I have begged every door in the hold. Please, you must free him tonight.",
+			"Break the lock on the pen. Run with him to the ford south of the hold."]},
+		{"type": "kill", "goal": "Fight the guards at the Levy pen", "targets": {"garrison_guard": 3}},
+		{"type": "escort", "goal": "Run with Will to the ford", "npc": "will", "to": [420.0, 440.0], "radius": 6.0},
+		{"type": "cutscene", "goal": "Captain Edric Vane at the ford", "speaker": "Captain Edric Vane", "pages": [
+			"He looks at Will. Then at you. He is alone on his horse.",
+			"The Levy counts by name. I will write that this one drowned in the ford.",
+			"Go to Emberleaf. Find Rosalind at the Copper Kettle. Tell her Vane sent you."]},
+	]},
+	{"id": "hm_seal", "title": "The Ram's Horn Seal", "village": "hollowmere", "giver": "brenna", "reward": {"xp": 0.0, "item": "", "loot": {"zone": "Hollowmere", "rank": "elite"}}, "steps": [
+		{"type": "talk", "goal": "Return to Headwoman Brenna", "npc": "brenna", "pages": [
+			"The ledger, and the boy alive. I see.",
+			"I seal the petition with the ram's horn. My Davin was shipped. I want to know where."]},
 	]},
 ]
 

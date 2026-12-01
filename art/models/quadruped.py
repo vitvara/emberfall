@@ -726,10 +726,7 @@ def main():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import rat_paint
         if kind in rat_paint.PALETTES:                      # A1.2: painted fur atlas replaces the flat slots
-            eye = [ob.data.materials[p.material_index].name.endswith("_eye") for p in ob.data.polygons]
             rat_paint.paint(ob, rat_paint.PALETTES[kind])
-            for p, e in zip(ob.data.polygons, eye):         # paint() loses the eye slot (materials.clear()
-                p.material_index = 1 if e else 0            # resets indices): put the eye gems back on it
         clips = quadruped_anims.build_clips(arm, ob, cfg["rig"], B, cfg.get("anim"))
         tris = len(ob.data.polygons)
         path = os.path.join(OUT, kind, "%s.glb" % kind)

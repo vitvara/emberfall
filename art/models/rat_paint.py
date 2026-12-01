@@ -254,11 +254,12 @@ def paint(ob, P, seed=7, outdir=None):
     eb.inputs["Emission Strength"].default_value = P["eye_glow"]
     eye_i = [i for i, nm in enumerate(names) if nm.endswith("_eye")]
     me = ob.data
-    for p in me.polygons:
-        p.material_index = 1 if p.material_index in eye_i else 0
-    me.materials.clear()
+    is_eye = [p.material_index in eye_i for p in me.polygons]
+    me.materials.clear()                      # clear() resets every polygon to slot 0: set indices after it
     me.materials.append(fur)
     me.materials.append(eye)
+    for p, e in zip(me.polygons, is_eye):
+        p.material_index = 1 if e else 0
     return img
 
 

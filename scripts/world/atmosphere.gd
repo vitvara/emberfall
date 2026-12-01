@@ -45,12 +45,13 @@ const BIOME_FX := {
 	"meadow": {"fluff": 1.0},
 	"hills": {"fluff": 0.35, "leaves": 0.5},
 	"autumn": {"leaves": 1.0, "fluff": 0.15},
-	# Glimmerwood: a moonlit night under a dark indigo sky; strong cool ambient light keeps everything
-	# readable, the moon (a pale, dim sun) still pours mint shafts through the trees
+	# Glimmerwood: a moonlit night under a dark indigo sky; cool ambient light keeps everything readable
+	# but dim enough that the lamps' warm pools and the glowing windows and crystals read (VillageThemes
+	# NIGHT_LIGHT); the moon (a pale, dim sun) still pours mint shafts through the trees
 	"mystic": {"fireflies": 1.0, "leaves": 0.25, "gloom": 0.15, "night": 1.0,
 		"top": Color(0.03, 0.035, 0.12), "horizon": Color(0.2, 0.15, 0.36),
-		"sun_c": Color(0.72, 0.78, 1.0), "sun_e": 0.85,
-		"amb_c": Color(0.52, 0.55, 0.9), "amb_e": 1.2, "sat": 1.1,
+		"sun_c": Color(0.72, 0.78, 1.0), "sun_e": 0.5,
+		"amb_c": Color(0.46, 0.48, 0.82), "amb_e": 0.5, "sat": 1.1,
 		"haze": Color(0.2, 0.19, 0.38), "fog": 0.003, "vol_c": Color(0.45, 0.8, 0.82), "vol": 0.012,
 		"rays": 1.4},
 	"highland": {},

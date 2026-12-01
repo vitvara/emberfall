@@ -25,7 +25,7 @@ OUT = os.path.join(ROOT, "assets", "env", "decor")
 TILE = {"plaster": 2.0, "timber": 1.6, "stone": 1.6, "roof": 1.6, "plank": 1.0, "iron": 1.0, "glow": 1.0,
         "brick": 1.6, "fieldstone": 1.8, "boards": 1.6, "moonstone": 2.0, "thatch": 1.4, "cloth": 1.2,
         "copper": 1.0, "crystal": 0.8, "leaf": 0.6, "bloom": 1.0, "fruit": 1.0, "soil": 1.0, "water": 1.0,
-        "rope": 0.4}
+        "rope": 0.4, "lamp": 1.0}
 R = random.Random(7)
 
 
@@ -842,7 +842,7 @@ def crystal_lantern():
         parts.append(tube("timber", [(0, 0, 2.7), (d[0] * 0.22, d[1] * 0.22, 2.85), (d[0] * 0.3, d[1] * 0.3, 3.25),
                                      (d[0] * 0.18, d[1] * 0.18, 3.5), (d[0] * 0.08, d[1] * 0.08, 3.45)], 0.04, shade=0.5,
                           taper=lambda t: 1.1 - 0.6 * t))
-    parts.append(gem("glow", 0.15, 0.62, (0, 0, 2.85), sides=6))
+    parts.append(gem("lamp", 0.15, 0.62, (0, 0, 2.85), sides=6))   # (lamp: warm in the moonlit night)
     for k in range(3):
         a = k * 2.1 + 0.5
         parts.append(gem("crystal", 0.05, 0.22, (math.cos(a) * 0.3, math.sin(a) * 0.3, 0.22), rot=(0.4 * math.cos(a), 0.4 * math.sin(a), 0)))

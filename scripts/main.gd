@@ -394,6 +394,16 @@ func _back_to_menu() -> void:
 
 ## Put the hero where it last stood ([x, y, z, facing], hub-local), if that is still dry, walkable ground.
 func _place_saved(pos: Array) -> void:
+	if hub != null and hub.player != null and hub.prologue != null and not hub.online:
+		var bs := hub.prologue.bound_spot()   # (a bound village well beats where the hero last stood)
+		if bs.x < INF:
+			hub.player.position = bs
+			var c: Vector2 = hub.prologue.layout["villages"][hub.prologue.bound_index()]["centre"]
+			hub.player.rotation.y = atan2(-(c.x - bs.x), -(c.y - bs.z))
+			if hub.controller != null:
+				hub.controller.yaw = hub.player.rotation.y
+			hub.prologue.start_near(bs)
+			return
 	if pos.size() < 4 or hub == null or hub.player == null:
 		return
 	var p := Vector3(float(pos[0]), float(pos[1]), float(pos[2]))
@@ -742,6 +752,24 @@ func _prologue_dev() -> void:
 		push_warning("prologue: not baked (run scripts/procgen/dev/bake_prologue.gd)")
 		return
 	var L := PrologueData.layout
+	if _args.has("bindwell"):
+		# Dev: --bindwell=<village id>: after 3 s the hero stands 3 m from that well and clicks it (a temp cfg)
+		HeroProgress.path = "user://bindwell_dev.cfg"
+		HeroProgress.select("Bindtest")
+		get_tree().create_timer(3.0).timeout.connect(func():
+			for k in L["villages"].size():
+				if String(L["villages"][k]["id"]) == String(_args["bindwell"]) and is_instance_valid(h):
+					var wc: Vector2 = L["villages"][k]["centre"] + Vector2(3, 0)
+					h.player.position = Vector3(wc.x, PrologueData.walk_y(wc.x, wc.y), wc.y)
+					h.player.position.x += 17.0   # (20 m out: "Too far", nothing bound)
+					HeroProgress.path = "user://bindwell_dev_far.cfg"
+					h.prologue.bind_well(k)
+					print("[bindwell] far: bound=", h.prologue.bound_id(), " respawn=", h.prologue.respawn_point())
+					HeroProgress.path = "user://bindwell_dev.cfg"
+					h.player.position.x -= 17.0
+					h.prologue.bind_well(k)
+					h.player.position = Vector3.ZERO
+					print("[bindwell] near: bound=", h.prologue.bound_id(), " respawn=", h.prologue.respawn_point(), " well=", wc))
 	if _args.has("at"):
 		var at := String(_args["at"])
 		var q := Vector2.INF

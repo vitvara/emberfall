@@ -65,6 +65,7 @@ const THEMES := {
 		"inn": "moonstone/plaster", "tower": "moonstone",
 		"path": "hexpave", "square": "hexpave",
 		"lantern": "crystal_lantern",
+		"night_lamp": "#ffb46e", "night_window": "#ffb35e",   # warm lamplight and windows in the moonlit night
 		"town": ["crystal_lantern", "glowcaps", "rune_monolith", "crystal_cluster", "chime_arch", "root_bench", "star_planter"],
 		"way": ["root_fence", "path_crystal", "rune_marker"],
 		"gardens": ["moonflower_bed", "glowcap_garden"],
@@ -115,14 +116,16 @@ const DECOR := {
 ## Decorations that give light: [where the glow sits (piece space, Godot axes), range (m), energy, colour,
 ## particles]. Particles (a few each, PrologueWorld._decor_fx): motes drifting round a lamp, embers rising
 ## from a fire, sparkles on a crystal, spores floating off glowcaps.
-## Colour: "glow" = the village palette's lamp colour (accent 0), "crystal" = its brightest cloth tone.
-## Small and dim on purpose: pools of light for mood, not daylight (PrologueWorld adds them, no shadows).
+## Colour: "glow" = the village palette's lamp colour (accent 0), "crystal" = its brightest cloth tone,
+## "lamp" = lanterns and fires: the glow colour by day, the theme's warm "night_lamp" in a night village.
+## Small and dim on purpose by day: pools of light for mood, not daylight (PrologueWorld adds them, no
+## shadows). In a night village (its biome's Atmosphere mood has "night") they burn brighter: NIGHT_LIGHT.
 const LIGHTS := {
-	"crook_lantern": [Vector3(0.62, 2.45, 0), 6.0, 0.9, "glow", "motes"],
-	"pillar_lantern": [Vector3(0, 1.75, 0), 5.5, 0.9, "glow", "motes"],
-	"scroll_lantern": [Vector3(0.85, 2.28, 0), 6.0, 0.9, "glow", "motes"],
-	"crystal_lantern": [Vector3(0, 3.15, 0), 6.0, 0.9, "glow", "sparkle"],
-	"brazier": [Vector3(0, 1.3, 0), 6.5, 1.3, "glow", "embers"],
+	"crook_lantern": [Vector3(0.62, 2.45, 0), 6.0, 0.9, "lamp", "motes"],
+	"pillar_lantern": [Vector3(0, 1.75, 0), 5.5, 0.9, "lamp", "motes"],
+	"scroll_lantern": [Vector3(0.85, 2.28, 0), 6.0, 0.9, "lamp", "motes"],
+	"crystal_lantern": [Vector3(0, 3.15, 0), 6.0, 0.9, "lamp", "sparkle"],
+	"brazier": [Vector3(0, 1.3, 0), 6.5, 1.3, "lamp", "embers"],
 	"crystal_cluster": [Vector3(0, 1.0, 0), 4.5, 0.7, "crystal", "sparkle"],
 	"path_crystal": [Vector3(0, 0.55, 0), 3.0, 0.55, "glow", "sparkle"],
 	"rune_monolith": [Vector3(0, 1.6, 0.6), 4.0, 0.6, "glow", "motes"],
@@ -130,6 +133,9 @@ const LIGHTS := {
 	"star_planter": [Vector3(0, 1.05, 0), 3.5, 0.55, "glow", "sparkle"],
 	"glowcaps": [Vector3(0, 1.45, 0), 4.0, 0.55, "glow", "spores"],
 }
+## A night village's lights (scale on the LIGHTS values; the lamp, window and crystal materials glow
+## brighter too: BuildingGen.NIGHT_GLOW). Day villages keep the plain values.
+const NIGHT_LIGHT := {"energy": 7.0, "range": 1.5, "attenuation": 1.6, "specular": 0.35}
 const PATH_SLOT0 := 28   # Terrain3D slots after the 8 base + 5 biomes × 4 (PrologueData); 32 at most
 
 
@@ -144,6 +150,14 @@ static func path_slots() -> Dictionary:
 
 static func of(city: String) -> Dictionary:
 	return THEMES.get(city, {})
+
+
+## How much a city's village is a night scene (0 day .. 1 night): its biome mood's "night" (Glimmerwood).
+static func night(city: String) -> float:
+	var t := of(city)
+	if t.is_empty():
+		return 0.0
+	return clampf(float(Atmosphere.mood(String(t.get("biome", "hills"))).get("night", 0.0)), 0.0, 1.0)
 
 
 ## A weighted pick from [[value, weight], ...] (or `fallback` when the list is empty).

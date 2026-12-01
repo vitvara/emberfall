@@ -13,6 +13,13 @@ static func use(kind: String) -> void:
 	if kind == _kind:
 		return
 	_kind = kind
+	if kind == "hand":   # (the system pointing hand: no painted cursor)
+		Input.set_custom_mouse_cursor(null, Input.CURSOR_ARROW)
+		Input.set_custom_mouse_cursor(null, Input.CURSOR_POINTING_HAND)
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND)
+		return
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+	Input.set_custom_mouse_cursor(_texture("point"), Input.CURSOR_POINTING_HAND, HOTSPOT["point"])
 	Input.set_custom_mouse_cursor(_texture(kind), Input.CURSOR_ARROW, HOTSPOT[kind])
 
 

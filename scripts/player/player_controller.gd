@@ -210,7 +210,10 @@ func _update_cursor() -> void:
 			var u := _unit_at(get_viewport().get_mouse_position())
 			if u != null and u.team != unit.team:
 				kind = "attack"
+			elif u == null and _well_under(get_viewport().get_mouse_position()) >= 0:
+				kind = "hand"
 	Cursors.use(kind)
+	_well_tip(kind == "hand")
 
 
 func _exit_tree() -> void:
@@ -459,6 +462,39 @@ func _pick(screen_pos: Vector2) -> void:
 	var best := _unit_at(screen_pos)
 	if best != null:
 		set_target(best)
+		return
+	var k := _well_under(screen_pos)   # (a village well: bind it as the respawn point)
+	if k >= 0:
+		world.prologue.bind_well(k)
+
+
+## The prologue village whose well is under the screen point (index), -1 if none.
+func _well_under(screen_pos: Vector2) -> int:
+	var pw = world.get("prologue")
+	return -1 if pw == null else int(pw.well_pick(camera, screen_pos))
+
+
+var _tip: Label
+
+## "Bind here" beside the cursor while it is over a well.
+func _well_tip(show: bool) -> void:
+	if _tip == null:
+		if not show:
+			return
+		var layer := CanvasLayer.new()
+		layer.layer = 50
+		add_child(layer)
+		_tip = Label.new()
+		_tip.text = "Bind here"
+		_tip.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+		_tip.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		_tip.add_theme_constant_override("outline_size", 6)
+		_tip.add_theme_font_size_override("font_size", 18)
+		_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		layer.add_child(_tip)
+	_tip.visible = show
+	if show:
+		_tip.position = get_viewport().get_mouse_position() + Vector2(18, 20)
 
 
 ## The unit drawn under a screen point (nearest to it within a click's reach), or null.

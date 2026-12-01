@@ -36,7 +36,7 @@ B0 and B1 block **every** task below.
 | ☑ C1.1b | *(found in C1.1)* Character sheet (`hud.gd` `_sheet_text`) shows level-scaled stats, not raw `base_stats` | H | C1.1 | none | `hud.gd` | A level-1 sheet shows ~7% primaries and the level |
 | ☑ C1.2 | Scale flat `base` in `Unit.roll()` and absorbs by `P(level)` | S | C1.1 | C1.4, C2.5 | `unit.gd` | A level-1 auto attack does 7% of today's |
 | ☑ C1.3 | XP, level up (heal, banner), save level/XP in `client.cfg` | S | C1.1 | C2.4, C5.1, C5.2, Q1.3 | new `scripts/core/hero_progress.gd`, `main.gd`, `hud.gd` | Kill → XP → level up → restart keeps the level |
-| ☐ C1.3b | *(found in C1.3)* New heroes start at level 1; heroes with a saved section keep 20 (`HeroProgress.select`) | H | C2.2 | none | `hero_progress.gd` | New hero = level 1 at Millbrook; old hero = 20 |
+| ☐ C1.3b | *(found in C1.3)* New heroes start at level 1; heroes with a saved section keep 20 (`HeroProgress.select`) | H | C2.2, D3 (user: wait for prologue monsters) | none | `hero_progress.gd` | New hero = level 1 at Millbrook; old hero = 20 |
 | ☑ C1.3c | *(found in C1.3)* Level-up sound (+ short golden sparks on the hero) via the existing SFX helper | H | C1.3 | none | `hub_world.gd` | One chime per level gained |
 | ☑ X1 | *(found in C1.3c)* Sound foundation: `Sfx` helper, audio buses (Master/Music/SFX/UI/Ambience), volume sliders saved in client.cfg; move the level-up chime into it | S | none | sound tasks | new `sfx.gd`, `default_bus_layout.tres`, `project.godot`, `hub_world.gd`, `hud.gd` | Chime via Sfx on SFX bus; sliders persist; --sim/--server silent |
 | ☐ X2 | *(user, 2026-12-01)* Shared Settings panel (Graphics + Sound tabs) from both Esc menus: presets Low–Ultra, render scale/upscaler, shadows, view distance, grass density, SSAO/SSIL/fog/glow, AA, window mode, VSync, FPS cap, FPS readout; 5 volume sliders incl. Interface; saved in client.cfg | S | X1 | none | new `settings_ui.gd`, `gfx.gd`, `menu_ui.gd`, `hud.gd`, `main.gd` | Low vs Ultra visibly differ in Millbrook; survives restart; --sim/--server unaffected |
@@ -78,7 +78,7 @@ B0 and B1 block **every** task below.
 |---|---|---|---|---|---|---|
 | ☑ Q1.1 | `QuestLog` v2: several quests per village; steps talk / kill / collect / escort / sneak / cutscene; save progress | S | B0 | Q1.2, Q1.3, C4.3, Q2.1 | `quest_log.gd`, `world_data.gd` | A test chain with every step type plays and saves |
 | ☑ Q1.2 | NPC placement: named NPCs at spots in each prologue village | S | Q1.1 | Q2.1 | `prologue_world.gd` | NPCs stand in the village and can be talked to |
-| ☐ W2 | *(user, 2026-12-01)* Village wells are respawn points: click a well (in range) to bind it; death and login start there; saved in client.cfg | S | none | none | `prologue_world.gd`, `hub_controller.gd`/`player_controller.gd`, `main.gd` | Bind Hollowmere's well → die → get up there; restart → start there |
+| ☑ W2 | *(user, 2026-12-01)* Village wells are respawn points: click a well (in range) to bind it; death and login start there; saved in client.cfg | S | none | none | `prologue_world.gd`, `hub_controller.gd`/`player_controller.gd`, `main.gd` | Bind Hollowmere's well → die → get up there; restart → start there |
 | ☐ W3 | *(user, 2026-12-01)* Townsfolk who walk around each village on its roads (ambient, no nameplate, not talkable); paused when the hero is far | S | Q1.2 | none | `prologue_world.gd` or new `townsfolk.gd` | People stroll between doors and the well, pause, never clip walls/props/hero |
 | ☑ Q1.3 | Quest XP (§8 P1: 25% of a level per main quest) | H | Q1.1, C1.3 | MS3 | `quest_log.gd` | Finishing a quest gives the XP |
 | ☐ Q2.1 | Millbrook: 5 quests, NPC data and dialogue from `STORY.md` | S | Q1.1, Q1.2 | MS3 | `world_data.gd` | The Millbrook chain plays start to end |
@@ -202,5 +202,5 @@ A delay in the code chain moves Millbrook; a delay in a side lane only does if i
 
 | ID | Task | Model | Needs | Unblocks | Files | Done when |
 |---|---|---|---|---|---|---|
-| ☐ H1 | *(user, 2026-12-01)* Glimmerwood lights don't shine: lamps cast pools of light, crystals and windows glow at night (ambient balanced so the pools read) | O | W1 (same file) | none | `prologue_world.gd`, `village_themes.gd`, `atmosphere.gd` | Glimmerwood shots show lit pools and glowing sources; Millbrook by day unchanged |
+| ☑ H1 | *(user, 2026-12-01)* Glimmerwood lights don't shine: lamps cast pools of light, crystals and windows glow at night (ambient balanced so the pools read) | O | W1 (same file) | none | `prologue_world.gd`, `village_themes.gd`, `atmosphere.gd` | Glimmerwood shots show lit pools and glowing sources; Millbrook by day unchanged |
 | ☐ H2 | *(user, 2026-12-01, backlog)* Recall: channel ~6 s out of combat to teleport to the last bound well; cooldown saved; greyed out until a well is bound | S | W2 | none | `player_controller.gd`, `prologue_world.gd`, `hud.gd` | Recall from Emberleaf lands at the bound Hollowmere well |

@@ -31,6 +31,8 @@ const MATERIALS := {"plaster": [["plaster"], "plaster", 0.3, 3.0], "render": [["
 	"stone": [["stone"], "stone", 0.0, 3.0], "roof": [["roof"], "", 0.0, 3.0],
 	"roof_wood": [["timber"], "shingle", 0.4, 3.0], "plank": [["timber"], "plank", 1.3, 3.0],
 	"iron": [["stone"], "mottle", 0.0, 0.9], "glow": [["accent"], "", 0.0, 0.0],
+	# Window panes and lamp flames (and the inn's fire): the glow colour, or warm in a night village
+	"window": [["accent"], "", 0.0, 0.0], "lamp": [["accent"], "", 0.0, 0.0],
 	"brick": [["brick", "roof"], "brick", 0.0, 3.0], "fieldstone": [["stone"], "fieldstone", 0.0, 3.0],
 	"boards": [["timber"], "boards", 0.9, 3.0], "moonstone": [["moon", "plaster"], "moonstone", 0.0, 3.0],
 	"thatch": [["thatch", "roof"], "thatch", 1.6, 3.0], "rope": [["thatch", "plaster"], "timber", 0.6, 2.6],
@@ -45,6 +47,10 @@ const MATERIALS := {"plaster": [["plaster"], "plaster", 0.3, 3.0], "render": [["
 	"rock": [["@rock"], "crag", 0.0, 3.0], "bark": [["@bark"], "timber", 0.0, 3.0],
 	"moss": [["@grass"], "mottle", 0.15, 1.7]}
 const DECOR := "res://assets/env/decor/"
+const GLOWS := ["glow", "window", "lamp"]   # flat lit colours (accent 0)
+## In a night village (VillageThemes.night) windows, lamps and crystals glow this much brighter (past the
+## glow threshold: they bloom). Day villages keep 1.
+const NIGHT_GLOW := {"glow": 2.2, "window": 3.2, "lamp": 4.0, "crystal": 2.6}
 
 static var _mats := {}
 
@@ -103,6 +109,8 @@ static func materials(city_key: String) -> Dictionary:
 	var bpal := PalettesS.biome(biome)
 	var st: Dictionary = PalettesS.STYLE.get(city_id, {})
 	var sh: Shader = load("res://shaders/palette_ramp.gdshader")
+	var theme := VillageThemes.of(city_id)
+	var nk := VillageThemes.night(city_id)
 	var out := {}
 	for k in MATERIALS:
 		var d: Array = (MATERIALS[k] as Array).duplicate()
@@ -116,17 +124,19 @@ static func materials(city_key: String) -> Dictionary:
 		var m := ShaderMaterial.new()
 		m.shader = sh
 		var ramp: Array = bpal[rn.substr(1)] if rn.begins_with("@") else pal[rn]
+		var lit: Color = Color(ramp[0])
+		if nk > 0.0 and theme.has("night_" + k):   # (a night village's warm windows and lamps)
+			lit = lit.lerp(Color(String(theme["night_" + k])), nk)
 		for i in 4:
-			m.set_shader_parameter("c%d" % i, ramp[0] if k == "glow" else ramp[i])
+			m.set_shader_parameter("c%d" % i, lit if k in GLOWS else ramp[i])
 		if d[1] != "":
 			m.set_shader_parameter("tone_tex", load(TEX + d[1] + "_tone.png"))
 			m.set_shader_parameter("normal_tex", load(TEX + d[1] + "_nrm.png"))
 		m.set_shader_parameter("lo", d[2])
 		m.set_shader_parameter("hi", d[3])
-		if k == "glow":
-			m.set_shader_parameter("emission", 0.55)
-		elif d.size() > 4:
-			m.set_shader_parameter("emission", float(d[4]))
+		var em := 0.55 if k in GLOWS else (float(d[4]) if d.size() > 4 else 0.0)
+		if em > 0.0:
+			m.set_shader_parameter("emission", em * lerpf(1.0, float(NIGHT_GLOW.get(k, 1.0)), nk))
 		out[k] = m
 	_mats[city_key] = out
 	return out
@@ -148,6 +158,8 @@ static func kit_mesh(piece: String, city_id: String, dir := KIT) -> Mesh:
 	for s in mesh.get_surface_count():
 		var m := mesh.surface_get_material(s)
 		var nm := m.resource_name if m != null else ""
+		if nm == "glow" and piece.begins_with("window"):   # (a window's pane: its own material, warm at night)
+			nm = "window"
 		mesh.surface_set_material(s, mats.get(nm, mats["timber"]))
 	return mesh
 
@@ -613,7 +625,7 @@ func _inner_window(c: Vector2, tdir: Vector2, n2: Vector2, arch: bool) -> void:
 	var y0 := 1.05
 	var y1 := 2.45 if arch else 2.2
 	var hw := 0.5
-	use("glow")
+	use("window")
 	_qf([o - t * hw + Vector3(0, y0, 0), o + t * hw + Vector3(0, y0, 0), o + t * hw + Vector3(0, y1, 0), o - t * hw + Vector3(0, y1, 0)],
 		n, [0.6, 0.6, 0.6, 0.6])
 	if arch:
@@ -667,7 +679,7 @@ func _inn_room(s: Dictionary) -> void:
 	var fc := Vector3(bx - 0.62, fl + 0.14, hc.y)
 	beam(fc + Vector3(-0.15, 0.08, -0.35), fc + Vector3(0.12, 0.1, 0.3), 0.08, 0.3)
 	beam(fc + Vector3(0.1, 0.1, -0.32), fc + Vector3(-0.18, 0.14, 0.32), 0.08, 0.32)
-	use("glow")
+	use("lamp")
 	for k in 5:
 		var e := fc + Vector3(-0.15 + (k % 3) * 0.12, 0.03, -0.24 + k * 0.12)
 		cuboid(e, Vector3(0.06, 0, 0.03), Vector3(0, 0.03, 0), Vector3(-0.02, 0, 0.06), 0.6)
@@ -704,7 +716,7 @@ func _inn_room(s: Dictionary) -> void:
 	var lp := Vector3(x1 - 0.3, fl + 1.05, cz)
 	cuboid(lp + Vector3(0, 0.05, 0), Vector3(0.13, 0, 0), Vector3(0, 0.05, 0), Vector3(0, 0, 0.13), 0.3)
 	cuboid(lp + Vector3(0, 0.47, 0), Vector3(0.15, 0, 0), Vector3(0, 0.04, 0), Vector3(0, 0, 0.15), 0.3)
-	use("glow")
+	use("lamp")
 	lathe(lp + Vector3(0, 0.1, 0), [Vector2(0.0, 0.0), Vector2(0.1, 0.0), Vector2(0.11, 0.18), Vector2(0.09, 0.33), Vector2(0.0, 0.33)], 6, 0.7)
 	# Tables, benches, stools, barrels
 	for p in P["props"]:
@@ -750,7 +762,7 @@ func _table(c: Vector3) -> void:
 	_jug(c + Vector3(0.3, 1.04, -0.15), "copper", 0.55)
 	use("iron")
 	cuboid(c + Vector3(0.05, 1.06, 0.18), Vector3(0.1, 0, 0), Vector3(0, 0.02, 0), Vector3(0, 0, 0.1), 0.35)
-	use("glow")
+	use("lamp")
 	lathe(c + Vector3(0.05, 1.08, 0.18), [Vector2(0.0, 0.0), Vector2(0.04, 0.0), Vector2(0.04, 0.16), Vector2(0.0, 0.2)], 5, 0.75)
 
 
@@ -776,7 +788,7 @@ func _jug(at: Vector3, mat: String, k: float) -> void:
 
 ## A flame: a four-sided spike, twisted by `rot`, glowing.
 func _flame(c: Vector3, r: float, h: float, rot: float) -> void:
-	use("glow")
+	use("lamp")
 	var base: Array = []
 	for k in 4:
 		var a := rot + TAU * k / 4.0

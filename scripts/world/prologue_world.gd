@@ -157,8 +157,11 @@ func in_area(p: Vector3) -> bool:
 	return PrologueData.inside(p.x, p.z) and p.z > WorldLayout.CAUSEWAY_END + 10.0
 
 
-## A fallen hero gets up on the square of the nearest village.
+## A fallen hero gets up beside the bound well, else on the square of the nearest village.
 func respawn_point() -> Vector3:
+	var bs := bound_spot()
+	if bs.x < INF:
+		return bs
 	var p := world.player.position if world != null and world.player != null else PrologueData.spawn()
 	var best := PrologueData.spawn()
 	var bd := INF
@@ -167,9 +170,85 @@ func respawn_point() -> Vector3:
 		var d := Vector2(p.x, p.z).distance_to(c)
 		if d < bd:
 			bd = d
-			var q := c + Vector2(4.0, 6.0)
-			best = Vector3(q.x, PrologueData.walk_y(q.x, q.y), q.y)
+			best = _square_spot(v)
 	return best
+
+
+# ------------------------------------------------------------------ wells (respawn points)
+
+const WELL_REACH := 4.0       # metres from the well to bind it
+const WELL_CLICK_PX := 70.0   # how near the well's screen position a click or hover counts
+const WELL_GOLD := Color(1.0, 0.82, 0.35)
+
+
+## Where a village's hero stands on its square (a little off the well).
+func _square_spot(v: Dictionary) -> Vector3:
+	var q: Vector2 = v["centre"] + Vector2(4.0, 6.0)
+	return Vector3(q.x, PrologueData.walk_y(q.x, q.y), q.y)
+
+
+## The village id this hero bound (offline, kept per hero in client.cfg), "" if none.
+func bound_id() -> String:
+	if world == null or world.online or not HeroProgress.active:
+		return ""
+	var cf := ConfigFile.new()
+	cf.load(HeroProgress.path)
+	return String(cf.get_value("hero:" + HeroProgress.hero, "well", ""))
+
+
+## The bound village's index in layout["villages"], -1 if none.
+func bound_index() -> int:
+	var id := bound_id()
+	if id == "":
+		return -1
+	for i in layout["villages"].size():
+		if String(layout["villages"][i]["id"]) == id:
+			return i
+	return -1
+
+
+## Beside the bound well (Vector3.INF if no well is bound).
+func bound_spot() -> Vector3:
+	var k := bound_index()
+	return _square_spot(layout["villages"][k]) if k >= 0 else Vector3.INF
+
+
+## The village whose well is under this screen point (index), -1 if none; offline only.
+func well_pick(cam: Camera3D, sp: Vector2) -> int:
+	if world == null or world.online or layout.is_empty():
+		return -1
+	var best := -1
+	var bd := WELL_CLICK_PX
+	for i in layout["villages"].size():
+		var c: Vector2 = layout["villages"][i]["centre"]
+		var wp := Vector3(c.x, PrologueData.walk_y(c.x, c.y) + 1.0, c.y)
+		if cam.is_position_behind(wp):
+			continue
+		var d := cam.unproject_position(wp).distance_to(sp)
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+
+## The hero clicked village k's well: bind it (within WELL_REACH), else "Too far".
+func bind_well(k: int) -> void:
+	var v: Dictionary = layout["villages"][k]
+	var c: Vector2 = v["centre"]
+	var pl: Unit = world.player
+	if Vector2(pl.position.x, pl.position.z).distance_to(c) > WELL_REACH:
+		world.float_text(pl, "Too far", Color(1, 0.6, 0.4), false)
+		return
+	var cf := ConfigFile.new()
+	cf.load(HeroProgress.path)
+	cf.set_value("hero:" + HeroProgress.hero, "well", String(v["id"]))
+	cf.save(HeroProgress.path)
+	var at := Vector3(c.x, PrologueData.walk_y(c.x, c.y), c.y)
+	Vfx.light_column(world, at, WELL_GOLD, 4.5, 0.7, 1.4)
+	Vfx.sparkles(world, at + Vector3(0, 1.0, 0), WELL_GOLD, 1.1, 36)
+	Vfx.star_flash(world, at + Vector3(0, 1.4, 0), WELL_GOLD, 2.2)
+	world._say("%s well bound" % String(v["name"]), WELL_GOLD)
+	world.float_text(pl, "%s well bound" % String(v["name"]), WELL_GOLD, true)
 
 
 # ------------------------------------------------------------------ villages
@@ -305,7 +384,7 @@ func _build_inn(parent: Node3D, surfaces: Array, dets: Array, b: Dictionary, v: 
 	var xf := _xf(b)
 	var P := BuildingGen.inn_plan(b, city)
 	for l in P["lights"]:
-		var info := [Vector3.ZERO, l[1], l[2], "glow", l[3]]
+		var info := [Vector3.ZERO, l[1], l[2], "lamp", l[3]]   # (hearth and counter lantern: warm at night)
 		_add_light(nodes["lo"], xf * Transform3D(Basis(), l[0] + Vector3(0, BuildingGen.INN_FLOOR, 0)), info, _light_cols(city))
 	var normals := [Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, 0, -1), Vector3(1, 0, 0)]
 	var walls: Array = []
@@ -320,9 +399,15 @@ func _build_inn(parent: Node3D, surfaces: Array, dets: Array, b: Dictionary, v: 
 		door.snapped(Vector2.ONE * 0.01)])
 
 
+## A village's light colours ("glow", "crystal", "lamp": VillageThemes.LIGHTS) and how much of a night
+## scene it is ("night": its lamps burn brighter and warm, VillageThemes.NIGHT_LIGHT).
 func _light_cols(city: String) -> Dictionary:
 	var pal := Palettes.city(city)
-	return {"glow": pal["accent"][0], "crystal": pal["cloth"][3]}
+	var nk := VillageThemes.night(city)
+	var glow := Color(pal["accent"][0])
+	var t := VillageThemes.of(city)
+	var lamp := glow.lerp(Color(String(t["night_lamp"])), nk) if t.has("night_lamp") else glow
+	return {"glow": glow, "crystal": Color(pal["cloth"][3]), "lamp": lamp, "night": nk}
 
 
 ## Hero inside an inn: its upper floor and roof go, and so does each wall between the camera and the room
@@ -564,13 +649,13 @@ func _prop_blocker(xf: Transform3D, blk: Variant) -> void:
 
 
 ## A dim pool of light at every lamp, brazier and glowing crystal (VillageThemes.LIGHTS), in the village
-## palette's colours. No shadows, short ranges, faded out with distance: clustered lights stay cheap.
+## palette's colours; brighter, wider and warm in a night village (Glimmerwood). No shadows, short ranges,
+## faded out with distance: clustered lights stay cheap.
 const LIGHT_FADE := 45.0
 
 
 func _decor_lights(node: Node3D, v: Dictionary) -> void:
-	var pal := Palettes.city(String(v["city"]))
-	var cols := {"glow": pal["accent"][0], "crystal": pal["cloth"][3]}
+	var cols := _light_cols(String(v["city"]))
 	var n := 0
 	for e in v.get("decor", []):
 		var info: Array = VillageThemes.LIGHTS.get(String(e[0]), [])
@@ -587,11 +672,13 @@ func _decor_lights(node: Node3D, v: Dictionary) -> void:
 func _add_light(node: Node3D, xf: Transform3D, info: Array, cols: Dictionary) -> void:
 	var l := OmniLight3D.new()
 	l.position = xf * (info[0] as Vector3)
-	l.omni_range = float(info[1])
-	l.omni_attenuation = 1.4
-	l.light_energy = float(info[2])
+	var nk := float(cols.get("night", 0.0))
+	var N := VillageThemes.NIGHT_LIGHT
+	l.omni_range = float(info[1]) * lerpf(1.0, float(N["range"]), nk)
+	l.omni_attenuation = lerpf(1.4, float(N["attenuation"]), nk)
+	l.light_energy = float(info[2]) * lerpf(1.0, float(N["energy"]), nk)
 	l.light_color = cols[String(info[3])]
-	l.light_specular = 0.15
+	l.light_specular = lerpf(0.15, float(N["specular"]), nk)
 	l.shadow_enabled = false
 	l.distance_fade_enabled = true
 	l.distance_fade_begin = LIGHT_FADE

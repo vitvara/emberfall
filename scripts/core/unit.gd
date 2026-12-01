@@ -12,6 +12,10 @@ var nameplate: Label3D
 # Identity
 var unit_name := ""
 var class_id := ""
+var rank := "normal"       # mobs: normal / elite / miniboss / dungeon_boss (Progression.mob)
+var archetype := "balanced"  # mobs: balanced / swarm / brute / caster
+var mob_hit := 0.0         # mobs with a level: pre-armour damage per swing (Progression.mob); 0 = legacy mob
+var mob_swing := 2.0       # mobs with a level: seconds per swing
 var level := 20            # hero level (Progression): stats scale by P(level); 20 = today's class line
 var role := ""
 var team := "party"
@@ -118,7 +122,19 @@ func setup_class(cid: String, display_name: String) -> void:
 
 
 func setup_mob(display_name: String, hp_value: float, armor_value: float, body_radius: float,
-		mob_model: Node3D, plate_height: float, chest := 1.2) -> void:
+		mob_model: Node3D, plate_height: float, chest := 1.2,
+		mob_level := 0, mob_rank := "normal", mob_archetype := "balanced") -> void:
+	# mob_level 0 (default) = legacy: hp_value/armor_value as passed, level stays 20. mob_level > 0: level, rank
+	# and archetype set the numbers from Progression.mob (hp, hit, swing, armor); hp_value/armor_value ignored.
+	if mob_level > 0:
+		var m: Dictionary = Progression.mob(mob_level, mob_rank, mob_archetype)
+		level = mob_level
+		rank = mob_rank
+		archetype = mob_archetype
+		hp_value = float(m["hp"])
+		armor_value = float(m["armor"])
+		mob_hit = float(m["hit"])
+		mob_swing = float(m["swing"])
 	chest_height = chest
 	unit_name = display_name
 	team = "enemy"

@@ -37,7 +37,8 @@ B0 and B1 block **every** task below.
 | ☑ C1.2 | Scale flat `base` in `Unit.roll()` and absorbs by `P(level)` | S | C1.1 | C1.4, C2.5 | `unit.gd` | A level-1 auto attack does 7% of today's |
 | ☑ C1.3 | XP, level up (heal, banner), save level/XP in `client.cfg` | S | C1.1 | C2.4, C5.1, C5.2, Q1.3 | new `scripts/core/hero_progress.gd`, `main.gd`, `hud.gd` | Kill → XP → level up → restart keeps the level |
 | ☐ C1.3b | *(found in C1.3)* New heroes start at level 1; heroes with a saved section keep 20 (`HeroProgress.select`) | H | C2.2 | none | `hero_progress.gd` | New hero = level 1 at Millbrook; old hero = 20 |
-| ☐ C1.3c | *(found in C1.3)* Level-up sound (+ short golden sparks on the hero) via the existing SFX helper | H | C1.3 | none | `hub_world.gd` | One chime per level gained |
+| ☑ C1.3c | *(found in C1.3)* Level-up sound (+ short golden sparks on the hero) via the existing SFX helper | H | C1.3 | none | `hub_world.gd` | One chime per level gained |
+| ☐ X1 | *(found in C1.3c)* Sound foundation: `Sfx` helper, audio buses (Master/Music/SFX/UI/Ambience), volume sliders saved in client.cfg; move the level-up chime into it | S | none | sound tasks | new `sfx.gd`, `default_bus_layout.tres`, `project.godot`, `hub_world.gd`, `hud.gd` | Chime via Sfx on SFX bus; sliders persist; --sim/--server silent |
 | ☑ C1.4 | **Gate:** raid regression check (offline practice plays as before) | S | C1.2 | C2.1 | none (run and compare) | Same damage numbers in the raid as before C1.1 |
 | ☐ C2.1 | `setup_mob(level, rank, archetype)` + `Progression.mob` | S | C1.4 | C2.2, C2.3, C2.4, A1.7 | `unit.gd` | A level-5 elite has the §4 HP and hit |
 | ☐ C2.2 | Convert every hard-coded mob (place, world, farm regions, training dummy) | S | C2.1 | C4.1, D2 | `place_region.gd`, `world_region.gd`, `farm_region.gd`, `hub_world.gd` | No mob uses a raw HP number |
@@ -72,7 +73,7 @@ B0 and B1 block **every** task below.
 | ☑ Q1.2 | NPC placement: named NPCs at spots in each prologue village | S | Q1.1 | Q2.1 | `prologue_world.gd` | NPCs stand in the village and can be talked to |
 | ☐ W2 | *(user, 2026-12-01)* Village wells are respawn points: click a well (in range) to bind it; death and login start there; saved in client.cfg | S | none | none | `prologue_world.gd`, `hub_controller.gd`/`player_controller.gd`, `main.gd` | Bind Hollowmere's well → die → get up there; restart → start there |
 | ☐ W3 | *(user, 2026-12-01)* Townsfolk who walk around each village on its roads (ambient, no nameplate, not talkable); paused when the hero is far | S | Q1.2 | none | `prologue_world.gd` or new `townsfolk.gd` | People stroll between doors and the well, pause, never clip walls/props/hero |
-| ☐ Q1.3 | Quest XP (§8 P1: 25% of a level per main quest) | H | Q1.1, C1.3 | MS3 | `quest_log.gd` | Finishing a quest gives the XP |
+| ☑ Q1.3 | Quest XP (§8 P1: 25% of a level per main quest) | H | Q1.1, C1.3 | MS3 | `quest_log.gd` | Finishing a quest gives the XP |
 | ☐ Q2.1 | Millbrook: 5 quests, NPC data and dialogue from `STORY.md` | S | Q1.1, Q1.2 | MS3 | `world_data.gd` | The Millbrook chain plays start to end |
 | ☐ Q2.2 | Hollowmere quests | S | Q2.1 | MS4 | same | Chain plays |
 | ☐ Q2.3 | Emberleaf quests | S | Q2.2 | MS5 | same | Chain plays |

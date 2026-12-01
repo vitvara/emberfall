@@ -100,9 +100,49 @@ func _make_custom_tooltip(_for_text: String) -> Object:
 		l.text = "[b][color=#%s]%s[/color][/b]\n%s · %s\n%s · Item level %d\n[i]%s[/i]\n\n%s" % [rc.to_html(false), it["name"],
 			Items.SLOT_NAMES.get(it["slot"], ""), it["type"], String(inst["rarity"]).capitalize(), int(inst["ilvl"]), it["desc"],
 			"Click to take it off." if kind == "equip" else "Click to wear it."]
+		var sl := _stat_lines(item)
+		if sl != "":      # (the numbers sit between the description and the click hint)
+			var at := l.text.rfind("\n\n")
+			l.text = l.text.substr(0, at) + "\n\n" + sl + l.text.substr(at)
 		if dimmed:
 			l.text += "\n[color=#b03a2e]Can't wear: %s[/color]" % Items.armor_type_of(Wardrobe.base_id(item)).capitalize()
 	return l
+
+
+const STAT_NAMES := {"armor": "Armour", "str": "Strength", "agi": "Agility", "int": "Intellect", "sta": "Stamina", "spi": "Spirit"}
+
+
+## Stats of one item instance for the hero's class (Progression.item_stats), as {stat: value}.
+static func stats_of(inst: String) -> Dictionary:
+	if inst == "":
+		return {}
+	var p := Wardrobe.parse(inst)
+	var it := Items.get_item(String(p["id"]))
+	if it.is_empty() or not GameData.CLASSES.has(Wardrobe.hero_class):
+		return {}
+	return Progression.item_stats({"slot": it["slot"], "ilvl": p["ilvl"], "rarity": p["rarity"]}, Wardrobe.hero_class)
+
+
+## Tooltip lines "+N Stat" (nonzero stats, armour first), each with a green/red difference to what is worn in
+## the same slot (bag items only; the worn item itself has nothing to compare with).
+func _stat_lines(inst: String) -> String:
+	var st := stats_of(inst)
+	if st.is_empty():
+		return ""
+	var cmp := {}
+	if kind == "bag":
+		cmp = stats_of(String(Wardrobe.worn.get(Items.slot_of(Wardrobe.base_id(inst)), "")))
+	var lines := []
+	for k in ["armor", "str", "agi", "int", "sta", "spi"]:
+		var v := roundi(float(st.get(k, 0.0)))
+		var w := roundi(float(cmp.get(k, 0.0)))
+		if v == 0 and w == 0:
+			continue
+		var line := "+%d %s" % [v, STAT_NAMES[k]]
+		if kind == "bag" and not cmp.is_empty() and v != w:
+			line += "  [color=#%s](%s%d)[/color]" % ["2e7d32" if v > w else "b03a2e", "+" if v > w else "", v - w]
+		lines.append(line)
+	return "\n".join(lines)
 
 
 func _draw() -> void:

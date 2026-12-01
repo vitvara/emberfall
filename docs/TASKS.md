@@ -246,17 +246,22 @@ fog/ssao/glow/atmos off +9 fps. Target: Millbrook ≥ 60 fps, < 900 draws, < 120
 
 | ID | Task | Model | Needs | Unblocks | Files | Done when |
 |---|---|---|---|---|---|---|
-| ☐ PF0 | Perf bench: `--perf` adds process/physics ms, nodes, VRAM; `--perfoff=folk,worksites`; `--bench` one summary line | S | none | PF1–PF13 | `main.gd` | One command gives a Millbrook baseline line |
+| ☑ PF0 | Perf bench: `--perf` adds process/physics ms, nodes, VRAM; `--perfoff=folk,worksites`; `--bench` one summary line | S | none | PF1–PF13 | `main.gd` | One command gives a Millbrook baseline line |
 | ☐ PF1 | MeshMerge: static part trees (work sites, area_dress, hub props) → one mesh per material, `Lod.fade`, small parts no shadow | S | PF0 | PF10 | new `mesh_merge.gd`, `work_sites.gd`, `area_dress.gd` | Dump shows < 100 loose Box/CylinderMesh; sheds look the same |
 | ☐ PF2 | Cache `Models.mat` / `box` / `cyl` so equal parts share mesh + material | S | PF0 | none | `models.gd` | No visual change |
-| ☐ PF3 | Trees: larger far-tier groups, far tier no shadow | S | PF0 | none | `prologue_world.gd` (trees) | Visible tree MMIs about halved, no pop-in |
+| ☐ PF3 | Trees (~3.4 ms GPU, pixel shading: bark normal maps ~1.4, leaf cutout ~2.4; patch size/far range don't matter): cheaper far-tier bark, fewer/smaller leaf cards | S | PF0 | none | `prologue_world.gd` (trees) | Visible tree MMIs about halved, no pop-in |
 | ☐ PF4 | Shadows: tighter sun shadow distance, townsfolk shadows ≤ 15 m | S | PF0 | none | `hub_world.gd`, `prologue_world.gd` | Shadow draws drop, village still grounded |
-| ☐ PF5 | Townsfolk part merge: ~10 skinned parts → 1–2 skinned meshes | O | PF0 | PF6, PF8, PF9 | `char_model.gd`, `mob_rig.gd` | ~2 draws per townsperson, same look |
+| ☐ PF5 | *(low value: townsfolk ≈0.5 ms GPU)* Townsfolk part merge: ~10 skinned parts → 1–2 skinned meshes | O | PF0 | PF6, PF8, PF9 | `char_model.gd`, `mob_rig.gd` | ~2 draws per townsperson, same look |
 | ☐ PF6 | One shared townsfolk dye shader, colours as `instance uniform` | S | PF5 | none | `char_model.gd`, dye shader | Shared materials, same dyes |
-| ☐ PF7 | Animation LOD: lower rate by distance, frozen off-screen | S | PF0 | PF9 | `mob_rig.gd`, `char_model.gd`, `prologue_world.gd` | Process ms drops; close-up unchanged |
+| ☑ PF7 | Animation LOD: lower rate by distance, frozen off-screen | S | PF0 | PF9 | `mob_rig.gd`, `char_model.gd`, `prologue_world.gd` | Process ms drops; close-up unchanged |
 | ☐ PF8 | Spawn hitch: cache heads/brows/eye textures per look, reuse rigs | S | PF5 | none | `char_model.gd`, `prologue_world.gd` | No spawn spikes walking into a village |
 | ☐ PF9 | *(optional)* Far townsfolk stand-in beyond ~35 m | O | PF5, PF7 | none | `prologue_world.gd` | No visible swap |
 | ☐ PF10 | Village HLOD: merged low village beyond ~150 m (`visibility_parent`) | O | PF1 | none | `prologue_world.gd`, `building_gen.gd` | Distant village = few draws, no pop |
 | ☐ PF11 | Mesh LODs for code-built kit meshes | S | PF0 | none | `building_gen.gd` | Fewer village tris, same close up |
 | ☐ PF12 | Test house box occluders + occlusion culling | S | PF0 | none | `prologue_world.gd`, `project.godot` | Bench result recorded, kept only if it helps |
-| ☐ PF13 | Graphics preset Low/Medium/High (fog, SSAO, glow, shadow distance, render scale) | S | PF0 | none | `menu_ui.gd`, `main.gd`, `hub_world.gd` | Low ≥ +9 fps in Millbrook; High = today |
+| ☑ PF13 | Graphics preset Low/Medium/High (fog, SSAO, glow, shadow distance, render scale) | S | PF0 | none | `menu_ui.gd`, `main.gd`, `hub_world.gd` | Low ≥ +9 fps in Millbrook; High = today |
+| ☑ PF14 | *(found in PF0)* 230 3D textures had no mipmaps and no VRAM compression (.import git-ignored): `tools/texture_imports.sh` | O | none | none | `tools/texture_imports.sh` | 23.0 → 21.0 ms, VRAM 2.9 → 1.6 GB, same look |
+| ☑ PF15 | *(found by --benchcpu)* 8 far-off whelp/beast DragonRigs animated every frame (4.8 ms CPU): AnimLod | O | PF7 | none | `dragon_rig.gd`, `anim_lod.gd` | Same-settings base frame 18.1 → 13.3 ms |
+
+Bench: `Godot --path . -- --prologue=warden --at=millbrook --bench=10 [--gfx=low|medium|high] [--benchcpu]`.
+Note: back-to-back benches on the M1 drift by several ms (heat); compare runs made under the same conditions.

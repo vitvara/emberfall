@@ -1207,7 +1207,7 @@ func _sheet_text(u: Unit) -> String:
 	# Primaries scale with the unit's hero level (Progression.P); level 20 = raw class line.
 	var s: Dictionary = Progression.reference_stats(u.class_id, u.level) if u.class_id != "" else u.base_stats
 	var c: Dictionary = GameData.CLASSES[u.class_id]
-	var phys_red := u.armor / (u.armor + 4000.0) * 100.0
+	var phys_red := Progression.mitigation(u.armor, float(u.level)) * 100.0
 	return "\n".join([
 		"%s — %s · Level %d" % [c["name"], String(c["role"]).capitalize(), int(u.level)],
 		"",
@@ -1226,7 +1226,7 @@ func _sheet_text(u: Unit) -> String:
 		"  Crit (spell)   %.1f%%" % u.crit_spell,
 		"  Haste          %.1f%%" % u.get_haste(),
 		"  Dodge          %.1f%%" % u.dodge,
-		"  Armor          %d  (-%.0f%% phys)" % [int(u.armor), phys_red],
+		"  Armor          %d  (-%.0f%% phys vs level %d)" % [int(u.armor), phys_red, int(u.level)],
 		"  Mana regen     %.1f / s" % u.mana_regen,
 	])
 

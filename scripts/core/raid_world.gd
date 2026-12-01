@@ -638,7 +638,9 @@ func _say(text: String, c: Color) -> void:
 func on_damage(target: Unit, source: Unit, amount: float, absorbed: float, crit: bool, _label: String,
 		school := "physical") -> void:
 	if source != null and target.team == "enemy" and source.team == "party":
-		damage_done[source] = float(damage_done.get(source, 0.0)) + amount + absorbed
+		# (overkill excluded: target.hp is already past this hit, so hp before it = hp + amount)
+		var hp_removed := minf(amount, maxf(target.hp + amount, 0.0))
+		damage_done[source] = float(damage_done.get(source, 0.0)) + hp_removed + absorbed
 	if target.team == "party":
 		var d: Dictionary = damage_taken.get(target, {})
 		d[_label] = float(d.get(_label, 0.0)) + amount

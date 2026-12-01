@@ -71,7 +71,7 @@ B0 and B1 block **every** task below.
 | ☑ C4.1 | Loot roll (§4 Loot) + zone item pool (existing items until D1) | S | C2.6, C2.2, C3.2, C3.2b | C4.2, C4.3 | new `scripts/core/loot.gd` | A level-5 elite drops a level-6 piece |
 | ☑ C4.2 | Loot sparkle on the corpse, pick up with F, bag full = stays | S | C4.1 | MS2, MS3 | `world_region.gd` + regions, HUD | Pick-up lands in the bag and is saved |
 | ☑ C4.2b *(found in C4.2, user)* | Loot window on F: list drops, click one or Claim all | S | C4.2 | none | `loot_ui.gd`, `hub_world.gd` | Click takes one item to the bag; Claim all leaves leftovers when full |
-| ☐ C4.3 | Quest rewards are item instances | S | C4.1, Q1.1 | MS3 | `quest_log.gd` | A quest hands over a rolled item |
+| ☑ C4.3 | Quest rewards are item instances | S | C4.1, Q1.1 | MS3 | `quest_log.gd` | A quest hands over a rolled item |
 | ☑ C5.1 | Character window (C): level, XP, stats, gear score, effective level | S | C3.3, C1.3 | MS2 | new `scripts/ui/character_ui.gd` | Numbers match `Progression` |
 | ☑ C5.2 | XP bar under the action bar | H | C1.3 | none | `hud.gd` | Fills and resets on level up |
 
@@ -95,7 +95,7 @@ B0 and B1 block **every** task below.
 |---|---|---|---|---|---|---|
 | ☑ D1 | Gear set entries per tier (§5), stand-in looks until the art lands | H | C3.1 | D1b, C4.1 pool | `items.gd` | Every Prologue tier has its pieces |
 | ☐ D1b | Swap stand-in looks for the real gear art | H | D1, A6.x | MS3–MS6 | `items.gd` | Each piece shows its own look |
-| ☐ D2 | Monster roster data (§6): level, rank, archetype | H | C2.6, C2.2 | D3 | `world_data.gd` | Every Prologue monster has an entry |
+| ☑ D2 | Monster roster data (§6): level, rank, archetype | H | C2.6, C2.2 | D3 | `world_data.gd` | Every Prologue monster has an entry |
 | ☐ D3 | Spawns per village in the prologue world (stand-in models allowed) | S | D2, A1.7 | MS3 | `prologue_world.gd` | Monsters stand where the quests need them |
 
 ## Lane 5: art (independent of code until hookup; Opus does first-of-a-kind and the look check)
@@ -105,7 +105,7 @@ look check (O + you).
 
 | ID | Task | Model | Needs | Unblocks | Done when |
 |---|---|---|---|---|---|
-| ☐ A0 | Search the Quaternius packs for usable animals and monsters; build or reuse per model | H | B0 | A1.1, A2, A3, A4, A5 | A list: reuse / build for M1–M14 |
+| ☑ A0 | Search the Quaternius packs for usable animals and monsters; build or reuse per model | H | B0 | A1.1, A2, A3, A4, A5 | A list: reuse / build for M1–M14 |
 | ☐ A0b | *(user, 2026-12-01)* Re-texture the downloaded Quaternius LowPoly monster pack to the game theme (keep models + animations; gloomy palette, 20+ colours) | S (look check O + you) | A0 | A1.4, A4 | Every monster in the pack has a themed texture, imports with its animations, passes the look check |
 | ☑ W1 | *(user, 2026-12-01)* One walk-in building per village (the inn): door gap, interior props, per-wall collision, roof fades when inside | O | none | indoor quests | `building_gen.gd`, `prologue_world.gd` | The hero walks into each village's inn; walls block; camera shows him inside |
 | ☐ W1b | *(found in W1)* Inn polish: innkeeper behind each bar (Rosalind inside), clear door-step grass/brazier, stone hearth top, no outer window over the hearth, public solids API in hub_world | S | W1 (after H1/W2/W3, same file) | none | `building_gen.gd`, `prologue_world.gd`, `hub_world.gd` | Innkeeper at each bar; clean steps |

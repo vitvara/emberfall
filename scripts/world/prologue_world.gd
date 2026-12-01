@@ -31,6 +31,7 @@ var _props: Array = []        # its output: [wild items, way items]
 var _groups: Array = []       # [key, [Transform3D]] still to build (a few hundred a frame: no hitch)
 var _wild_node: Node3D
 var _life: VillageLife
+var _plan := {}            # the village being built: its work sites (WorkSites.plan)
 var _ambient: Array = []   # townsfolk (VillageFolk): {def, spot, look, unit}, made only while the hero is near
 var _amb_t := 0.0
 const AMB_NEAR := 70.0
@@ -326,6 +327,7 @@ func _finish_village(k: int, patches: Array) -> void:
 	_kit_mmis(node, placed, city)
 	_decor_lights(node, v)
 	var solo := _village_people(v)
+	WorkSites.build(node, _plan, world)
 	if _life == null:
 		_life = VillageLife.new().setup(world)
 		add_child(_life)
@@ -474,6 +476,7 @@ func _village_people(v: Dictionary) -> Array:
 	var spots := {}   # npc id -> Vector2
 	var houses: Array = v["buildings"].filter(func(b): return String(b["kind"]) == "house")
 	houses.sort_custom(func(x, y): return (x["at"] as Vector2).distance_to(c) < (y["at"] as Vector2).distance_to(c))
+	_plan = WorkSites.plan(v, houses)
 	var hi := [0]
 	for b in v["buildings"]:   # (nobody stands in front of the inn's open door)
 		if String(b["kind"]) == "inn":
@@ -483,7 +486,17 @@ func _village_people(v: Dictionary) -> Array:
 		var where := String(e[4])
 		var spot := Vector2.INF
 		var look := Vector2.INF   # the point the person faces
-		if where.begins_with("with:") and spots.has(where.substr(5)):
+		var clip := String(e[3])
+		if WorkProps.is_work(clip):   # (work happens at a work site, never on the street)
+			var slot := WorkSites.take(_plan, WorkProps.kind(clip, String(e[0])))
+			if slot.is_empty():
+				clip = "Idle_FoldArms"
+			else:
+				spot = slot["spot"]
+				look = slot["look"]
+		if spot.x < INF:
+			pass
+		elif where.begins_with("with:") and spots.has(where.substr(5)):
 			var pid := where.substr(5)
 			var p: Vector2 = spots[pid]
 			spot = _beside(v, p, c, taken)
@@ -512,7 +525,7 @@ func _village_people(v: Dictionary) -> Array:
 		var u := Unit.new()
 		u.world = world
 		var rig := MobRig.new().build(_person_look(String(e[1]), String(e[2])))
-		rig.idle_clip = String(e[3])
+		rig.idle_clip = clip
 		world.add_child(u)
 		u.setup_mob(String(e[1]), 500.0, 0.0, 0.5, rig, 2.25, 1.2)
 		u.team = "npc"
@@ -525,8 +538,7 @@ func _village_people(v: Dictionary) -> Array:
 		u.rotation.y = _yaw_to(spot, look)
 		world._block(spot.x, spot.y, 0.5)
 		npcs[id] = u
-		WorkProps.attach(u, String(e[3]))
-		if not paired.has(id) and where != "well" and not WorkProps.is_work(String(e[3])):
+		if not paired.has(id) and where != "well" and not WorkProps.is_work(clip):
 			solo.append(u)
 	_village_folk(v, houses, taken)
 	return solo
@@ -1237,7 +1249,17 @@ func _village_folk(v: Dictionary, houses: Array, taken: Array) -> void:
 		var spot := Vector2.INF
 		var look := Vector2.INF
 		var hi := int(p["house"]) % maxi(houses.size(), 1)
-		if bool(p["chat"]) and door_of.has(p["house"]):
+		var idle := String(p["idle"])
+		if WorkProps.is_work(idle):   # (workers go to a garden or a shed: only walkers and talkers are on the street)
+			var slot := WorkSites.take(_plan, WorkProps.kind(idle, String(p["trade"])))
+			if slot.is_empty():
+				idle = "Idle_FoldArms"
+			else:
+				spot = slot["spot"]
+				look = slot["look"]
+		if spot.x < INF:
+			pass
+		elif bool(p["chat"]) and door_of.has(p["house"]):
 			var first: Vector2 = door_of[p["house"]]
 			spot = _beside(v, first, c, taken)
 			look = first
@@ -1254,7 +1276,7 @@ func _village_folk(v: Dictionary, houses: Array, taken: Array) -> void:
 			look = c
 		taken.append(spot)
 		var lines := VillageFolk.lines(p, names)
-		_ambient.append({"p": p, "spot": spot, "look": look, "lines": lines, "unit": null, "city": String(v["city"])})
+		_ambient.append({"p": p, "idle": idle, "spot": spot, "look": look, "lines": lines, "unit": null, "city": String(v["city"])})
 
 
 func _tick_ambient(delta: float) -> void:
@@ -1286,7 +1308,7 @@ func _make_folk(a: Dictionary) -> Unit:
 	var u := Unit.new()
 	u.world = world
 	var rig := MobRig.new().build(look)
-	rig.idle_clip = String(p["idle"])
+	rig.idle_clip = String(a["idle"])
 	world.add_child(u)
 	u.setup_mob(String(p["name"]), 500.0, 0.0, 0.5, rig, 2.25, 1.2)
 	u.team = "npc"
@@ -1308,7 +1330,6 @@ func _make_folk(a: Dictionary) -> Unit:
 	if not a.get("blocked", false):
 		a["blocked"] = true
 		world._block(spot.x, spot.y, 0.5)
-	WorkProps.attach(u, String(p["idle"]), String(p["trade"]))
-	if String(p["idle"]) in ["Idle", "Idle_FoldArms"]:
+	if String(a["idle"]) in ["Idle", "Idle_FoldArms"]:
 		_life.add_walker(u)
 	return u

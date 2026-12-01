@@ -27,6 +27,13 @@ var color := Color.WHITE
 var radius := 0.5
 var chest_height := 1.25
 var ability_ids: Array = []
+var _plate_gap := 999999   # nameplate cache: last level gap / rank drawn (see _refresh_plate)
+var _plate_rank := ""
+const PLATE_GREY := Color(0.6, 0.6, 0.6)
+const PLATE_GREEN := Color(0.4, 0.9, 0.4)
+const PLATE_YELLOW := Color(1.0, 0.92, 0.3)
+const PLATE_ORANGE := Color(1.0, 0.6, 0.2)
+const PLATE_RED := Color(1.0, 0.25, 0.25)
 
 # Stats (see DESIGN.md §2)
 var base_stats := {}
@@ -180,6 +187,36 @@ func _make_nameplate(height: float) -> void:
 	nameplate.position = Vector3(0, height, 0)
 	nameplate.visibility_range_end = 70.0   # (drawn through walls, so don't show names from across the map)
 	add_child(nameplate)
+	_refresh_plate(true)
+
+
+# Hostile plates only: "Name  [level]" + rank marker, coloured by the level gap to the player (GEAR_PROGRESSION §8 P2).
+# Cheap: rebuilds the text only when the gap or rank changes (the gap moves when the player levels up).
+func _refresh_plate(force := false) -> void:
+	if team != "enemy" or nameplate == null:
+		return
+	var p = world.player if world != null else null
+	var gap: int = level - (int(p.level) if p != null else level)
+	if not force and gap == _plate_gap and rank == _plate_rank:
+		return
+	_plate_gap = gap
+	_plate_rank = rank
+	var marker := ""
+	if rank == "elite":
+		marker = "+"
+	elif rank == "miniboss" or rank == "dungeon_boss":
+		marker = "??" if gap >= 10 else "+"
+	nameplate.text = "%s  [%d]%s" % [unit_name, level, marker]
+	if gap <= -5:
+		nameplate.modulate = PLATE_GREY
+	elif gap <= -3:
+		nameplate.modulate = PLATE_GREEN   # -4 falls here: not grey (-5 or lower), not yet -3 (doc gives no -4 band)
+	elif gap <= 2:
+		nameplate.modulate = PLATE_YELLOW
+	elif gap <= 4:
+		nameplate.modulate = PLATE_ORANGE
+	else:
+		nameplate.modulate = PLATE_RED
 
 
 # ------------------------------------------------------------------ queries
@@ -274,6 +311,7 @@ func total_absorb() -> float:
 func tick(delta: float) -> void:
 	if not alive:
 		return
+	_refresh_plate()
 	for k in cooldowns.keys():
 		cooldowns[k] = maxf(0.0, float(cooldowns[k]) - delta)
 	gcd_remaining = maxf(0.0, gcd_remaining - delta)

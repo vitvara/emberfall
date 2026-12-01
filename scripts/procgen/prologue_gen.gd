@@ -861,6 +861,7 @@ func _rivers() -> void:
 					var z := c.y + dz
 					if x >= 0 and z >= 0 and x < t.nx and z < t.nz:
 						blocked[z * t.nx + x] = 1
+	_spur_river()
 	_carve_rivers()
 	t._slopes()
 	# Streams for the later stages: roads pay to cross (so they cross square-on), trees and houses keep off
@@ -874,6 +875,69 @@ func _rivers() -> void:
 				for dx in range(-rr, rr + 1):
 					var i := t.idx(q.x + dx * sp, q.y + dz * sp)
 					t.flow[i] = maxf(t.flow[i], 5000.0)
+
+
+## Waypoints the spur river passes, as offsets from the East Field's centre, in order (see _spur_river).
+const SPUR_VIA := [Vector2(60.0, -45.0)]
+const SPUR_HW := [1.5, 3.2]
+
+## A small wadeable river off the mountain nearest Millbrook, down past the East Field (the irrigation brook,
+## AreaDress.brook_points, branches off it and drains back into it) and on to the sea. Paths as for the
+## others (cheapest way downhill, kept out of the villages), through waypoints so it passes the field.
+func _spur_river() -> void:
+	var fc := Vector2.ZERO
+	var found := false
+	for area in WorldData.QUEST_SPAWNS["millbrook"]["areas"]:
+		if String(area["id"]) == "east_field":
+			fc = sites[0] + Vector2(float(area["at"][0]), float(area["at"][1]))
+			found = true
+	if not found:
+		return
+	var blocked := PackedByteArray()
+	blocked.resize(t.nx * t.nz)
+	_block_discs(blocked)
+	var m: Dictionary = mountains[0]
+	for mm in mountains:
+		if fc.distance_to(mm["c"]) < fc.distance_to(m["c"]):
+			m = mm
+	var spring: Vector2 = m["c"] + (fc - m["c"]).normalized() * float(m["r"]) * 0.62
+	var stops: Array = [local(spring)]
+	for v in SPUR_VIA:
+		stops.append(local(fc + v))
+	var cells := PackedInt32Array()
+	for k in stops.size():
+		var leg: PackedInt32Array
+		if k + 1 < stops.size():
+			leg = _river_path(stops[k], stops[k + 1], blocked, -1.0, Vector2.ZERO, Vector2.ZERO, 0.0)
+		else:
+			leg = _river_path(stops[k], Vector2(-1, -1), blocked, SEA_Y, Vector2.ZERO, Vector2.ZERO, 0.0)
+		if leg.is_empty():
+			push_warning("prologue: no spur river")
+			return
+		cells.append_array(leg if cells.is_empty() else leg.slice(1))
+	var raw := PackedVector2Array()   # (every 5th cell: the grid's staircase would show as small zigzags)
+	for k in range(0, cells.size(), 5):
+		raw.append(Vector2(cells[k] % t.nx, cells[k] / t.nx) * TerrainGen.SPACING)
+	var last := cells[cells.size() - 1]
+	raw.append(Vector2(last % t.nx, last / t.nx) * TerrainGen.SPACING)
+	var pts := RoadGen._resample(RoadGen._chaikin(raw, 3), 2.0)
+	var meander := PackedVector2Array(pts)   # (the cheapest path runs dead straight along the grid in places: sway it)
+	for k in range(1, pts.size() - 1):
+		var tg := (pts[k + 1] - pts[k - 1]).normalized()
+		var sway := sin(k * 0.085) * 3.2 + sin(k * 0.21 + 1.3) * 1.4
+		meander[k] = pts[k] + Vector2(-tg.y, tg.x) * sway
+	pts = meander
+	var ys := PackedFloat32Array()
+	var hw := PackedFloat32Array()
+	var lvl := 1e9
+	for k in pts.size():
+		lvl = minf(lvl, t.h(pts[k].x, pts[k].y) - 0.05)
+		ys.append(maxf(lvl, SEA_Y))
+		hw.append(lerpf(float(SPUR_HW[0]), float(SPUR_HW[1]), smoothstep(0.0, 1.0, float(k) / pts.size())))
+	var hp := PackedVector2Array()
+	for q in pts:
+		hp.append(hub(q))
+	rivers.append({"pts": hp, "y": ys, "hw": hw, "kind": "shallow", "depth": 0.4, "bank": 4.0, "leg": 0, "spur": true})
 
 
 ## No rivers through the villages or onto the causeway foot.
@@ -1093,7 +1157,7 @@ func _fords() -> void:
 				if k < pts.size():
 					var p := hub(pts[k])
 					for j in range(0, rp.size(), 2):
-						if p.distance_to(rp[j]) < float(r["hw"][j]) + (float(r["bank"]) if deep else 0.0):
+						if p.distance_to(rp[j]) < maxf(float(r["hw"][j]), 2.2) + (float(r["bank"]) if deep else 0.0):   # (2.2: every 2nd point is 4 m apart)
 							wet = true
 							rj = j
 							break

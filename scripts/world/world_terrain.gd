@@ -279,8 +279,7 @@ func _paths(cimg: Image, pr: Rect2i) -> void:
 			if area.has("rect"):
 				var c := AreaDress.village_centre(vid) + Vector2(float(area["at"][0]), float(area["at"][1]))
 				var hf := AreaDress.rect_half(area)
-				lines.append(PackedVector2Array([c + Vector2(-hf.x, 8.0), c + Vector2(-hf.x + 5.0, -hf.y * 0.55), c + Vector2(-hf.x * 0.5, -hf.y * 0.75),
-					c + Vector2(0.0, -hf.y * 0.72), c + Vector2(hf.x * 0.4, -hf.y * 0.75), c + Vector2(hf.x * 0.68, -hf.y * 0.62)]))
+				lines.append(AreaDress.farm_track(c, hf))
 			for pts in lines:
 				for k in pts.size() - 1:
 					var a: Vector2 = pts[k]

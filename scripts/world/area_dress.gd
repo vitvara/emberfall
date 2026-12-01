@@ -19,13 +19,52 @@ static func rect_half(area: Dictionary) -> Vector2:
 	return Vector2(float(area["rect"][0]), float(area["rect"][1])) * 0.5
 
 
-## The East Field's irrigation brook course, hub-local: along the field's west side, wandering (WorldTerrain
-## sinks it into a shallow channel along the same points).
+## The spur river (PrologueGen._spur_river) that feeds the East Field's brook, hub-local; empty without one.
+static func spur_points() -> PackedVector2Array:
+	for r in PrologueData.layout.get("rivers", []):
+		if r.get("spur", false):
+			return r["pts"]
+	return PackedVector2Array()
+
+
+## The East Field's irrigation brook course, hub-local: it branches off the spur river upstream of the field,
+## runs along the field's north and west sides (where the footpath crosses it), round the south end and
+## drains back into the spur downstream. Curved, no dead ends. WorldTerrain sinks it into a shallow channel
+## along the same points. Without a spur river (old bakes) it is the plain wandering west-side ditch.
 static func brook_points(c: Vector2, half: Vector2) -> PackedVector2Array:
+	var spur := spur_points()
 	var pts := PackedVector2Array()
-	for z in range(int(-half.y - 14), int(half.y + 24), 4):
-		pts.append(Vector2(c.x - half.x - 9.0 + sin(z * 0.11) * 2.2 + sin(z * 0.045 + 1.0) * 4.0, c.y + z))
-	return pts
+	if spur.size() < 2:
+		for z in range(int(-half.y - 14), int(half.y + 24), 4):
+			pts.append(Vector2(c.x - half.x - 9.0 + sin(z * 0.11) * 2.2 + sin(z * 0.045 + 1.0) * 4.0, c.y + z))
+		return pts
+	var a := spur[0]
+	var b := spur[0]
+	var da := INF
+	var db := INF
+	var wa := c + Vector2(half.x * 0.7, -half.y - 36.0)   # (upstream, north of the field)
+	var wb := c + Vector2(half.x + 58.0, half.y + 24.0)    # (downstream, south-east of it)
+	for q in spur:
+		if q.distance_to(wa) < da:
+			da = q.distance_to(wa)
+			a = q
+		if q.distance_to(wb) < db:
+			db = q.distance_to(wb)
+			b = q
+	var wx := c.x - half.x - 9.0
+	var ctl := PackedVector2Array([a,
+		c + Vector2(half.x * 0.35, -half.y - 20.0),
+		c + Vector2(-half.x * 0.35, -half.y - 15.0),
+		Vector2(wx + 2.0, c.y - half.y - 4.0),
+		Vector2(wx - 3.0, c.y - half.y * 0.45),
+		Vector2(wx + 1.0, c.y + 4.0),
+		Vector2(wx - 2.0, c.y + half.y * 0.5),
+		Vector2(wx + 4.0, c.y + half.y + 10.0),
+		c + Vector2(-half.x * 0.3, half.y + 20.0),
+		c + Vector2(half.x * 0.35, half.y + 16.0),
+		c + Vector2(half.x + 20.0, half.y + 21.0),
+		b])
+	return RoadGen._resample(RoadGen._chaikin(ctl, 3), 3.0)
 
 
 ## The village's hub-local centre.
@@ -36,8 +75,10 @@ static func village_centre(vid: String) -> Vector2:
 	return Vector2.ZERO
 
 
-## The dirt footpath to an area, hub-local: from just inside the village edge, gently winding, to the area's
-## edge (a rectangle's gate in its west side). `area` needs "at", "radius" (+ "rect").
+## The dirt footpath to an area, hub-local: it leaves the village's own road (the road point inside the village
+## nearest the area, so the path joins it), wanders gently, and ends at the area's edge (a rectangle's gate in
+## its west side). No ruler-straight run: the sideways drift is a few slow waves, tapering to nothing at both
+## ends so it meets the road and the gate square. `area` needs "at", "radius" (+ "rect").
 static func path_points(vid: String, area: Dictionary) -> PackedVector2Array:
 	var vc := village_centre(vid)
 	var c := vc + Vector2(float(area["at"][0]), float(area["at"][1]))
@@ -46,16 +87,37 @@ static func path_points(vid: String, area: Dictionary) -> PackedVector2Array:
 		end = c + Vector2(-rect_half(area).x, 8.0)
 	else:
 		end = c - (c - vc).normalized() * float(area["radius"]) * 0.85
-	var start := vc + (end - vc).normalized() * 76.0
-	var out := PackedVector2Array()
-	var n := maxi(int(start.distance_to(end) / 5.0), 3)
+	var start := vc + (end - vc).normalized() * 76.0   # (fallback: a bake without roads)
+	var bd := INF
+	for r in PrologueData.layout.get("roads", []):
+		for q: Vector2 in r["pts"]:
+			if q.distance_to(vc) < 95.0 and q.distance_to(end) < bd:
+				bd = q.distance_to(end)
+				start = q
 	var dir := (end - start).normalized()
 	var nrm := Vector2(-dir.y, dir.x)
-	var ph := float(hash(str(area["at"][0]) + vid)) * 0.001
+	var len := start.distance_to(end)
+	var n := maxi(int(len / 12.0), 3)
+	var h := absf(float(hash(str(area["id"]) + vid))) * 0.001
+	var ctl := PackedVector2Array()
 	for i in n + 1:
 		var t := float(i) / n
-		out.append(start.lerp(end, t) + nrm * sin(t * 7.0 + ph) * 3.0 * sin(t * PI))
-	return out
+		var side := (sin(t * 5.3 + h) * 0.6 + sin(t * 11.0 + h * 2.3) * 0.4) * minf(len * 0.07, 6.0)
+		ctl.append(start.lerp(end, t) + nrm * side * sin(t * PI))
+	return RoadGen._resample(RoadGen._chaikin(ctl, 3), 4.0)
+
+
+## The East Field's farm track, hub-local: from the gate (where the footpath ends), curving in and across the
+## north strip past the cart to the farmer's shack door. Gentle bends, no corners.
+static func farm_track(c: Vector2, half: Vector2) -> PackedVector2Array:
+	var ctl := PackedVector2Array([c + Vector2(-half.x, 8.0),
+		c + Vector2(-half.x + 9.0, -half.y * 0.15),
+		c + Vector2(-half.x * 0.62, -half.y * 0.5),
+		c + Vector2(-half.x * 0.25, -half.y * 0.7),
+		c + Vector2(half.x * 0.15, -half.y * 0.68),
+		c + Vector2(half.x * 0.45, -half.y * 0.66),
+		c + Vector2(half.x * 0.68, -half.y * 0.62)])
+	return RoadGen._resample(RoadGen._chaikin(ctl, 3), 2.5)
 
 
 ## Sparse path decorations: a fingerpost near the village end, a few stones, one fence bit at the end.

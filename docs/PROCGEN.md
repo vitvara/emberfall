@@ -73,6 +73,12 @@ for castles, Emilien et al. for villages):
   wander gently, bend round obstacles and the slope, widen and fray at junctions, and meet other paths at
   an angle, the way people's feet wear them. The same goes for water: a brook branches off a real river
   and drains back out (see the rivers in `PrologueGen.layout()`).
+  The East Field's brook follows this: `PrologueGen._spur_river()` adds a small wadeable spur river (`"spur": true`
+  in `layout["rivers"]`) from the mountain nearest Millbrook, down past the field and on to the sea; its meander is
+  swayed so no run is straight. `AreaDress.brook_points()` branches the brook off the spur upstream of the field,
+  round its north, west and south sides (the footpath crosses it on the plank bridge) and back into the spur
+  downstream. Footpaths (`AreaDress.path_points`) start on the nearest village road, wander in slow waves
+  and end at the area's gate; `AreaDress.farm_track` curves from the gate to the shack door.
 - Smooth the result (Chaikin or Catmull-Rom). **Carve** it into the terrain: level the road across its
   width, but keep the slope along it. Where the grade is above the cap inside the village, put in
   **stairs** (a stair mesh plus a terrace wall) instead of a ramp.

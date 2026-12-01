@@ -174,8 +174,49 @@ func build(world: HubWorld) -> void:
 		_pw = pr.size.x
 		_ph = pr.size.y
 		_snow(cimg, pr, w)
+		_blight(cimg, pr, w)
 	var origin := hub.global_position + Vector3(area_r.position.x, 0, area_r.position.y)
 	terrain.data.import_images([himg, cimg, null], origin, 0.0, 1.0)
+
+
+## Corrupted monster areas (WorldData.QUEST_SPAWNS "theme"): the ground itself is repainted (AreaDress.ground_tex)
+## in and a little beyond each area, with a soft edge, and no grass or flowers grow there.
+func _blight(cimg: Image, pr: Rect2i, w: int) -> void:
+	var keep := ~(Terrain3DUtil.enc_overlay(31) | Terrain3DUtil.enc_blend(255))
+	var n := FastNoiseLite.new()
+	n.seed = 5
+	n.frequency = 0.15
+	for vid in WorldData.QUEST_SPAWNS:
+		var vc := Vector2.ZERO
+		for v in PrologueData.layout.get("villages", []):
+			if String(v["id"]) == vid:
+				vc = v["centre"]
+		for area in WorldData.QUEST_SPAWNS[vid].get("areas", []):
+			var tex := AreaDress.ground_tex(String(area.get("theme", "")))
+			if tex < 0:
+				continue
+			var c: Vector2 = vc + Vector2(float(area["at"][0]), float(area["at"][1]))
+			var r := float(area["radius"]) * 1.5
+			var lo := Vector2i(((c - Vector2(r, r) * 1.5) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
+			var hi := Vector2i(((c + Vector2(r, r) * 1.5) - PrologueData.rect.position) / SPACING).clamp(Vector2i.ZERO, pr.size - Vector2i.ONE)
+			for py in range(lo.y, hi.y + 1):
+				for px in range(lo.x, hi.x + 1):
+					var x := PrologueData.rect.position.x + px * SPACING
+					var z := PrologueData.rect.position.y + py * SPACING
+					var d := Vector2(x, z).distance_to(c) + n.get_noise_2d(x, z) * r * 0.25
+					var a := 1.0 - smoothstep(r * 0.7, r * 1.25, d)
+					if a < 0.02:
+						continue
+					var bits := Terrain3DUtil.as_uint(cimg.get_pixel(pr.position.x + px, pr.position.y + py).r)
+					var top := Terrain3DUtil.get_overlay(bits) if Terrain3DUtil.get_blend(bits) > 127 else Terrain3DUtil.get_base(bits)
+					var base := top if top != tex else Terrain3DUtil.get_base(bits)
+					bits = (bits & ~Terrain3DUtil.enc_base(31) & keep) | Terrain3DUtil.enc_base(base) | Terrain3DUtil.enc_overlay(tex) \
+						| Terrain3DUtil.enc_blend(int(clampf(a * 1.4, 0.0, 1.0) * 255.0))
+					cimg.set_pixel(pr.position.x + px, pr.position.y + py, Color(Terrain3DUtil.as_float(bits), 0, 0, 1))
+					var ci := (py * _pw + px) * 2
+					if _pcover.size() > ci + 1:
+						_pcover[ci] *= 1.0 - smoothstep(0.1, 0.5, a)
+						_pcover[ci + 1] *= 1.0 - smoothstep(0.1, 0.5, a)
 
 
 ## Snow lying on the high mountains (PrologueData.SNOW_Y and up): the ground texture blends to snow

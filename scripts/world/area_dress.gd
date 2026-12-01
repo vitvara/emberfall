@@ -7,6 +7,14 @@ extends RefCounted
 static var _blob: GradientTexture2D
 
 
+## Terrain texture slot (WorldTerrain paints it under the area, grass and flowers removed) per theme.
+static func ground_tex(theme: String) -> int:
+	match theme:
+		"rotting_granary": return PrologueData.tex_id("mystic", "forest")
+		"blighted_field": return PrologueData.tex_id("hills", "dirt")
+	return -1
+
+
 ## `region` is the WorldRegion (local space), `c` the area's hub-local x/z, `pickups` the hub-local x/z of
 ## its quest pickups.
 static func dress(region: Node3D, theme: String, c: Vector2, rad: float, pickups: Array) -> void:
@@ -112,15 +120,13 @@ static func _plank(parent: Node3D, mat: Material, p: Vector3, size: Vector3, rot
 static func _granary(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vector2, rad: float) -> void:
 	var wood := _m(Color(0.36, 0.32, 0.25))
 	var wood_d := _m(Color(0.16, 0.15, 0.12))
-	var fungus := Models.mat(Color(0.55, 0.7, 0.48), 0.35)
+	var fungus := Models.mat(Color(0.36, 0.5, 0.3), 0.2)
 	var mould := _m(Color(0.07, 0.08, 0.06))
 	var sack := _m(Color(0.3, 0.3, 0.2))
 	var straw := _m(Color(0.42, 0.37, 0.2))
 	var bone := _m(Color(0.72, 0.7, 0.6))
 	var c3: Vector3 = g.call(c)
 	# ground: dead ring, green-grey sick tint, black nest floor
-	_tint(root, c3, rad * 1.7, Color(0.38, 0.4, 0.3), 0.85)
-	_tint(root, c3, rad * 1.1, Color(0.18, 0.2, 0.14), 0.8)
 	# the half-fallen barn, west of the nest
 	var barn := Node3D.new()
 	var bp: Vector3 = g.call(c + Vector2(-rad * 0.5, -rad * 0.2))
@@ -143,15 +149,21 @@ static func _granary(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: V
 	for i in 5:   # rafters sticking out
 		_plank(barn, wood_d, Vector3(-3.2 + i * 1.8, 3.2, -0.5), Vector3(0.18, 0.18, 4.8), Vector3(0.62, 0, 0))
 	# grey-green fungus: shelf blobs up the walls (flat wedge boxes) 
-	for i in 22:
+	for i in 60:
 		var wx := rng.randf_range(-3.8, 3.6)
 		var wy := rng.randf_range(0.3, 2.8)
-		fung_xf.append(_xf(Vector3(wx, wy, -2.78 + rng.randf() * 0.1), rng.randf() * TAU, Vector3(0, 0, 0), Vector3(rng.randf_range(0.5, 1.1), 0.3, 0.5)))
-	for i in 8:
-		fung_xf.append(_xf(Vector3(-4.1, rng.randf_range(0.3, 2.4), rng.randf_range(-2.2, 2.6)), rng.randf() * TAU, Vector3.ZERO, Vector3(0.5, 0.3, 0.9)))
+		fung_xf.append(_xf(Vector3(wx, wy, -2.78 + rng.randf() * 0.1), rng.randf() * TAU, Vector3(0, 0, 0), Vector3(rng.randf_range(0.9, 1.9), 0.9, 0.9)))
+	for i in 22:
+		fung_xf.append(_xf(Vector3(-4.1, rng.randf_range(0.3, 2.4), rng.randf_range(-2.2, 2.6)), rng.randf() * TAU, Vector3.ZERO, Vector3(0.9, 0.9, 1.6)))
 	var fung_mesh := Models.cyl(0.35, 0.5, 0.3)
 	fung_mesh.radial_segments = 6
 	_multi(barn, fung_mesh, fungus, fung_xf)
+	# bracket fungus clumps round the barn foot and the nest, and over the sacks
+	var gf: Array = []
+	for i in 70:
+		var fp := _spot(c + Vector2(-rad * 0.3, -rad * 0.1), rad * 0.9, rng, 0.0)
+		gf.append(_xf((g.call(fp) as Vector3) + Vector3(0, 0.12, 0), rng.randf() * TAU, Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), Vector3(0.55, 0.7, 0.55) * rng.randf_range(0.6, 1.5)))
+	_multi(root, fung_mesh, fungus, gf)
 	# split sacks, black with mould, spilling rotten grain
 	var sack_xf: Array = []
 	var spill_xf: Array = []
@@ -209,37 +221,52 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 	var mud := _m(Color(0.05, 0.05, 0.05), 0.4)
 	var nest_m := _m(Color(0.12, 0.1, 0.08))
 	var c3: Vector3 = g.call(c)
-	_tint(root, c3, rad * 1.8, Color(0.4, 0.4, 0.38), 0.9)   # cold, colourless
-	for i in 7:   # ash-grey dead patches
-		var s := _spot(c, rad * 1.1, rng, 0.2)
-		_tint(root, g.call(s), rng.randf_range(2.5, 4.5), Color(0.5, 0.5, 0.5), 0.8)
-	# black-mud boar wallows
+	# black-brown wet mud wallows: glossy pool with a raised lumpy rim
+	var wet := Models.mat(Color(0.05, 0.035, 0.03), 0.0, 0.12)
+	var lump := _m(Color(0.12, 0.08, 0.06), 0.85)
+	var lumps: Array = []
 	for i in 3:
-		var s2 := _spot(c, rad * 0.9, rng, 0.5)
+		var s2 := _spot(c, rad * 0.8, rng, 0.45)
 		var wp: Vector3 = g.call(s2)
-		_tint(root, wp, rng.randf_range(2.0, 2.8), Color(0.04, 0.04, 0.04), 1.0)
-		var rim := Models.part(root, Models.cyl(1.9, 2.1, 0.12), mud, wp + Vector3(0, 0.03, 0))
-		rim.scale = Vector3(1, 1, 0.75)
-	# withered cabbages: lots of small grey-brown heads (blocky, faceted), the pickups among them
-	var cab: Array = []
-	var cab2: Array = []
+		var wr := rng.randf_range(1.8, 2.6)
+		var yaw := rng.randf() * TAU
+		var pool := Models.part(root, Models.cyl(1.0, 1.0, 0.1), wet, wp + Vector3(0, 0.1, 0), Vector3(0, yaw, 0), Vector3(wr, 1, wr * 0.7))
+		pool.mesh = pool.mesh
+		for k in 14:
+			var an := TAU * k / 14.0
+			var ex := Vector3(cos(an) * wr, 0.0, sin(an) * wr * 0.7).rotated(Vector3.UP, yaw)
+			lumps.append(_xf(wp + ex * 1.05 + Vector3(0, 0.12, 0), yaw + an, Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), Vector3(0.7, 0.45, 0.6) * rng.randf_range(0.8, 1.4)))
+	_multi(root, Models.box(1.0, 0.5, 1.0), lump, lumps)
+	# withered cabbages in rows (the pickups among them): layered cupped leaf shells round a core
+	var cabm := Models.mat(Color(0.55, 0.55, 0.5), 0.0, 0.95)
+	cabm.rim_enabled = false
+	cabm.vertex_color_use_as_albedo = true
+	cabm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var closed: Array = []
+	var burst: Array = []
 	var spots: Array = []
 	for p in pickups:
 		spots.append(p)
-	for i in 34:
-		spots.append(_spot(c, rad * 0.85, rng, 0.0))
+	for k in range(-3, 4):
+		var rz := c.y + k * 2.5
+		var ix := -rad * 0.8
+		while ix < rad * 0.8:
+			var q := Vector2(c.x + ix + rng.randf_range(-0.2, 0.2), rz + rng.randf_range(-0.2, 0.2))
+			if q.distance_to(c) < rad * 0.95 and rng.randf() > 0.25:
+				spots.append(q)
+			ix += 1.7
 	for i in spots.size():
 		var cp: Vector3 = g.call(spots[i])
-		var t := _xf(cp + Vector3(0, 0.18, 0), rng.randf() * TAU, Vector3(rng.randf_range(-0.25, 0.25), 0, rng.randf_range(-0.25, 0.25)), Vector3(1, 0.7, 1) * rng.randf_range(0.7, 1.15))
-		(cab if i % 2 == 0 else cab2).append(t)
-	var head := Models.cyl(0.38, 0.28, 0.4)
-	head.radial_segments = 6
-	_multi(root, head, leaf, cab)
-	_multi(root, head, leaf_d, cab2)
+		var flop := rng.randf() < 0.18
+		var t := _xf(cp, rng.randf() * TAU, Vector3(rng.randf_range(-0.15, 0.15) + (0.6 if flop else 0.0), 0, rng.randf_range(-0.15, 0.15)), Vector3.ONE * rng.randf_range(0.9, 1.5))
+		(burst if i % 3 == 0 or flop else closed).append(t)
+	_multi(root, _cabbage_mesh(false, 11), cabm, closed)
+	_multi(root, _cabbage_mesh(true, 12), cabm, burst)
 	# torn leaning scarecrow
 	var sc := Node3D.new()
-	sc.position = g.call(c + Vector2(rad * 0.35, rad * 0.3))
-	sc.rotation = Vector3(0.0, 0.8, 0.28)
+	sc.position = g.call(c + Vector2(-rad * 0.55 + 3.0, -rad * 0.45 + 2.5))
+	sc.rotation = Vector3(0.0, 0.9, 0.3)
+	sc.scale = Vector3.ONE * 1.25
 	root.add_child(sc)
 	_plank(sc, dead_wood, Vector3(0, 1.3, 0), Vector3(0.14, 2.6, 0.14), Vector3.ZERO)
 	_plank(sc, dead_wood, Vector3(0, 1.9, 0), Vector3(2.0, 0.12, 0.12), Vector3(0, 0, 0.1))
@@ -277,3 +304,35 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 			_plank(fence, dead_wood, Vector3(fx + rad * 0.13, 0.9, 0), Vector3(rad * 0.26, 0.12, 0.08), Vector3(0, 0, rng.randf_range(-0.05, 0.05)))
 	_plank(fence, dead_wood, Vector3(-rad * 0.1, 0.12, 0.5), Vector3(2.0, 0.1, 0.1), Vector3(0, 0.4, 0.05))   # a rail on the ground
 	_motes(root, c3, rad, Color(0.7, 0.7, 0.72, 0.8), -0.15, 20, 0.05)   # ash falling
+
+
+## A cabbage: a core and layers of cupped, folded leaf shells (outer ones brown-grey with yellow edges,
+## inner ones grey-green); `open` = burst apart, flatter and wider.
+static func _cabbage_mesh(open: bool, seed_: int) -> ArrayMesh:
+	var r := RandomNumberGenerator.new()
+	r.seed = seed_
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var layers := [[6, 0.34, 0.5 if not open else 0.15, 0.3], [5, 0.3, 0.95 if not open else 0.5, 0.2], [3, 0.2, 1.25 if not open else 0.9, 0.1]]
+	for li in layers.size():
+		var L: Array = layers[li]
+		for k in int(L[0]):
+			var yaw: float = TAU * k / float(L[0]) + li * 0.5 + r.randf() * 0.3
+			var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -float(L[2]) - r.randf() * 0.2)
+			var tf := Transform3D(b, Vector3(0, 0.05 + float(L[3]), 0) + Basis(Vector3.UP, yaw) * Vector3(0, 0, 0.04))
+			var base := Color(0.16, 0.14, 0.1).lerp(Color(0.2, 0.22, 0.14), li / 2.0)
+			var edge := Color(0.4, 0.34, 0.1) if r.randf() < 0.5 else Color(0.12, 0.1, 0.07)
+			_leaf(st, tf, 0.42 - li * 0.08, 0.34 - li * 0.06, base * r.randf_range(0.85, 1.1), edge)
+	st.generate_normals()
+	return st.commit()
+
+
+static func _leaf(st: SurfaceTool, tf: Transform3D, ln: float, w: float, base: Color, edge: Color) -> void:
+	var pts := [Vector3(0, 0, 0), Vector3(-w * 0.5, ln * 0.18, ln * 0.45), Vector3(w * 0.5, ln * 0.18, ln * 0.45), Vector3(0, 0, ln * 0.5),
+		Vector3(-w * 0.3, ln * 0.3, ln * 0.92), Vector3(w * 0.3, ln * 0.3, ln * 0.92), Vector3(0, ln * 0.1, ln)]
+	var cols := [base, edge, edge, base, edge, edge, edge]
+	var tris := [[0, 1, 3], [0, 3, 2], [1, 4, 3], [3, 4, 6], [3, 6, 5], [2, 3, 5]]
+	for t in tris:
+		for i in t:
+			st.set_color(cols[i])
+			st.add_vertex(tf * (pts[i] as Vector3))

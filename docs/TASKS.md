@@ -30,9 +30,10 @@ B0 and B1 block **every** task below.
 
 | ID | Task | Model | Needs | Unblocks | Files | Done when |
 |---|---|---|---|---|---|---|
-| ☐ C0.1 | `Progression` formula module (§8 Phase 0) | S | B0, B1 | C0.2, C3.1 | new `scripts/data/progression.gd` | All functions in §8 P0 exist |
-| ☐ C0.2 | Check script: prints the tables, asserts level 20 = today's class stats | H | C0.1 | C1.1 | new `scripts/dev/progression_check.gd` | Tables match the doc; check passes |
-| ☐ C1.1 | `Unit.level` (default 20); `_compute_stats` uses `hero_stats` | S | C0.2 | C1.2, C1.3, C2.1 | `unit.gd` | Level 1 = 7% of today's stats; level 20 exact |
+| ☑ C0.1 | `Progression` formula module (§8 Phase 0) | S | B0, B1 | C0.2, C3.1 | new `scripts/data/progression.gd` | All functions in §8 P0 exist |
+| ☑ C0.2 | Check script: prints the tables, asserts level 20 = today's class stats | H | C0.1 | C1.1 | new `scripts/dev/progression_check.gd` | Tables match the doc; check passes |
+| ☑ C1.1 | `Unit.level` (default 20); `_compute_stats` uses `hero_stats` | S | C0.2 | C1.2, C1.3, C2.1 | `unit.gd` | Level 1 = 7% of today's stats; level 20 exact |
+| ☐ C1.1b | *(found in C1.1)* Character sheet (`hud.gd` `_sheet_text`) shows level-scaled stats, not raw `base_stats` | H | C1.1 | none | `hud.gd` | A level-1 sheet shows ~7% primaries and the level |
 | ☐ C1.2 | Scale flat `base` in `Unit.roll()` and absorbs by `P(level)` | S | C1.1 | C1.4, C2.5 | `unit.gd` | A level-1 auto attack does 7% of today's |
 | ☐ C1.3 | XP, level up (heal, banner), save level/XP in `client.cfg` | S | C1.1 | C2.4, C5.1, C5.2, Q1.3 | new `scripts/core/hero_progress.gd`, `main.gd`, `hud.gd` | Kill → XP → level up → restart keeps the level |
 | ☐ C1.4 | **Gate:** raid regression check (offline practice plays as before) | S | C1.2 | C2.1 | none (run and compare) | Same damage numbers in the raid as before C1.1 |
@@ -47,13 +48,14 @@ B0 and B1 block **every** task below.
 
 | ID | Task | Model | Needs | Unblocks | Files | Done when |
 |---|---|---|---|---|---|---|
-| ☐ C3.1 | Items get `armor_type` and default `ilvl`; `Progression.item_stats` | S | C0.1 | C3.2, D1 | `items.gd`, `progression.gd` | Every item reports stats from the formula |
-| ☐ C3.2 | Item instances `"id@ilvl:rarity"` in the bag; old saves still load | S | C3.1 | C3.3, C3.4, C4.1, O1 | `wardrobe.gd` | An old `client.cfg` loads unchanged |
+| ☑ C3.1 | Items get `armor_type` and default `ilvl`; `Progression.item_stats` | S | C0.1 | C3.2, D1 | `items.gd`, `progression.gd` | Every item reports stats from the formula |
+| ☑ C3.2 | Item instances `"id@ilvl:rarity"` in the bag; old saves still load | S | C3.1 | C3.3, C3.4, C4.1, O1 | `wardrobe.gd` | An old `client.cfg` loads unchanged |
+| ☐ C3.2b | *(found in C3.2)* Item slots and tooltips read instances (`Wardrobe.base_id`/`parse`): icon, rarity colour, ilvl | S | C3.2 | C4.1 | `item_slot.gd`, `inventory_ui.gd` | `"ranger_top@9:epic"` shows icon, epic colour, ilvl 9 |
 | ☐ C3.3 | Equip/unequip → `Unit.refresh_gear()` | S | C3.2, C1.1 *(and after C2.3, same file)* | C3.5, C3.6, C5.1 | `unit.gd`, `wardrobe.gd` | Wearing Emberguard raises armour by the formula |
 | ☐ C3.4 | Who can wear what (plate / leather / cloth) + greyed-out items | H | C3.2 | none | `wardrobe.gd`, `inventory_ui.gd` | A cloth class can't equip plate |
 | ☐ C3.5 | Tooltips: ilvl, armour, stats, green/red compared with what's worn | S | C3.3 | MS2 | `item_slot.gd`, `inventory_ui.gd` | Tooltip numbers match the formula |
 | ☐ C3.6 | **Weapon slot** (W = 1.5): today there is none, weapons come with the class | S | C3.3 | A7.3 | `wardrobe.gd`, `items.gd`, `hero_rig.gd` | A weapon item changes stats and the held model |
-| ☐ C4.1 | Loot roll (§4 Loot) + zone item pool (existing items until D1) | S | C2.6, C2.2, C3.2 | C4.2, C4.3 | new `scripts/core/loot.gd` | A level-5 elite drops a level-6 piece |
+| ☐ C4.1 | Loot roll (§4 Loot) + zone item pool (existing items until D1) | S | C2.6, C2.2, C3.2, C3.2b | C4.2, C4.3 | new `scripts/core/loot.gd` | A level-5 elite drops a level-6 piece |
 | ☐ C4.2 | Loot sparkle on the corpse, pick up with F, bag full = stays | S | C4.1 | MS2, MS3 | `world_region.gd` + regions, HUD | Pick-up lands in the bag and is saved |
 | ☐ C4.3 | Quest rewards are item instances | S | C4.1, Q1.1 | MS3 | `quest_log.gd` | A quest hands over a rolled item |
 | ☐ C5.1 | Character window (C): level, XP, stats, gear score, effective level | S | C3.3, C1.3 | MS2 | new `scripts/ui/character_ui.gd` | Numbers match `Progression` |
@@ -63,7 +65,7 @@ B0 and B1 block **every** task below.
 
 | ID | Task | Model | Needs | Unblocks | Files | Done when |
 |---|---|---|---|---|---|---|
-| ☐ Q1.1 | `QuestLog` v2: several quests per village; steps talk / kill / collect / escort / sneak / cutscene; save progress | S | B0 | Q1.2, Q1.3, C4.3, Q2.1 | `quest_log.gd`, `world_data.gd` | A test chain with every step type plays and saves |
+| ☑ Q1.1 | `QuestLog` v2: several quests per village; steps talk / kill / collect / escort / sneak / cutscene; save progress | S | B0 | Q1.2, Q1.3, C4.3, Q2.1 | `quest_log.gd`, `world_data.gd` | A test chain with every step type plays and saves |
 | ☐ Q1.2 | NPC placement: named NPCs at spots in each prologue village | S | Q1.1 | Q2.1 | `prologue_world.gd` | NPCs stand in the village and can be talked to |
 | ☐ Q1.3 | Quest XP (§8 P1: 25% of a level per main quest) | H | Q1.1, C1.3 | MS3 | `quest_log.gd` | Finishing a quest gives the XP |
 | ☐ Q2.1 | Millbrook: 5 quests, NPC data and dialogue from `STORY.md` | S | Q1.1, Q1.2 | MS3 | `world_data.gd` | The Millbrook chain plays start to end |
@@ -75,7 +77,7 @@ B0 and B1 block **every** task below.
 
 | ID | Task | Model | Needs | Unblocks | Files | Done when |
 |---|---|---|---|---|---|---|
-| ☐ D1 | Gear set entries per tier (§5), stand-in looks until the art lands | H | C3.1 | D1b, C4.1 pool | `items.gd` | Every Prologue tier has its pieces |
+| ☑ D1 | Gear set entries per tier (§5), stand-in looks until the art lands | H | C3.1 | D1b, C4.1 pool | `items.gd` | Every Prologue tier has its pieces |
 | ☐ D1b | Swap stand-in looks for the real gear art | H | D1, A6.x | MS3–MS6 | `items.gd` | Each piece shows its own look |
 | ☐ D2 | Monster roster data (§6): level, rank, archetype | H | C2.6, C2.2 | D3 | `world_data.gd` | Every Prologue monster has an entry |
 | ☐ D3 | Spawns per village in the prologue world (stand-in models allowed) | S | D2, A1.7 | MS3 | `prologue_world.gd` | Monsters stand where the quests need them |

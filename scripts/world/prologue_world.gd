@@ -30,7 +30,25 @@ var _props_task := -1         # WorkerThreadPool task placing the wild and the r
 var _props: Array = []        # its output: [wild items, way items]
 var _groups: Array = []       # [key, [Transform3D]] still to build (a few hundred a frame: no hitch)
 var _wild_node: Node3D
+var npcs := {}                # npc id -> Unit (the named people of the villages)
 var shrines: Array = []       # hub-local Vector2 of each wayside shrine (WorldMap marks them)
+## Named people per village id: [npc id, name, OutfitDye role, idle clip, ring angle (deg), ring distance from the square's centre].
+const PEOPLE := {
+	# The village cast from docs/STORY.md ("People and how they are linked"): [id, name, look role, idle clip,
+	# ring angle (deg), ring distance (m)]. Ids are what QuestLog "talk" steps name; "elder" is Marta.
+	"millbrook": [["elder", "Elder Marta Greaves", "elder", "Idle_Talking", 200.0, 6.0],
+		["hal", "Hal Brannock", "farmer", "Idle", 110.0, 9.0], ["elsie", "Elsie Brannock", "villager", "Idle_Talking", 140.0, 8.0],
+		["odo", "Odo Pike", "farmer", "Idle_FoldArms", 290.0, 8.0], ["nan", "Old Nan Hollis", "elder", "Idle", 30.0, 10.0],
+		["tobin", "Tobin Ashby", "villager", "Idle", 330.0, 7.0]],
+	"hollowmere": [["brenna", "Headwoman Brenna Flint", "elder", "Idle_FoldArms", 200.0, 6.0],
+		["lissa", "Lissa Flint", "villager", "Idle_Talking", 120.0, 8.0], ["bram", "Bram Cotter", "farmer", "Idle", 30.0, 10.0],
+		["agna", "Mother Agna Cotter", "priest", "Idle_Talking", 300.0, 8.0]],
+	"emberleaf": [["rosalind", "Rosalind Thorne", "merchant", "Idle_Talking", 200.0, 6.0],
+		["pruett", "Guildmaster Aldous Pruett", "noble", "Idle_FoldArms", 100.0, 8.0], ["fenn", "Fenn Pruett", "villager", "Idle", 130.0, 9.0],
+		["mags", "Mags the Cooper", "merchant", "Idle", 300.0, 9.0]],
+	"glimmerwood": [["seraphine", "Keeper Seraphine Vale", "priest", "Idle_Talking", 200.0, 6.0],
+		["ilyra", "Ilyra Vale", "hunter", "Idle_FoldArms", 120.0, 8.0], ["wick", "Old Wick the Lamplighter", "villager", "Idle", 320.0, 9.0]],
+}
 const WILD_PATCH := 128.0
 const GROUPS_PER_FRAME := 200
 ## Visibility of the scattered pieces: small plants go first, rocks and roadside pieces carry further
@@ -193,7 +211,73 @@ func _finish_village(k: int, patches: Array) -> void:
 		placed[key].append(Transform3D(Basis(Vector3.UP, float(e[2])), Vector3(at.x, float(e[3]) - 0.03, at.y)))
 	_kit_mmis(node, placed, city)
 	_decor_lights(node, v)
+	_village_people(v)
 	print("[world] %s built (%d patches, %d ms on the main thread)" % [v["name"], patches.size(), Time.get_ticks_msec() - t0])
+
+
+## A quest NPC (or null). (Same name as PlaceRegion.npc.)
+func npc(npc_id: String) -> Unit:
+	return npcs.get(npc_id)
+
+
+## The village's named people (PEOPLE), each on free ground near the square (outside every house, decoration
+## and other person), facing the square's centre.
+func _village_people(v: Dictionary) -> void:
+	var c: Vector2 = v["centre"]
+	var taken: Array = []
+	for e in PEOPLE.get(String(v["id"]), []):
+		var spot := _free_spot(v, c, deg_to_rad(float(e[4])), float(e[5]), taken)
+		taken.append(spot)
+		var u := Unit.new()
+		u.world = world
+		var rig := MobRig.new().build(_person_look(String(e[1]), String(e[2])))
+		rig.idle_clip = String(e[3])
+		world.add_child(u)
+		u.setup_mob(String(e[1]), 500.0, 0.0, 0.5, rig, 2.25, 1.2)
+		u.team = "npc"
+		u.role = "npc"
+		u.untargetable = true
+		u.nameplate.modulate = UITheme.GOLD
+		u.position = Vector3(spot.x, PrologueData.walk_y(spot.x, spot.y), spot.y)
+		u.rotation.y = atan2(-(c.x - spot.x), -(c.y - spot.y)) + PI
+		world._block(spot.x, spot.y, 0.5)
+		npcs[String(e[0])] = u
+
+
+func _person_look(nm: String, role: String) -> Dictionary:
+	if not CharModel.dressed_available():
+		return {"race": "Elf_Male", "outfit": "Peasant", "opts": {"tint": Color(0.55, 0.5, 0.72),
+			"cloth_tex": "T_Peasant_2_BaseColor.png"}}
+	return OutfitDye.npc(role if OutfitDye.ROLES.has(role) else "villager", hash(nm))
+
+
+## The first point on the ring (angle, distance), widening the ring and turning round, that is clear of the
+## village's houses (their footprint plus 2 m), decorations and the people already placed.
+func _free_spot(v: Dictionary, c: Vector2, ang: float, dist: float, taken: Array) -> Vector2:
+	for ring in 8:
+		for k in 24:
+			var a := ang + TAU * k / 24.0
+			var q := c + Vector2(cos(a), sin(a)) * (dist + ring * 1.5)
+			if _spot_clear(v, q, taken):
+				return q
+	return c + Vector2(cos(ang), sin(ang)) * dist
+
+
+func _spot_clear(v: Dictionary, q: Vector2, taken: Array) -> bool:
+	for b in v["buildings"]:
+		var yaw := float(b.get("yaw", 0.0))
+		var rel: Vector2 = q - (b["at"] as Vector2)
+		var lx := rel.x * cos(yaw) - rel.y * sin(yaw)
+		var lz := rel.x * sin(yaw) + rel.y * cos(yaw)
+		if absf(lx) < float(b["w"]) * 0.5 + 2.0 and absf(lz) < float(b["d"]) * 0.5 + 2.0:
+			return false
+	for e in v.get("decor", []):
+		if (e[1] as Vector2).distance_to(q) < 1.5:
+			return false
+	for t in taken:
+		if (t as Vector2).distance_to(q) < 3.0:
+			return false
+	return PrologueData.walkable(q.x, q.y)
 
 
 ## The wild and the roadside pieces: MultiMeshes per piece, palette and 96 m patch (drawn to WILD_NEAR /

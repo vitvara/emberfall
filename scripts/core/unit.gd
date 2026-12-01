@@ -12,6 +12,7 @@ var nameplate: Label3D
 # Identity
 var unit_name := ""
 var class_id := ""
+var level := 20            # hero level (Progression): stats scale by P(level); 20 = today's class line
 var role := ""
 var team := "party"
 var is_player := false
@@ -134,7 +135,9 @@ func setup_mob(display_name: String, hp_value: float, armor_value: float, body_r
 
 
 func _compute_stats() -> void:
-	var s := base_stats
+	# Level 20 is the class line as it is. Gear is not wired yet, so the hero is taken as wearing a full
+	# on-level rare set: that is exactly Progression.reference_stats (= hero_stats with that set).
+	var s: Dictionary = Progression.reference_stats(class_id, level) if class_id != "" else base_stats
 	max_hp_base = 200.0 + float(s["sta"]) * 10.0
 	attack_power = float(s["str"]) * 2.0 + float(s["agi"])
 	spell_power = float(s["int"])

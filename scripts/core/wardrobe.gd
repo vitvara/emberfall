@@ -12,8 +12,8 @@ const SLOTS := ["head", "shoulders", "chest", "hands", "waist", "legs", "feet"]
 const BAG_SIZE := 30
 const CFG := "user://client.cfg"
 
-static var bag: Array = []          # BAG_SIZE item ids ("" = empty)
-static var worn := {}               # slot -> item id
+static var bag: Array = []          # BAG_SIZE item instances ("" = empty): "id" or "id@ilvl:rarity"
+static var worn := {}               # slot -> item instance
 static var body := "Male"           # the dressed hero's body: "Male" | "Female"
 static var _loaded := false
 static var hero := ""               # whose wardrobe ("" = a shared one: dev scenes)
@@ -23,6 +23,68 @@ static var got_waist := false       # (the one-time belt hand-out)
 static var got_head := false        # (the one-time helm hand-out)
 static var got_hood := false        # (the one-time hood hand-out: the cloth classes' head pieces came after the helms)
 static var no_save := false         # (dev flags: try pieces on without touching the saved bag)
+
+
+## ---- Item instances: "<id>@<ilvl>:<rarity>" (e.g. "ranger_top@4:uncommon"). A plain "<id>" (old saves) is the
+## template's own ilvl and rarity. Either part may be left out: "id@4" or "id@:rare".
+
+## The template id of an instance ("ranger_top@4:uncommon" -> "ranger_top"; a plain id comes back as it is).
+static func base_id(inst: String) -> String:
+	var at := inst.find("@")
+	return inst if at < 0 else inst.substr(0, at)
+
+
+## An instance as {"id", "ilvl", "rarity"}, defaults filled from the template (unknown item: ilvl 0, rarity "common").
+static func parse(inst: String) -> Dictionary:
+	var id := base_id(inst)
+	var ilvl: int = Items.ilvl_of(id) if Items.has(id) else 0
+	var rarity := String(Items.get_item(id).get("rarity", "common")) if Items.has(id) else "common"
+	var at := inst.find("@")
+	if at >= 0:
+		var rest := inst.substr(at + 1)
+		var colon := rest.find(":")
+		var il := rest if colon < 0 else rest.substr(0, colon)
+		if il.is_valid_int():
+			ilvl = il.to_int()
+		if colon >= 0 and rest.substr(colon + 1) != "":
+			rarity = rest.substr(colon + 1)
+	return {"id": id, "ilvl": ilvl, "rarity": rarity}
+
+
+## The string for an instance. A template-default item comes out as the plain id (so old and new saves agree).
+static func make(id: String, ilvl: int, rarity: String) -> String:
+	if not Items.has(id):
+		return id
+	var t := Items.get_item(id)
+	if ilvl == Items.ilvl_of(id) and rarity == String(t.get("rarity", "common")):
+		return id
+	return "%s@%d:%s" % [id, ilvl, rarity]
+
+
+## Whether the bag/worn entry is a real item (not empty, template known).
+static func valid(inst) -> bool:
+	return Items.has(base_id(String(inst)))
+
+
+## Index of the first bag entry of this template (any ilvl/rarity), -1 if none.
+static func find_base(id: String) -> int:
+	for i in bag.size():
+		if String(bag[i]) != "" and base_id(String(bag[i])) == id:
+			return i
+	return -1
+
+
+## Whether the hero wears any instance of this template.
+static func owns_worn(id: String) -> bool:
+	for v in worn.values():
+		if base_id(String(v)) == id:
+			return true
+	return false
+
+
+## Whether the hero holds (bag or worn) any instance of this template.
+static func owns(id: String) -> bool:
+	return find_base(id) >= 0 or owns_worn(id)
 
 
 ## Switch to this hero's wardrobe (when they enter the world).
@@ -52,12 +114,12 @@ static func ensure_loaded() -> void:
 	if not cf.has_section(sec):         # (a new hero: the class's starter outfit on, the rest in the bag)
 		var st := Races.starter(hero_class)
 		worn = st.duplicate()
-		bag = Items.ITEMS.keys().filter(func(id): return not worn.values().has(id))
+		bag = Items.ITEMS.keys().filter(func(id): return not owns_worn(id))
 	for id in worn.values():            # (an item from an older save that no longer exists)
-		if not Items.has(String(id)):
+		if not valid(id):
 			worn.clear()
 			break
-	bag = bag.filter(func(id): return String(id) == "" or Items.has(String(id)))
+	bag = bag.filter(func(id): return String(id) == "" or valid(id))
 	bag.resize(BAG_SIZE)
 	for i in BAG_SIZE:
 		if bag[i] == null:
@@ -68,7 +130,7 @@ static func ensure_loaded() -> void:
 		var sh := String(Races.starter(hero_class).get("shoulders", ""))
 		if sh != "":
 			worn["shoulders"] = sh
-			var bi := bag.find(sh)
+			var bi := find_base(sh)
 			if bi >= 0:
 				bag[bi] = ""
 	got_shoulders = true
@@ -78,7 +140,7 @@ static func ensure_loaded() -> void:
 		var wb := String(Races.starter(hero_class).get("waist", ""))
 		if wb != "":
 			worn["waist"] = wb
-			var bi := bag.find(wb)
+			var bi := find_base(wb)
 			if bi >= 0:
 				bag[bi] = ""
 	got_waist = true
@@ -88,7 +150,7 @@ static func ensure_loaded() -> void:
 		var hb := String(Races.starter(hero_class).get("head", ""))
 		if hb != "":
 			worn["head"] = hb
-			var bi := bag.find(hb)
+			var bi := find_base(hb)
 			if bi >= 0:
 				bag[bi] = ""
 	got_head = true
@@ -98,14 +160,14 @@ static func ensure_loaded() -> void:
 		var hd := String(Races.starter(hero_class).get("head", ""))
 		if hd != "" and String(Items.get_item(hd).get("mesh", "")) == "hood":
 			worn["head"] = hd
-			var bi := bag.find(hd)
+			var bi := find_base(hd)
 			if bi >= 0:
 				bag[bi] = ""
 	got_hood = true
 	save()
 	# (no loot yet: every hero owns every item; pieces added since this bag was saved arrive in free slots)
 	for id in Items.ITEMS.keys():
-		if not bag.has(id) and not worn.values().has(id):
+		if not owns(id):
 			var i := bag.find("")
 			if i >= 0:
 				bag[i] = id
@@ -130,7 +192,7 @@ static func save() -> void:
 static func equip(i: int) -> bool:
 	ensure_loaded()
 	var id := String(bag[i])
-	var slot := Items.slot_of(id)
+	var slot := Items.slot_of(base_id(id))
 	if slot == "":
 		return false
 	bag[i] = String(worn.get(slot, ""))
@@ -180,7 +242,7 @@ static func dressed() -> bool:
 
 static func look() -> Dictionary:
 	ensure_loaded()
-	return {"body": body, "chest": String(worn.get("chest", "")), "legs": String(worn.get("legs", "")),
-		"feet": String(worn.get("feet", "")), "hands": String(worn.get("hands", "")),
-		"shoulders": String(worn.get("shoulders", "")), "waist": String(worn.get("waist", "")),
-		"head": String(worn.get("head", ""))}
+	var d := {"body": body}
+	for slot in ["chest", "legs", "feet", "hands", "shoulders", "waist", "head"]:
+		d[slot] = base_id(String(worn.get(slot, "")))     # (the look needs the template id, not the instance)
+	return d

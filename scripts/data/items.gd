@@ -151,6 +151,150 @@ const ITEMS := {
 		"tex": "cloth/acolyte_%s_legs", "type": "Cloth", "armor_type": "cloth", "ilvl": 2,
 		"desc": "Plain grey-brown wool trousers.",
 		"icon": {"shape": "trousers", "main": Color(0.44, 0.4, 0.36), "second": Color(0.32, 0.29, 0.26), "trim": Color(0.52, 0.48, 0.43)}},
+	# Farmhand tier (Millbrook, levels 1-3): ilvl 2, common
+	# stand-in look (D1b): acolyte_top
+	"farmhand_top": {"name": "Farmhand's Smock", "slot": "chest", "rarity": "common",
+		"tex": "cloth/acolyte_%s_top", "type": "Cloth", "armor_type": "cloth", "ilvl": 2,
+		"desc": "Plain undyed wool smock cut for field work.",
+		"icon": {"shape": "vestment", "main": Color(0.88, 0.84, 0.74), "second": Color(0.68, 0.12, 0.14), "trim": Color(0.92, 0.7, 0.32)}},
+	# stand-in look (D1b): acolyte_legs
+	"farmhand_legs": {"name": "Farmhand's Trousers", "slot": "legs", "rarity": "common",
+		"tex": "cloth/acolyte_%s_legs", "type": "Cloth", "armor_type": "cloth", "ilvl": 2,
+		"desc": "Plain grey-brown wool trousers, patched at the knee.",
+		"icon": {"shape": "trousers", "main": Color(0.44, 0.4, 0.36), "second": Color(0.32, 0.29, 0.26), "trim": Color(0.52, 0.48, 0.43)}},
+	# stand-in look (D1b): ranger_hood
+	"farmhand_head": {"name": "Farmhand's Cap", "slot": "head", "rarity": "common",
+		"tex": "hood/ranger", "mesh": "hood", "type": "Cloth", "armor_type": "cloth", "ilvl": 2,
+		"desc": "A plain wool cap pulled low against the rain.",
+		"icon": {"shape": "hood", "main": Color(0.2, 0.34, 0.14), "second": Color(0.42, 0.26, 0.13), "trim": Color(0.85, 0.78, 0.6)}},
+	# stand-in look (D1b): acolyte_belt
+	"farmhand_waist": {"name": "Farmhand's Belt", "slot": "waist", "rarity": "common",
+		"tex": "belt/acolyte", "mesh": "belt", "type": "Leather", "armor_type": "leather", "ilvl": 2,
+		"desc": "A worn leather belt with a plain iron buckle.",
+		"icon": {"shape": "belt", "main": Color(0.62, 0.1, 0.12), "second": Color(0.92, 0.7, 0.32), "trim": Color(0.74, 0.64, 0.48)}},
+	# stand-in look (D1b): acolyte_boots
+	"farmhand_feet": {"name": "Farmhand's Boots", "slot": "feet", "rarity": "common",
+		"tex": "boots/acolyte", "mesh": "boots", "type": "Leather", "armor_type": "leather", "ilvl": 2,
+		"desc": "Scuffed brown leather boots laced to the shin.",
+		"icon": {"shape": "boots", "main": Color(0.74, 0.64, 0.48), "second": Color(0.62, 0.1, 0.12), "trim": Color(0.62, 0.1, 0.12)}},
+	# stand-in look (D1b): acolyte_gloves
+	"farmhand_hands": {"name": "Farmhand's Gloves", "slot": "hands", "rarity": "common",
+		"tex": "gloves/acolyte", "mesh": "gloves", "type": "Leather", "armor_type": "leather", "ilvl": 2,
+		"desc": "Thick leather gloves for hauling sacks.",
+		"icon": {"shape": "gloves", "main": Color(0.62, 0.1, 0.12), "second": Color(0.92, 0.7, 0.32), "trim": Color(0.74, 0.64, 0.48)}},
+	# stand-in look (D1b): acolyte_pauldrons
+	"farmhand_shoulders": {"name": "Farmhand's Shoulderpads", "slot": "shoulders", "rarity": "common",
+		"tex": "pauldrons/acolyte", "mesh": "pauldrons", "type": "Leather", "armor_type": "leather", "ilvl": 2,
+		"desc": "Leather pads stitched over a hessian lining.",
+		"icon": {"shape": "pauldrons", "main": Color(0.62, 0.1, 0.12), "second": Color(0.92, 0.7, 0.32), "trim": Color(0.74, 0.64, 0.48)}},
+	# Shepherd's Wool tier (Hollowmere, levels 3-5): ilvl 4, uncommon
+	# stand-in look (D1b): ranger_top
+	"shepherd_top": {"name": "Shepherd's Wool Smock", "slot": "chest", "rarity": "uncommon",
+		"tex": "cloth/ranger_%s_top", "type": "Cloth", "armor_type": "cloth", "ilvl": 4,
+		"desc": "Thick undyed wool smock, sheep-grease scented.",
+		"icon": {"shape": "tunic", "main": Color(0.24, 0.42, 0.18), "second": Color(0.8, 0.74, 0.6), "trim": Color(0.45, 0.29, 0.16)}},
+	# stand-in look (D1b): ranger_legs
+	"shepherd_legs": {"name": "Shepherd's Wool Breeches", "slot": "legs", "rarity": "uncommon",
+		"tex": "cloth/ranger_%s_legs", "type": "Cloth", "armor_type": "cloth", "ilvl": 4,
+		"desc": "Heavy wool breeches, the shins bound in wraps.",
+		"icon": {"shape": "wraps", "main": Color(0.4, 0.27, 0.16), "second": Color(0.76, 0.68, 0.52), "trim": Color(0.3, 0.2, 0.12)}},
+	# stand-in look (D1b): ranger_hood
+	"shepherd_head": {"name": "Shepherd's Wool Hood", "slot": "head", "rarity": "uncommon",
+		"tex": "hood/ranger", "mesh": "hood", "type": "Cloth", "armor_type": "cloth", "ilvl": 4,
+		"desc": "A wool hood with a leather-bound edge.",
+		"icon": {"shape": "hood", "main": Color(0.2, 0.34, 0.14), "second": Color(0.42, 0.26, 0.13), "trim": Color(0.85, 0.78, 0.6)}},
+	# stand-in look (D1b): ranger_belt
+	"shepherd_waist": {"name": "Shepherd's Wool Girdle", "slot": "waist", "rarity": "uncommon",
+		"tex": "belt/ranger", "mesh": "belt", "type": "Cloth", "armor_type": "cloth", "ilvl": 4,
+		"desc": "A knotted wool girdle with a horn toggle.",
+		"icon": {"shape": "belt", "main": Color(0.42, 0.26, 0.13), "second": Color(0.3, 0.46, 0.22), "trim": Color(0.78, 0.68, 0.48)}},
+	# stand-in look (D1b): ranger_boots
+	"shepherd_feet": {"name": "Shepherd's Wool Boots", "slot": "feet", "rarity": "uncommon",
+		"tex": "boots/ranger", "mesh": "boots", "type": "Cloth", "armor_type": "cloth", "ilvl": 4,
+		"desc": "Felt-lined boots with a suede cuff.",
+		"icon": {"shape": "boots", "main": Color(0.42, 0.26, 0.13), "second": Color(0.62, 0.46, 0.3), "trim": Color(0.78, 0.68, 0.48)}},
+	# stand-in look (D1b): ranger_gloves
+	"shepherd_hands": {"name": "Shepherd's Wool Mitts", "slot": "hands", "rarity": "uncommon",
+		"tex": "gloves/ranger", "mesh": "gloves", "type": "Cloth", "armor_type": "cloth", "ilvl": 4,
+		"desc": "Fingerless wool mitts over leather palms.",
+		"icon": {"shape": "gloves", "main": Color(0.42, 0.26, 0.13), "second": Color(0.3, 0.46, 0.22), "trim": Color(0.78, 0.68, 0.48)}},
+	# stand-in look (D1b): ranger_pauldrons
+	"shepherd_shoulders": {"name": "Shepherd's Shoulderwraps", "slot": "shoulders", "rarity": "uncommon",
+		"tex": "pauldrons/ranger", "mesh": "pauldrons", "type": "Cloth", "armor_type": "cloth", "ilvl": 4,
+		"desc": "Wool shoulder wraps bound with cord.",
+		"icon": {"shape": "pauldrons", "main": Color(0.42, 0.26, 0.13), "second": Color(0.3, 0.46, 0.22), "trim": Color(0.78, 0.68, 0.48)}},
+	# Orchard Hand tier (Emberleaf, levels 5-7): ilvl 6, uncommon, leather
+	# stand-in look (D1b): ranger_top
+	"orchard_top": {"name": "Orchard Hand's Jerkin", "slot": "chest", "rarity": "uncommon",
+		"tex": "cloth/ranger_%s_top", "type": "Leather", "armor_type": "leather", "ilvl": 6,
+		"desc": "A cropped leather jerkin stained with apple juice.",
+		"icon": {"shape": "tunic", "main": Color(0.24, 0.42, 0.18), "second": Color(0.8, 0.74, 0.6), "trim": Color(0.45, 0.29, 0.16)}},
+	# stand-in look (D1b): ranger_legs
+	"orchard_legs": {"name": "Orchard Hand's Breeches", "slot": "legs", "rarity": "uncommon",
+		"tex": "cloth/ranger_%s_legs", "type": "Leather", "armor_type": "leather", "ilvl": 6,
+		"desc": "Leather breeches with wrapped shins.",
+		"icon": {"shape": "wraps", "main": Color(0.4, 0.27, 0.16), "second": Color(0.76, 0.68, 0.52), "trim": Color(0.3, 0.2, 0.12)}},
+	# stand-in look (D1b): ranger_hood
+	"orchard_head": {"name": "Orchard Hand's Cap", "slot": "head", "rarity": "uncommon",
+		"tex": "hood/ranger", "mesh": "hood", "type": "Leather", "armor_type": "leather", "ilvl": 6,
+		"desc": "A leather cap with a wide brim for the sun.",
+		"icon": {"shape": "hood", "main": Color(0.2, 0.34, 0.14), "second": Color(0.42, 0.26, 0.13), "trim": Color(0.85, 0.78, 0.6)}},
+	# stand-in look (D1b): ranger_belt
+	"orchard_waist": {"name": "Orchard Hand's Belt", "slot": "waist", "rarity": "uncommon",
+		"tex": "belt/ranger", "mesh": "belt", "type": "Leather", "armor_type": "leather", "ilvl": 6,
+		"desc": "A broad leather belt holding a pruning knife.",
+		"icon": {"shape": "belt", "main": Color(0.42, 0.26, 0.13), "second": Color(0.3, 0.46, 0.22), "trim": Color(0.78, 0.68, 0.48)}},
+	# stand-in look (D1b): ranger_boots
+	"orchard_feet": {"name": "Orchard Hand's Boots", "slot": "feet", "rarity": "uncommon",
+		"tex": "boots/ranger", "mesh": "boots", "type": "Leather", "armor_type": "leather", "ilvl": 6,
+		"desc": "Brown leather boots, dusty from the orchard rows.",
+		"icon": {"shape": "boots", "main": Color(0.42, 0.26, 0.13), "second": Color(0.62, 0.46, 0.3), "trim": Color(0.78, 0.68, 0.48)}},
+	# stand-in look (D1b): ranger_gloves
+	"orchard_hands": {"name": "Orchard Hand's Gloves", "slot": "hands", "rarity": "uncommon",
+		"tex": "gloves/ranger", "mesh": "gloves", "type": "Leather", "armor_type": "leather", "ilvl": 6,
+		"desc": "Leather gloves with cut-off fingertips for picking.",
+		"icon": {"shape": "gloves", "main": Color(0.42, 0.26, 0.13), "second": Color(0.3, 0.46, 0.22), "trim": Color(0.78, 0.68, 0.48)}},
+	# stand-in look (D1b): ranger_pauldrons
+	"orchard_shoulders": {"name": "Orchard Hand's Shoulderguards", "slot": "shoulders", "rarity": "uncommon",
+		"tex": "pauldrons/ranger", "mesh": "pauldrons", "type": "Leather", "armor_type": "leather", "ilvl": 6,
+		"desc": "Leather shoulder guards with a bronze boss.",
+		"icon": {"shape": "pauldrons", "main": Color(0.42, 0.26, 0.13), "second": Color(0.3, 0.46, 0.22), "trim": Color(0.78, 0.68, 0.48)}},
+	# Moonward tier (Glimmerwood, levels 7-9): ilvl 8, rare, cloth with moonstone trim
+	# stand-in look (D1b): arcanist_top
+	"moonward_top": {"name": "Moonward Robe", "slot": "chest", "rarity": "rare",
+		"tex": "cloth/arcanist_%s_top", "type": "Cloth", "armor_type": "cloth", "ilvl": 8,
+		"desc": "Indigo wool robe with pale moonstone studs down the front.",
+		"icon": {"shape": "robe", "main": Color(0.24, 0.22, 0.6), "second": Color(0.45, 0.14, 0.38), "trim": Color(0.92, 0.7, 0.32), "sash": Color(0.7, 0.12, 0.14)}},
+	# stand-in look (D1b): arcanist_legs
+	"moonward_legs": {"name": "Moonward Trousers", "slot": "legs", "rarity": "rare",
+		"tex": "cloth/arcanist_%s_legs", "type": "Cloth", "armor_type": "cloth", "ilvl": 8,
+		"desc": "Soft charcoal trousers banded at the ankle with silver thread.",
+		"icon": {"shape": "trousers", "main": Color(0.22, 0.2, 0.27), "second": Color(0.15, 0.13, 0.19), "trim": Color(0.36, 0.3, 0.42)}},
+	# stand-in look (D1b): arcanist_hood
+	"moonward_head": {"name": "Moonward Cowl", "slot": "head", "rarity": "rare",
+		"tex": "hood/arcanist", "mesh": "hood", "type": "Cloth", "armor_type": "cloth", "ilvl": 8,
+		"desc": "An indigo cowl with a moonstone set above the brow.",
+		"icon": {"shape": "hood", "main": Color(0.24, 0.22, 0.6), "second": Color(0.45, 0.14, 0.38), "trim": Color(0.92, 0.7, 0.32)}},
+	# stand-in look (D1b): arcanist_belt
+	"moonward_waist": {"name": "Moonward Cincture", "slot": "waist", "rarity": "rare",
+		"tex": "belt/arcanist", "mesh": "belt", "type": "Cloth", "armor_type": "cloth", "ilvl": 8,
+		"desc": "A cloth cincture with a moonstone clasp.",
+		"icon": {"shape": "belt", "main": Color(0.24, 0.22, 0.6), "second": Color(0.45, 0.14, 0.38), "trim": Color(0.92, 0.7, 0.32)}},
+	# stand-in look (D1b): arcanist_boots
+	"moonward_feet": {"name": "Moonward Boots", "slot": "feet", "rarity": "rare",
+		"tex": "boots/arcanist", "mesh": "boots", "type": "Cloth", "armor_type": "cloth", "ilvl": 8,
+		"desc": "Soft indigo boots with a silver star on the outside.",
+		"icon": {"shape": "boots", "main": Color(0.24, 0.22, 0.6), "second": Color(0.45, 0.14, 0.38), "trim": Color(0.92, 0.7, 0.32)}},
+	# stand-in look (D1b): arcanist_gloves
+	"moonward_hands": {"name": "Moonward Gloves", "slot": "hands", "rarity": "rare",
+		"tex": "gloves/arcanist", "mesh": "gloves", "type": "Cloth", "armor_type": "cloth", "ilvl": 8,
+		"desc": "Indigo gloves with a moonstone on the back of the hand.",
+		"icon": {"shape": "gloves", "main": Color(0.24, 0.22, 0.6), "second": Color(0.45, 0.14, 0.38), "trim": Color(0.92, 0.7, 0.32)}},
+	# stand-in look (D1b): arcanist_pauldrons
+	"moonward_shoulders": {"name": "Moonward Mantle", "slot": "shoulders", "rarity": "rare",
+		"tex": "pauldrons/arcanist", "mesh": "pauldrons", "type": "Cloth", "armor_type": "cloth", "ilvl": 8,
+		"desc": "Indigo shoulders with a moonstone boss.",
+		"icon": {"shape": "pauldrons", "main": Color(0.24, 0.22, 0.6), "second": Color(0.45, 0.14, 0.38), "trim": Color(0.92, 0.7, 0.32)}},
 }
 
 

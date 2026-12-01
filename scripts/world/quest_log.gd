@@ -208,6 +208,8 @@ func _npc(npc_id: String) -> Unit:
 	for r in hub.regions:
 		if r is PlaceRegion and (r as PlaceRegion).npcs.has(npc_id):
 			return (r as PlaceRegion).npcs[npc_id]
+		if r is PrologueWorld and (r as PrologueWorld).npcs.has(npc_id):
+			return (r as PrologueWorld).npcs[npc_id]
 	return null
 
 

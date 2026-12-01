@@ -187,13 +187,21 @@ func _make_nameplate(height: float) -> void:
 	nameplate.position = Vector3(0, height, 0)
 	nameplate.visibility_range_end = 70.0   # (drawn through walls, so don't show names from across the map)
 	add_child(nameplate)
-	_refresh_plate(true)
+	_refresh_plate.call_deferred(true)   # (deferred: callers set team after setup_mob, e.g. village NPCs)
 
 
 # Hostile plates only: "Name  [level]" + rank marker, coloured by the level gap to the player (GEAR_PROGRESSION §8 P2).
 # Cheap: rebuilds the text only when the gap or rank changes (the gap moves when the player levels up).
 func _refresh_plate(force := false) -> void:
-	if team != "enemy" or nameplate == null:
+	if nameplate == null:
+		return
+	if team != "enemy":
+		# A unit made as a mob and then turned friendly (village NPCs, party): drop the level tag once
+		if _plate_gap != 999999:
+			_plate_gap = 999999
+			nameplate.text = unit_name
+			if nameplate.modulate in [PLATE_GREY, PLATE_GREEN, PLATE_YELLOW, PLATE_ORANGE, PLATE_RED]:
+				nameplate.modulate = Color(1, 0.4, 0.3)   # (the old plate colour; NPC code sets its own after)
 		return
 	var p = world.player if world != null else null
 	var gap: int = level - (int(p.level) if p != null else level)

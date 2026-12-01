@@ -17,6 +17,11 @@ var pitch := 0.6
 var dist := 14.0
 var top_down := false
 var _rmb := false
+var _rmb_at := Vector2.ZERO   # where the cursor was when the right button went down (put back on release)
+## Camera pitch range (radians): below 0 the camera is under the hero's eye line, slides along the ground
+## and the view tilts up toward the sky; near PITCH_MAX it looks almost straight down.
+const PITCH_MIN := -0.9
+const PITCH_MAX := 1.48
 var _trauma := 0.0
 var ground_aid := ""
 var blocked := false  # the Esc menu is open
@@ -223,8 +228,15 @@ func _update_camera() -> void:
 	var focus := unit.position + Vector3(0, 1.6, 0)
 	var off := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
 	if world.has_method("camera_clip"):
-		# Buildings and hillsides block the view: come in in front of them at once, ease back out after
-		var f: float = world.camera_clip(focus, focus + off * (1.0 + 0.6 / dist))
+		# Buildings, props and hillsides block the view: come in in front of them at once, ease back out
+		# after. A low camera is tested along the ground it will slide on (not through it), so looking up
+		# from below the eye line doesn't pull the camera onto the hero.
+		var end := focus + off * (1.0 + 0.6 / dist)
+		if world.terrain_ground:
+			end.y = maxf(end.y, world.ground_y(end.x, end.z) + 0.7)
+		else:
+			end.y = maxf(end.y, unit.position.y + 0.5)
+		var f: float = world.camera_clip(focus, end)
 		var want := maxf(dist * f - 0.6, minf(1.2, dist))
 		_clip_d = want if want < _clip_d else lerpf(_clip_d, want, 1.0 - exp(-3.0 * get_process_delta_time()))
 		off *= _clip_d / dist
@@ -233,7 +245,11 @@ func _update_camera() -> void:
 		var g: float = world.ground_y(camera.position.x, camera.position.z) + 0.7
 		if camera.position.y < g:
 			camera.position.y = g
+	elif camera.position.y < unit.position.y + 0.5:   # (flat worlds: stay above the floor)
+		camera.position.y = unit.position.y + 0.5
 	var look := global_transform * focus  # focus is local (the Outpost sits off-origin)
+	if pitch < 0.0:   # (under the eye line: the view tilts up past the hero toward the sky)
+		look += Vector3(0, -pitch * 0.55 * minf(_clip_d, dist), 0)
 	if _cine > 0.0:
 		# Vyrathax flying in: lean the view up toward him (eased), then hand it back for the fight
 		var e := _cine * _cine * (3.0 - 2.0 * _cine)
@@ -270,8 +286,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_cancel_ground()
 			return
 		if mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed and not _rmb:
+				_rmb_at = mb.position
 			_rmb = mb.pressed
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if _rmb else Input.MOUSE_MODE_VISIBLE
+			if not _rmb:   # (leaving captured mode centres the cursor: put it back where the drag began)
+				get_viewport().warp_mouse(_rmb_at)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			dist = maxf(5.0, dist - 1.5)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
@@ -281,7 +301,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and _rmb:
 		var mm := event as InputEventMouseMotion
 		yaw -= mm.relative.x * 0.006
-		pitch = clampf(pitch + mm.relative.y * 0.005, 0.08, 1.35)
+		pitch = clampf(pitch + mm.relative.y * 0.005, PITCH_MIN, PITCH_MAX)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var k := (event as InputEventKey).physical_keycode
 		if k >= KEY_1 and k <= KEY_7:

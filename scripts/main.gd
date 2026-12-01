@@ -644,6 +644,9 @@ func _process(delta: float) -> void:
 func _hub_dev() -> void:
 	if hub == null:
 		return
+	if _args.has("campitch"):   # Dev: --campitch=<rad> [--camyaw=<rad>] starts the camera at that angle (screenshots)
+		hub.controller.pitch = float(_args["campitch"])
+		hub.controller.yaw = float(_args.get("camyaw", str(hub.controller.yaw)))
 	if _args.has("hubwalk"):
 		var delay := float(_args["hubwalk"]) if _args["hubwalk"] != "true" else 1.0
 		hub.create_tween().tween_property(hub.player, "position", Vector3(0, 0, -0.8), 3.0).set_delay(delay)

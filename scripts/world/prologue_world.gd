@@ -1306,8 +1306,8 @@ func _village_folk(v: Dictionary, houses: Array, taken: Array) -> void:
 	_heat_statics.clear()
 
 
-## Every 14 m square of the village (out to 70 m) gets somebody: where no road walker passes and nobody stands, a
-## few more people stand about on clear ground (at most QUIET_MAX per village).
+## Every 14 m square of the village that has a road in it and no walker or stander gets somebody beside the road
+## (never out in a field; at most QUIET_MAX per village).
 const QUIET_MAX := 30
 func _fill_quiet_cells(v: Dictionary, folk: Array, names: Dictionary, taken: Array, sim: Strollers) -> void:
 	var c: Vector2 = v["centre"]
@@ -1333,12 +1333,26 @@ func _fill_quiet_cells(v: Dictionary, folk: Array, names: Dictionary, taken: Arr
 	empties.sort_custom(func(a, b): return a.length() < b.length())
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("quiet|" + String(v["id"]))
+	var looks: Array = []
 	for mid in empties:
 		if spots.size() >= QUIET_MAX:
 			break
-		for k in 14:
-			var q: Vector2 = c + mid + Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0))
-			if not _spot_clear(v, q, taken, 1.6) or WorkSites._road_gap(roads, q) < 1.5:
+		# only beside a road (never out in a field): a point on a road inside this cell, stepped off its edge
+		var cands: Array = []
+		for r in roads:
+			var a: Vector2 = r[0]
+			var b: Vector2 = r[1]
+			var n := int(a.distance_to(b) / 2.0) + 1
+			for i in n + 1:
+				var q: Vector2 = a.lerp(b, float(i) / n)
+				var rel := q - c
+				if absf(rel.x - mid.x) < cell * 0.5 and absf(rel.y - mid.y) < cell * 0.5:
+					cands.append([q, (b - a).normalized(), float(r[2])])
+		cands.shuffle()
+		for cd in cands.slice(0, 10):
+			var side := Vector2(-(cd[1] as Vector2).y, (cd[1] as Vector2).x) * (1.0 if rng.randf() < 0.5 else -1.0)
+			var q: Vector2 = (cd[0] as Vector2) + side * (float(cd[2]) + rng.randf_range(1.0, 2.0))
+			if not _spot_clear(v, q, taken, 1.6) or WorkSites._road_gap(roads, q) < 0.6:
 				continue
 			var in_garden := false
 			for g in v.get("gardens", []):
@@ -1347,6 +1361,7 @@ func _fill_quiet_cells(v: Dictionary, folk: Array, names: Dictionary, taken: Arr
 			if in_garden:
 				continue
 			spots.append(q)
+			looks.append(cd[0])
 			taken.append(q)
 			break
 	if spots.is_empty():
@@ -1358,7 +1373,7 @@ func _fill_quiet_cells(v: Dictionary, folk: Array, names: Dictionary, taken: Arr
 		var p: Dictionary = more[i]
 		var q: Vector2 = spots[i]
 		_heat_statics.append(q)
-		_ambient.append({"p": p, "idle": String(p["idle"]), "sim": null, "spot": q, "look": c, "lines": VillageFolk.lines(p, names),
+		_ambient.append({"p": p, "idle": String(p["idle"]), "sim": null, "spot": q, "look": looks[i], "lines": VillageFolk.lines(p, names),
 			"unit": null, "city": String(v["city"])})
 
 

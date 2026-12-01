@@ -1154,6 +1154,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			and not dialog_open and ((loot_ui != null and loot_ui.is_open()) or not _drops.is_empty()) and _try_pickup():
 		get_viewport().set_input_as_handled()
 		return
+	if fk != null and fk.pressed and not fk.echo and fk.keycode == KEY_F9 and not online and player != null:
+		_dev_spawn_mob(not fk.shift_pressed)
+		get_viewport().set_input_as_handled()
+		return
 	if not online or chat_input == null or ui_blocked:
 		return
 	var k := event as InputEventKey
@@ -1603,6 +1607,31 @@ const LOOT_PICKUP_R := 3.0
 var _drops: Array = []   # {"unit", "items": Array[String], "node": Node3D}
 var _loot_rng := RandomNumberGenerator.new()
 var _loot_prompt: Label3D
+
+
+## Dev, offline: F9 spawns a level-5 elite 7 m in front of the hero, Shift+F9 a normal mob at the hero's
+## level (humanoid stand-ins until the prologue monsters exist, D3). No respawn; leaves a corpse + loot.
+func _dev_spawn_mob(elite: bool) -> void:
+	if regions.is_empty():
+		return
+	var r := regions[0] as WorldRegion
+	var fwd := -player.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	var p := player.position + fwd * 7.0 - r.position
+	var yaw := atan2(-fwd.x, -fwd.z) + PI
+	var u: Unit
+	if elite:
+		var st: Dictionary = WorldRegion.LEADER.duplicate()
+		st["level"] = 5
+		st["rank"] = "elite"
+		u = r._mob("Test Elite", st, WorldRegion.LEADER_LOOK, p, yaw, 9000 + _next_id, false, 1.1)
+	else:
+		var st: Dictionary = WorldRegion.ZEALOT.duplicate()
+		st["level"] = maxi(1, player.level)
+		u = r._mob("Test Zealot", st, WorldRegion.ZEALOT_LOOKS[0], p, yaw, 9000 + _next_id, false)
+	u.set_meta("unique", true)   # (WorldRegion: no respawn)
+	_say("[dev] spawned %s (level %d %s)" % [u.unit_name, u.level, u.rank], Color(0.7, 0.85, 1.0))
 
 
 ## Offline: a mob the hero hurt may leave a loot sparkle on its corpse (Loot.roll); F picks it up.

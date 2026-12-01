@@ -1292,7 +1292,15 @@ func _make_folk(a: Dictionary) -> Unit:
 	u.team = "npc"
 	u.role = "npc"
 	u.untargetable = true
-	u.nameplate.modulate = UITheme.GOLD.darkened(0.25)
+	# (townsfolk are background: a small, faint name that houses hide and that only shows close up)
+	u.nameplate.modulate = Color(0.92, 0.88, 0.78, 0.6)
+	u.nameplate.outline_modulate = Color(0, 0, 0, 0.5)
+	u.nameplate.no_depth_test = false
+	u.nameplate.font_size = 16
+	u.nameplate.outline_size = 3
+	u.nameplate.visibility_range_end = 9.0
+	u.nameplate.visibility_range_end_margin = 3.0
+	u.nameplate.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	u.position = Vector3(spot.x, PrologueData.walk_y(spot.x, spot.y), spot.y)
 	u.rotation.y = _yaw_to(spot, a["look"])
 	u.set_meta("trade", String(p["trade"]))

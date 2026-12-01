@@ -31,6 +31,7 @@ var _props: Array = []        # its output: [wild items, way items]
 var _groups: Array = []       # [key, [Transform3D]] still to build (a few hundred a frame: no hitch)
 var _wild_node: Node3D
 var _life: VillageLife
+var _amb_before := 0
 var _heat_statics: Array = []   # (dev, NPC_DUMP) where this village's standing people are
 var _strollers: Array = []   # Strollers, one per village
 var _plan := {}            # the village being built: its work sites (WorkSites.plan)
@@ -1250,6 +1251,7 @@ func _village_folk(v: Dictionary, houses: Array, taken: Array) -> void:
 	print("[folk] %s: %d named + %d townsfolk" % [v["name"], PEOPLE.get(String(v["id"]), []).size(), folk.size()])
 	var door_of := {}   # household → [door spot of its first member, house]
 	var rings := 0
+	_amb_before = _ambient.size()
 	var want_walk := int(folk.size() * 0.45)
 	var sim := Strollers.make(v, want_walk)
 	_strollers.append(sim)
@@ -1303,6 +1305,7 @@ func _village_folk(v: Dictionary, houses: Array, taken: Array) -> void:
 			if npcs.has(String(e[0])):
 				st.append(Vector2(npcs[String(e[0])].position.x, npcs[String(e[0])].position.z))
 		NpcHeat.render(v, st, sim)
+	print("[folk] %s total: %d (named %d + townsfolk %d + quiet-corner %d)" % [v["name"], PEOPLE.get(String(v["id"]), []).size() + _ambient.size() - _amb_before, PEOPLE.get(String(v["id"]), []).size(), folk.size(), _ambient.size() - _amb_before - folk.size()])
 	_heat_statics.clear()
 
 

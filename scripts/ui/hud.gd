@@ -1126,11 +1126,12 @@ func _meter_text(max_rows: int) -> String:
 
 
 func _sheet_text(u: Unit) -> String:
-	var s := u.base_stats
+	# Primaries scale with the unit's hero level (Progression.P); level 20 = raw class line.
+	var s: Dictionary = Progression.reference_stats(u.class_id, u.level) if u.class_id != "" else u.base_stats
 	var c: Dictionary = GameData.CLASSES[u.class_id]
 	var phys_red := u.armor / (u.armor + 4000.0) * 100.0
 	return "\n".join([
-		"%s — %s" % [c["name"], String(c["role"]).capitalize()],
+		"%s — %s · Level %d" % [c["name"], String(c["role"]).capitalize(), int(u.level)],
 		"",
 		"PRIMARY",
 		"  Strength     %d" % int(s["str"]),

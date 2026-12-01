@@ -96,7 +96,7 @@ func _tick_region(d: float) -> void:
 		for e in _dead.duplicate():
 			e[3] = float(e[3]) - d
 			var u: Unit = e[0]
-			if float(e[3]) > 0.0 or world.player.position.distance_to(e[1]) < 45.0:
+			if float(e[3]) > 0.0 or (world.player.position.distance_to(e[1]) < 45.0 and not u.has_meta("quest_id")):   # (quest monsters come back even with the hero there: the step may need them)
 				continue
 			_dead.erase(e)
 			u.revive(1.0, null)

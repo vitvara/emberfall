@@ -1150,8 +1150,14 @@ func _farm_dev() -> void:
 		var pl := h.player
 		var q := h.quests
 		if _args.has("botlog") and fmod(_clock, 10.0) < d:
-			print("[bot] t=%.0f stage=%d story=%d pos=%s hp=%d alive=%s" % [_clock, stage, q.step,
-				pl.position.snapped(Vector3.ONE), pl.hp, pl.alive])
+			var cs := q.current()
+			var near := ""
+			if String(cs.get("type", "")) == "kill":
+				for t in cs["targets"]:
+					var bu := q._beast(String(t))
+					near += " %s@%s" % [t, bu.position.snapped(Vector3.ONE) if bu != null else "none"]
+			print("[bot] t=%.0f stage=%d story=%d pos=%s hp=%d alive=%s goal=%s%s" % [_clock, stage, q.step,
+				pl.position.snapped(Vector3.ONE), pl.hp, pl.alive, cs.get("goal", ""), near])
 		if farm != null and farm._dialog.visible:
 			farm._close_dialog()
 		if q._dialog_open:

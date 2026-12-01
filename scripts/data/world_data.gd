@@ -205,14 +205,15 @@ const HOLLOWMERE := [
 ##            each monster) is marked on the minimap and the world map for the hero to go and hunt in.
 ##            Later: each area gets its own decoration / terrain (dens, pens, trampled pasture).
 ##   pickups  [item id, x, z]; one shows only while a collect step wants it.
-## Points as in QUESTS. Quest monsters come back a while after they fall (killed too early, they would block
+## Points as in QUESTS. Areas lie OUTSIDE the villages (baked villages are 85 m round: keep areas ~120 m out,
+## off the roads); no monsters inside a village. Quest monsters come back a while after they fall (killed too early, they would block
 ## the chain).
 const QUEST_SPAWNS := {
 	"millbrook": {
 		"areas": [
-			{"id": "granary", "name": "Granary Rats", "at": [-24.0, -14.0], "radius": 9.0,
+			{"id": "granary", "name": "Granary Rats", "at": [-92.0, 77.0], "radius": 12.0,
 				"monsters": [["giant_rat", "Giant rat", 4], ["rat_queen", "Rat Queen", 1]]},
-			{"id": "east_field", "name": "The East Field", "at": [22.0, -11.0], "radius": 9.0,
+			{"id": "east_field", "name": "The East Field", "at": [120.0, 0.0], "radius": 12.0,
 				"monsters": [["crow", "Crow", 3], ["wild_boar", "Wild boar", 2]]},
 		],
 		"pickups": [["wheel", -20.0, 35.0], ["cabbage", 20.0, -10.0], ["cabbage", 23.0, -12.0], ["cabbage", 18.0, -13.0]],
@@ -223,7 +224,7 @@ const QUEST_SPAWNS := {
 				"monsters": [["grey_wolf", "Grey wolf", 4]]},
 			{"id": "greymuzzle_lookout", "name": "Greymuzzle's Lookout", "at": [-150.0, -45.0], "radius": 8.0,
 				"monsters": [["old_greymuzzle", "Old Greymuzzle", 1]]},
-			{"id": "levy_pen", "name": "The Levy Pen", "at": [-27.0, 22.0], "radius": 8.0,
+			{"id": "levy_pen", "name": "The Levy Pen", "at": [92.0, -77.0], "radius": 9.0,
 				"monsters": [["black_reeve_guard", "Black Reeve guard", 3]]},
 		],
 		"pickups": [["levy_ledger", 28.0, -36.0]],

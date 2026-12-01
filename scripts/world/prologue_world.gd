@@ -32,6 +32,8 @@ var _groups: Array = []       # [key, [Transform3D]] still to build (a few hundr
 var _wild_node: Node3D
 var npcs := {}                # npc id -> Unit (the named people of the villages)
 var shrines: Array = []       # hub-local Vector2 of each wayside shrine (WorldMap marks them)
+var _inns: Array = []         # the walk-in inns built so far (see _build_inn)
+var _inn_solids := {}         # inn "at" → its camera-occlusion box (HubWorld solids; off while the hero is inside)
 ## Named people per village id: [npc id, name, OutfitDye role, idle clip, ring angle (deg), ring distance from the square's centre].
 const PEOPLE := {
 	# The village cast from docs/STORY.md ("People and how they are linked"): [id, name, look role, idle clip,
@@ -87,6 +89,7 @@ func build(hub: HubWorld) -> void:
 			var key := "%s|%s" % [e[0], c]
 			if not _kit.has(key):
 				_kit[key] = BuildingGen.kit_mesh(String(e[0]), c, BuildingGen.DECOR)
+	_clear_inn_doors()
 	_blockers()
 	_huts()
 	_stairs()
@@ -146,6 +149,10 @@ func _process(_delta: float) -> void:
 	_task = WorkerThreadPool.add_task(_village_job.bind(_task_k), false, "prologue village")
 
 
+func _physics_process(_delta: float) -> void:
+	_tick_inns()
+
+
 func in_area(p: Vector3) -> bool:
 	return PrologueData.inside(p.x, p.z) and p.z > WorldLayout.CAUSEWAY_END + 10.0
 
@@ -177,7 +184,15 @@ func _village_job(k: int) -> void:
 	var v: Dictionary = layout["villages"][k]
 	var bg := BuildingGen.new(String(v["city"]))
 	var patches := {}
+	var inns: Array = []
 	for b in v["buildings"]:
+		if String(b["kind"]) == "inn":   # (built on its own: a walk-in room in layers, see _build_inn)
+			var spec: Dictionary = (b as Dictionary).duplicate()
+			spec["hollow"] = true
+			bg.begin()
+			bg.add(spec, _xf(b))
+			inns.append([bg.commit_arrays(), bg.details.duplicate(), b])
+			continue
 		var at: Vector2 = b["at"]
 		var key := Vector2i(floori(at.x / PATCH), floori(at.y / PATCH))
 		if not patches.has(key):
@@ -189,6 +204,7 @@ func _village_job(k: int) -> void:
 		for b in patches[key]:
 			bg.add((b as Dictionary).duplicate(), _xf(b))
 		out.append([bg.commit_arrays(), bg.details.duplicate()])
+	out.append(inns)
 	_result = out
 
 
@@ -200,6 +216,8 @@ func _finish_village(k: int, patches: Array) -> void:
 	node.name = "Village_" + String(v["id"])
 	add_child(node)
 	var placed := {}   # "piece|cx|cz" → [Transform3D]
+	for inn in patches.pop_back():
+		_build_inn(node, inn[0], inn[1], inn[2], v)
 	for p in patches:
 		var mi := MeshInstance3D.new()
 		mi.mesh = BuildingGen.mesh_from(p[0], city)
@@ -222,6 +240,120 @@ func _finish_village(k: int, patches: Array) -> void:
 	print("[world] %s built (%d patches, %d ms on the main thread)" % [v["name"], patches.size(), Time.get_ticks_msec() - t0])
 
 
+# ------------------------------------------------------------------ the walk-in inns
+
+## Hub-local point `out` metres in front of an inn's doorway.
+static func _inn_door_out(b: Dictionary, out: float) -> Vector2:
+	var p := _xf(b) * Vector3(BuildingGen.inn_door_x(b), 0, float(b["d"]) * 0.5 + out)
+	return Vector2(p.x, p.z)
+
+
+## No decoration in the way in: drop the ones the bake put on the walk from the square to the inn's door.
+func _clear_inn_doors() -> void:
+	for v in layout["villages"]:
+		for b in v["buildings"]:
+			if String(b["kind"]) != "inn":
+				continue
+			var a := _inn_door_out(b, 0.0)
+			var e := _inn_door_out(b, 3.5)
+			v["decor"] = (v.get("decor", []) as Array).filter(func(it):
+				var r := float(VillageThemes.DECOR.get(String(it[0]), [0.5])[0])
+				return Geometry2D.get_closest_point_to_segment(it[1], a, e).distance_to(it[1]) > r * 0.8 + 1.5)
+
+
+## An inn as its layers (BuildingGen "hollow"): the room ("lo"), the floor above and the roof ("up"), each
+## ground-floor wall ("w0".."w3") and its knee-high stub ("s0".."s3", hidden until the wall is cut away),
+## each with its kit pieces; the hearth's and the counter's lights.
+func _build_inn(parent: Node3D, surfaces: Array, dets: Array, b: Dictionary, v: Dictionary) -> void:
+	var city := String(v["city"])
+	var root := Node3D.new()
+	root.name = "Inn"
+	parent.add_child(root)
+	var layers := {}
+	for e in surfaces:
+		var ln := String(e[0]).get_slice("^", 1)
+		if not layers.has(ln):
+			layers[ln] = []
+		layers[ln].append(e)
+	var nodes := {}
+	for ln in ["lo", "up", "w0", "w1", "w2", "w3", "s0", "s1", "s2", "s3"]:
+		var n := Node3D.new()
+		n.name = ln
+		root.add_child(n)
+		nodes[ln] = n
+		if layers.has(ln):
+			var mi := MeshInstance3D.new()
+			mi.mesh = BuildingGen.mesh_from(layers[ln], city)
+			n.add_child(mi)
+		n.visible = not ln.begins_with("s")
+	for dt in dets:
+		var piece := String(dt[0])
+		var key := "%s|%s" % [piece, city]
+		if not _kit.has(key):
+			_kit[key] = BuildingGen.kit_mesh(piece.trim_prefix("decor:"), city, BuildingGen.DECOR if piece.begins_with("decor:") else BuildingGen.KIT)
+		if _kit[key] == null:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = _kit[key]
+		mi.transform = dt[1]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if not piece.begins_with("decor:") else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		Lod.fade(mi, KIT_END)
+		(nodes.get(String(dt[2]), nodes["lo"]) as Node3D).add_child(mi)
+		var glow: Array = VillageThemes.LIGHTS.get(piece.trim_prefix("decor:"), [])
+		if not glow.is_empty():
+			_add_light(nodes["lo"], dt[1], [glow[0], glow[1] * 0.8, glow[2], glow[3], glow[4]], _light_cols(city))
+	var xf := _xf(b)
+	var P := BuildingGen.inn_plan(b, city)
+	for l in P["lights"]:
+		var info := [Vector3.ZERO, l[1], l[2], "glow", l[3]]
+		_add_light(nodes["lo"], xf * Transform3D(Basis(), l[0] + Vector3(0, BuildingGen.INN_FLOOR, 0)), info, _light_cols(city))
+	var normals := [Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, 0, -1), Vector3(1, 0, 0)]
+	var walls: Array = []
+	for i in 4:
+		var n: Vector3 = normals[i]
+		var on := Vector3(n.x * float(P["hx"]), 0, n.z * float(P["hz"]))
+		walls.append([nodes["w%d" % i], nodes["s%d" % i], xf * on, xf.basis * n])
+	_inns.append({"name": String(v["name"]), "xf": xf, "inv": xf.affine_inverse(), "hx": float(P["hx"]), "hz": float(P["hz"]),
+		"up": nodes["up"], "walls": walls, "solid": _inn_solids.get(b["at"]), "inside": false})
+	var door := _inn_door_out(b, -2.0)
+	print("[world] %s inn: door %s, inside %s" % [v["name"], _inn_door_out(b, 0.0).snapped(Vector2.ONE * 0.01),
+		door.snapped(Vector2.ONE * 0.01)])
+
+
+func _light_cols(city: String) -> Dictionary:
+	var pal := Palettes.city(city)
+	return {"glow": pal["accent"][0], "crystal": pal["cloth"][3]}
+
+
+## Hero inside an inn: its upper floor and roof go, and so does each wall between the camera and the room
+## (a knee-high stub shows where it stands); the camera stops treating the inn as solid.
+func _tick_inns() -> void:
+	if _inns.is_empty() or world == null or world.player == null:
+		return
+	var p := world.player.position
+	var cam := get_viewport().get_camera_3d()
+	for inn in _inns:
+		var lp: Vector3 = (inn["inv"] as Transform3D) * p
+		var m := 0.0 if inn["inside"] else 0.15
+		var inside := absf(lp.x) < float(inn["hx"]) - m and absf(lp.z) < float(inn["hz"]) - m and lp.y > -1.0 and lp.y < 3.0
+		if inside != inn["inside"]:
+			inn["inside"] = inside
+			(inn["up"] as Node3D).visible = not inside
+			var sol: Variant = inn["solid"]
+			if sol is Array:   # (y range parked far below while inside, so camera_clip never hits it)
+				if inside:
+					inn["solid_y"] = [sol[4], sol[5]]
+					sol[4] = -1e6
+					sol[5] = -1e6 + 0.1
+				elif inn.has("solid_y"):
+					sol[4] = inn["solid_y"][0]
+					sol[5] = inn["solid_y"][1]
+		for w in inn["walls"]:
+			var cut: bool = inside and cam != null and (to_local(cam.global_position) - (w[2] as Vector3)).dot(w[3]) > -0.3
+			(w[0] as Node3D).visible = not cut
+			(w[1] as Node3D).visible = cut
+
+
 ## A quest NPC (or null). (Same name as PlaceRegion.npc.)
 func npc(npc_id: String) -> Unit:
 	return npcs.get(npc_id)
@@ -236,6 +368,9 @@ func _village_people(v: Dictionary) -> void:
 	var houses: Array = v["buildings"].filter(func(b): return String(b["kind"]) == "house")
 	houses.sort_custom(func(x, y): return (x["at"] as Vector2).distance_to(c) < (y["at"] as Vector2).distance_to(c))
 	var hi := [0]
+	for b in v["buildings"]:   # (nobody stands in front of the inn's open door)
+		if String(b["kind"]) == "inn":
+			taken.append(_inn_door_out(b, 1.2))
 	for e in PEOPLE.get(String(v["id"]), []):
 		var id := String(e[0])
 		var where := String(e[4])
@@ -301,7 +436,10 @@ func _door_spot(v: Dictionary, b: Dictionary, taken: Array) -> Vector2:
 	var f := _front(b)
 	var side := Vector2(f.y, -f.x)
 	var base: Vector2 = (b["at"] as Vector2) + f * (float(b["d"]) * 0.5 + 1.6)
+	var door := BuildingGen.inn_door_x(b) if String(b["kind"]) == "inn" else INF
 	for off in [0.0, 1.5, -1.5, 3.0, -3.0]:
+		if absf(float(off) - door) < BuildingGen.INN_DOOR_W * 0.5 + 1.0:   # (never in the inn's doorway)
+			continue
 		var q: Vector2 = base + side * float(off)
 		if _spot_clear(v, q, taken, 1.0):
 			return q
@@ -528,6 +666,14 @@ func _blockers() -> void:
 		elif String(b["kind"]) == "well":
 			top = fy + 3.0
 		world.add_solid(at, yaw, w + 0.8, d + 0.8, fy - float(b.get("plinth", 0.5)), top)
+		if String(b["kind"]) == "inn":   # walk-in: its walls (the doorway open) and furniture block, not the whole
+			_inn_solids[at] = world._solids.back()
+			var ixf := _xf(b)
+			for e in BuildingGen.inn_plan(b)["blocks"]:
+				var p0: Vector2 = e[0]
+				var p1: Vector2 = e[1]
+				world._block_line(ixf * Vector3(p0.x, 0, p0.y), ixf * Vector3(p1.x, 0, p1.y), float(e[2]))
+			continue
 		if String(b["kind"]) in ["well", "tower"]:
 			world._block(at.x, at.y, w * 0.5 + 0.1)
 			continue

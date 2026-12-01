@@ -5,7 +5,7 @@ extends RefCounted
 ## always agree on the ground. Pure data, no scenes. Hub-local metres throughout.
 ##   active()            the bake exists (else the old island is used)
 ##   height(x, z)        the terrain (bilinear over the 2 m grid)
-##   walk_y(x, z)        where feet go: the terrain, or a bridge deck
+##   walk_y(x, z)        where feet go: the terrain, a bridge deck, or an inn's floor (and its door steps)
 ##   walkable(x, z)      dry land, a shallow river's bed or a bridge (not the sea, not a deep river)
 ##   layout              villages, roads, rivers, fords, bridges, huts, lookouts, legs, spawn (PrologueGen.layout())
 ##   ground_image(kind)  baked Terrain3D maps for WorldTerrain ("control", "cover")
@@ -38,6 +38,7 @@ static var _nz := 0
 static var _sp := 2.0
 static var _deep := PackedByteArray()  # per cell: 1 under a deep river's water (not walkable)
 static var _bridges: Array = []        # [a, b, dir, len, hw, y0, y1]
+static var _inns: Array = []           # [at, local +X, local +Z, hx, hz, floor y, door x, ramp end z, ramp foot y]
 
 
 static func active() -> bool:
@@ -82,6 +83,15 @@ static func _load() -> void:
 		var a: Vector2 = br["a"]
 		var b: Vector2 = br["b"]
 		_bridges.append([a, b, (b - a).normalized(), a.distance_to(b), float(br["hw"]), float(br["y0"]), float(br["y1"])])
+	for v in layout.get("villages", []):   # the walk-in inns (BuildingGen.inn_plan): their floor, up the door steps
+		for b in v["buildings"]:
+			if String(b["kind"]) != "inn":
+				continue
+			var pl := BuildingGen.inn_plan(b)
+			var yaw := float(b.get("yaw", 0.0))
+			var fy := float(b["floor_y"])
+			_inns.append([b["at"], Vector2(cos(yaw), -sin(yaw)), Vector2(sin(yaw), cos(yaw)), float(pl["hx"]), float(pl["hz"]),
+				fy + BuildingGen.INN_FLOOR, float(pl["door_x"]), float(pl["ramp"][1]), fy + float(pl["ramp"][2])])
 	_ok = true
 
 
@@ -100,9 +110,19 @@ static func height(x: float, z: float) -> float:
 	return lerpf(lerpf(_h[i], _h[i + 1], u), lerpf(_h[i + _nx], _h[i + _nx + 1], u), v)
 
 
-## A bridge deck's height at a point (with a gentle hump mid-span), or -INF off every bridge.
+## A bridge deck's height at a point (with a gentle hump mid-span), or an inn's floor, or -INF.
 static func bridge_y(x: float, z: float) -> float:
 	var p := Vector2(x, z)
+	for f in _inns:
+		var rel: Vector2 = p - f[0]
+		if rel.length_squared() > 144.0:
+			continue
+		var lx := rel.dot(f[1])
+		var lz := rel.dot(f[2])
+		if absf(lx) < float(f[3]) and absf(lz) < float(f[4]):
+			return float(f[5])
+		if absf(lx - float(f[6])) < 1.4 and lz >= float(f[4]) and lz < float(f[7]):
+			return lerpf(float(f[5]), float(f[8]), (lz - float(f[4])) / (float(f[7]) - float(f[4])))
 	for br in _bridges:
 		var rel: Vector2 = p - br[0]
 		var along: float = rel.dot(br[2])

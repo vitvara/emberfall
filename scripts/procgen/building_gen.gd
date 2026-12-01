@@ -11,7 +11,8 @@ extends RefCounted
 ## spec: kind ("house" | "inn" | "tower" | "well"), w, d (metres; front = local +Z, w along it),
 ##   floors, roof ("gable" | "hip" | "cone"), corner ("sharp" | "bevel" | "round"), wall ("plaster" |
 ##   "stone"), wall_tone (1|2), roof_ramp ("roof" | "timber"), roof_tone (1|2), pitch (tan), jetty,
-##   chimney, plinth (metres of stone base below the floor), step_drop (ground below the door), seed.
+##   chimney, plinth (metres of stone base below the floor), step_drop (ground below the door), seed,
+##   hollow (an inn only: a walk-in ground floor, see inn_plan()).
 ## Local origin: centre of the footprint at floor level.
 
 const PalettesS := preload("res://scripts/procgen/palettes.gd")
@@ -49,7 +50,15 @@ static var _mats := {}
 
 var city: String
 var style: Dictionary
-var details: Array = []     # [piece name, Transform3D local to the building]
+var details: Array = []     # [piece name, Transform3D local to the building, layer]
+## Layer the geometry being made goes in ("" = the one shell). A hollow inn splits itself into "lo" (floor,
+## plinth, steps, the furniture), "up" (ceiling, upper storeys, roof), "w0".."w3" (each ground-floor wall,
+## by outline edge: 0 front, 1 -X, 2 back, 3 +X) and "s0".."s3" (a knee-high stub of each wall, shown
+## instead of it when the camera looks in). Surfaces are keyed "material^layer"; mesh_from() strips it.
+var layer := ""
+var _hollow := false
+var _used := {}             # surface keys that got a vertex (a layer switch can open an empty one)
+var _sk := ""
 var xf := Transform3D.IDENTITY   # where add() puts the building (merging many into one mesh)
 var _st := {}               # material key → SurfaceTool
 var _cur: SurfaceTool
@@ -148,25 +157,42 @@ func begin() -> void:
 	details = []
 	_cur = null
 	_key = ""
+	layer = ""
+	_used.clear()
 
 
 func use(key: String) -> void:
-	if not _st.has(key):
+	var sk := key if layer == "" else key + "^" + layer
+	if not _st.has(sk):
 		var s := SurfaceTool.new()
 		s.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_st[key] = s
-	_cur = _st[key]
+		_st[sk] = s
+	_cur = _st[sk]
 	_key = key
+	_sk = sk
+
+
+## Switch the layer (keeps the material).
+func _layer(l: String) -> void:
+	layer = l
+	if _key != "":
+		use(_key)
+
+
+func _detail(piece: String, t: Transform3D) -> void:
+	details.append([piece, t, layer])
 
 
 func commit() -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	var mats := materials(city)
 	for k in _st:
+		if not _used.has(k):
+			continue
 		var s: SurfaceTool = _st[k]
 		s.generate_tangents()
 		s.commit(mesh)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, mats.get(k))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, mats.get(String(k).get_slice("^", 0)))
 	return mesh
 
 
@@ -175,6 +201,8 @@ func commit() -> ArrayMesh:
 func commit_arrays() -> Array:
 	var out: Array = []
 	for k in _st:
+		if not _used.has(k):
+			continue
 		var s: SurfaceTool = _st[k]
 		s.generate_tangents()
 		out.append([k, s.commit_to_arrays()])
@@ -186,7 +214,7 @@ static func mesh_from(surfaces: Array, city_id: String) -> ArrayMesh:
 	var mats := materials(city_id)
 	for e in surfaces:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, e[1])
-		mesh.surface_set_material(mesh.get_surface_count() - 1, mats.get(e[0]))
+		mesh.surface_set_material(mesh.get_surface_count() - 1, mats.get(String(e[0]).get_slice("^", 0)))
 	return mesh
 
 
@@ -213,6 +241,8 @@ func add(spec: Dictionary, at: Transform3D) -> void:
 		details[k][1] = at * _warp_xf(details[k][1] as Transform3D)
 	xf = Transform3D.IDENTITY
 	_age = 0.0
+	_hollow = false
+	layer = ""
 
 
 func _set_age(s: Dictionary) -> void:
@@ -313,8 +343,11 @@ func _house(s: Dictionary) -> void:
 	var tower := String(s.get("kind", "")) == "tower"
 	var r_corner := minf(w, d) * 0.5 if tower else (1.4 if corner == "round" else 0.9)
 	var seg := 0 if corner == "sharp" else (1 if corner == "bevel" else 8)
+	_hollow = bool(s.get("hollow", false)) and String(s.get("kind", "")) == "inn" and seg == 0
 	# Stone base, down to the lowest ground under the house
 	var plinth: float = s.get("plinth", 0.5)
+	if _hollow:
+		_layer("lo")
 	use("stone")
 	prism(outline(w, d, r_corner, seg, 0.24), -plinth, 0.14, 0.42, 0.52, 0.55)
 	# Storeys
@@ -326,6 +359,10 @@ func _house(s: Dictionary) -> void:
 		var y1 := (f + 1) * STOREY
 		wall = walls[0] if f == 0 else walls[1]
 		framed = wall == "plaster" and corner != "round" and not tower
+		if _hollow and f == 0:   # (the walk-in ground floor: its own walls, door gap, room and furniture)
+			_inn_ground(s, poly, ws, wall)
+			_layer("up")
+			continue
 		use(_mkey(wall))
 		prism(poly, y0, y1, ws - (0.14 if f == 0 else 0.02), ws + 0.04 * f, ws)
 		if grow > 0.0:   # the jettied floor sits on a chunky beam band
@@ -354,7 +391,11 @@ func _house(s: Dictionary) -> void:
 		_pitched(hx, hz, yt, p, roof == "hip", rkey, rs, wall, ws, framed, s.get("chimney", false))
 	if String(s.get("kind", "")) == "inn":
 		var sx := float(s.get("door_x", 0.0)) + (2.1 if float(s.get("door_x", 0.0)) <= 0.0 else -2.1)
-		details.append(["sign", Transform3D(Basis(), Vector3(sx, 3.05, d * 0.5 + 0.05))])
+		if _hollow:
+			_layer("w0")
+		_detail("sign", Transform3D(Basis(), Vector3(sx, 3.05, d * 0.5 + 0.05)))
+	if _hollow:
+		_layer("lo")
 	# Steps down from the door to the ground in front
 	var drop: float = s.get("step_drop", 0.0)
 	var n := clampi(ceili((drop - 0.12) / 0.34), 0, 10)
@@ -365,6 +406,389 @@ func _house(s: Dictionary) -> void:
 		var z := d * 0.5 + 0.24 + 0.3 + k * 0.5
 		cuboid(Vector3(dx, (top - drop - 0.3) * 0.5, z), Vector3(DOOR_W * 0.5 + 0.5, 0, 0),
 			Vector3(0, (top + drop + 0.3) * 0.5, 0), Vector3(0, 0, 0.28), 0.5)
+	if _hollow:
+		_inn_room(s)
+
+
+# ------------------------------------------------------------------ the walk-in inn
+
+## The inn's ground floor as a room (spec "hollow"): WT-thick walls with an open doorway (INN_DOOR_W ×
+## INN_DOOR_H, both leaves swung in), a plank floor, a hearth under the chimney, a bar counter with shelves
+## and barrels, two tables with benches, stools and the village's own goods in the corners. inn_plan() is the
+## one source for where things are: BuildingGen builds from it, PrologueWorld blocks heroes with it and
+## PrologueData raises the ground to its floor.
+const INN_WT := 0.3
+const INN_DOOR_W := 2.2
+const INN_DOOR_H := 2.9
+const INN_FLOOR := 0.18          # the floor boards' top (above the building's floor level)
+const INN_HEARTH_TOP := 2.3      # top of the hearth's breast (the chimney stack goes on up from it)
+## Per city: [piece in the corner across from the door, piece in the back corner by the hearth] (decor kit;
+## "barrels" = two cider barrels).
+const INN_GOODS := {"millbrook": ["grain_sacks", "barrels"], "hollowmere": ["wool_bales", "log_pile"],
+	"emberleaf": ["apple_crates", "cider_barrels"], "glimmerwood": ["star_planter", "glowcaps"]}
+
+
+## Where the inn's door is along its front (local x): the front edge's door bay, as _openings() picks it.
+static func inn_door_x(s: Dictionary) -> float:
+	var w := float(s["w"])
+	var bays := 2 if w > 5.5 else 1
+	var bl := w / bays
+	var k := 0 if bays == 1 else posmod(int(s.get("seed", 0)), 2)
+	return w * 0.5 - bl * (k + 0.5)
+
+
+## The room's layout, local to the inn (x along the front, z toward the street, y up from its floor level):
+##   hx hz (outer half sizes) ix iz (inner) door_x door_w
+##   blocks  [Vector2 a, Vector2 b, radius]: walls (door gap left open) and furniture, for HubWorld blockers
+##   props   [kind, Vector2 at, yaw]: "table" "stool" "barrel" and "decor:<piece>" (decor kit pieces)
+##   counter [x0, x1, z]   hearth [Vector2 centre of its breast, half width along z]
+##   lights  [Vector3 at, range, energy, fx]
+##   ramp    [z0, z1, y1]: the walk up the door steps (y from INN_FLOOR at z0 down to y1 at z1)
+static func inn_plan(s: Dictionary, city_id := "") -> Dictionary:
+	var w := float(s["w"])
+	var d := float(s["d"])
+	var hx := w * 0.5
+	var hz := d * 0.5
+	var ix := hx - INN_WT
+	var iz := hz - INN_WT
+	var dx := inn_door_x(s)
+	var dw := INN_DOOR_W * 0.5
+	var floors := int(s.get("floors", 1))
+	var jetty := 0.4 if s.get("jetty", false) and floors > 1 else 0.0
+	var ch := Vector2(hx + jetty - 1.0, (hz + jetty) * 0.35)   # the chimney (_pitched)
+	var side := 1.0 if dx >= 0.0 else -1.0
+	var m := INN_WT * 0.5
+	var blocks: Array = [   # the walls, along their middles
+		[Vector2(hx - m, hz - m), Vector2(dx + dw, hz - m), 0.15], [Vector2(dx - dw, hz - m), Vector2(-hx + m, hz - m), 0.15],
+		[Vector2(-hx + m, hz - m), Vector2(-hx + m, -hz + m), 0.15], [Vector2(-hx + m, -hz + m), Vector2(hx - m, -hz + m), 0.15],
+		[Vector2(hx - m, -hz + m), Vector2(hx - m, hz - m), 0.15]]
+	# The door's leaves, swung in against the front wall
+	for sg in [-1.0, 1.0]:
+		var h := Vector2(dx + sg * dw, iz - 0.07)
+		blocks.append([h, h + Vector2(sg * cos(0.2), -sin(0.2)) * 1.08, 0.08])
+	# Hearth under the chimney (+X wall), bar counter along the back wall (-X half)
+	var hearth := [Vector2(ix - 0.6, ch.y), 1.0]
+	blocks.append([Vector2(ix - 0.55, ch.y - 0.5), Vector2(ix - 0.55, ch.y + 0.5), 0.7])
+	var counter := [-ix, -1.4, -iz + 1.6]
+	blocks.append([Vector2(-ix + 0.3, counter[2]), Vector2(-1.6, counter[2]), 0.42])
+	var props: Array = []
+	for k in 3:
+		props.append(["stool", Vector2(-4.55 + k * 1.3, counter[2] + 0.85), 0.3 * k])
+		props.append(["barrel", Vector2(-ix + 0.75 + k * 1.15, -iz + 0.5), 1.3 * k])
+		blocks.append([props[-2][1], props[-2][1], 0.22])
+	blocks.append([Vector2(-ix + 0.75, -iz + 0.5), Vector2(-ix + 3.05, -iz + 0.5), 0.45])
+	# Two tables (benches both sides), the one by the door clear of the way in
+	for t in [Vector2(1.3, -iz + 1.85), Vector2(-2.4 if side > 0 else 1.0, 1.35)]:
+		props.append(["table", t, 0.0])
+		blocks.append([t - Vector2(0.75, 0), t + Vector2(0.75, 0), 0.95])
+	# The village's goods: one corner across from the door, the other at the back by the hearth
+	var goods: Array = INN_GOODS.get(city_id, ["grain_sacks", "barrels"])
+	var c1 := Vector2(-side * (ix - 1.0), iz - 0.6)
+	props.append(["decor:" + String(goods[0]), c1, PI])
+	blocks.append([c1 - Vector2(0.45, 0), c1 + Vector2(0.45, 0), 0.6])
+	var c2 := Vector2(ix - 0.85, -iz + 0.85)
+	if String(goods[1]) == "barrels":
+		props.append(["barrel", Vector2(ix - 0.55, -iz + 0.5), 0.4])
+		props.append(["barrel", Vector2(ix - 1.5, -iz + 0.5), 2.1])
+	else:
+		props.append(["decor:" + String(goods[1]), c2, -PI * 0.5])
+	blocks.append([c2, c2, 0.8])
+	var lights: Array = [[Vector3(ix - 1.05, 0.75, ch.y), 8.0, 1.7, "embers"],
+		[Vector3((counter[0] + counter[1]) * 0.5, 1.6, counter[2]), 6.0, 0.7, ""]]
+	# The steps down from the door (as _house builds them)
+	var drop := float(s.get("step_drop", 0.0))
+	var n := clampi(ceili((drop - 0.12) / 0.34), 0, 10)
+	var ramp := [hz, hz + 0.82 + maxf(n - 1, 0) * 0.5, -drop]
+	return {"hx": hx, "hz": hz, "ix": ix, "iz": iz, "door_x": dx, "door_w": INN_DOOR_W, "blocks": blocks,
+		"props": props, "counter": counter, "hearth": hearth, "lights": lights, "ramp": ramp}
+
+
+## A quad or triangle with its winding put right for the normal it should face (face()'s front side).
+func _qf(pts: Array, n: Vector3, shades: Array) -> void:
+	var cr: Vector3 = ((pts[1] as Vector3) - (pts[0] as Vector3)).cross((pts[2] as Vector3) - (pts[0] as Vector3))
+	if cr.dot(n) > 0.0:
+		pts = pts.duplicate()
+		pts.reverse()
+		shades = shades.duplicate()
+		shades.reverse()
+	face(pts, n, shades)
+
+
+## A stretch of thick wall: outer face a→b (outward nn), inner face ai→bi, from y0 to y1; a cap on top and
+## end faces (the mitred corners / the door's jambs) if asked.
+func _wall_run(a: Vector2, b: Vector2, ai: Vector2, bi: Vector2, nn: Vector2, y0: float, y1: float, ws: float,
+		cap := true, ends := true) -> void:
+	var n := Vector3(nn.x, 0, nn.y)
+	var so := [ws - 0.14, ws - 0.14, ws, ws]
+	var si := [ws - 0.2, ws - 0.2, ws - 0.1, ws - 0.1]
+	_qf([Vector3(a.x, y0, a.y), Vector3(b.x, y0, b.y), Vector3(b.x, y1, b.y), Vector3(a.x, y1, a.y)], n, so)
+	_qf([Vector3(bi.x, y0, bi.y), Vector3(ai.x, y0, ai.y), Vector3(ai.x, y1, ai.y), Vector3(bi.x, y1, bi.y)], -n, si)
+	if cap:
+		_qf([Vector3(a.x, y1, a.y), Vector3(b.x, y1, b.y), Vector3(bi.x, y1, bi.y), Vector3(ai.x, y1, ai.y)], Vector3.UP,
+			[ws + 0.04, ws + 0.04, ws + 0.04, ws + 0.04])
+	if ends:
+		for e in [[a, ai, b], [b, bi, a]]:
+			var p: Vector2 = e[0]
+			var q: Vector2 = e[1]
+			var away := ((p + q) * 0.5 - (e[2] as Vector2)).normalized()
+			var en := Vector3(q.y - p.y, 0, p.x - q.x).normalized()
+			if en.dot(Vector3(away.x, 0, away.y)) < 0.0:
+				en = -en
+			_qf([Vector3(p.x, y0, p.y), Vector3(q.x, y0, q.y), Vector3(q.x, y1, q.y), Vector3(p.x, y1, p.y)], en, si)
+
+
+## The hollow ground floor's walls: each edge in its own layer ("w<i>", with its windows) and again as a
+## knee-high stub ("s<i>"); the front one with the doorway, its timber frame and jambs.
+func _inn_ground(s: Dictionary, poly: PackedVector2Array, ws: float, wall: String) -> void:
+	var P := inn_plan(s, city)
+	var ix: float = P["ix"]
+	var iz: float = P["iz"]
+	var hz: float = P["hz"]
+	var dx: float = P["door_x"]
+	var dw := INN_DOOR_W * 0.5
+	var inner := PackedVector2Array([Vector2(ix, iz), Vector2(-ix, iz), Vector2(-ix, -iz), Vector2(ix, -iz)])
+	var win: String = "window_arch" if wall in ["stone", "moonstone"] else String(style.get("window", "window_shutter"))
+	for i in 4:
+		var a := poly[i]
+		var b := poly[(i + 1) % 4]
+		var ai := inner[i]
+		var bi := inner[(i + 1) % 4]
+		var tdir := (b - a).normalized()
+		var nn := Vector2(tdir.y, -tdir.x)
+		for stub in [false, true]:
+			_layer(("s%d" if stub else "w%d") % i)
+			use(_mkey(wall))
+			var y1 := 1.0 if stub else STOREY
+			if i != 0:
+				_wall_run(a, b, ai, bi, nn, 0.0, y1, ws)
+				continue
+			# The front: either side of the doorway, and the lintel over it
+			var g0 := Vector2(dx + dw, hz)
+			var g1 := Vector2(dx - dw, hz)
+			_wall_run(a, g0, ai, Vector2(g0.x, iz), nn, 0.0, y1, ws)
+			_wall_run(g1, b, Vector2(g1.x, iz), bi, nn, 0.0, y1, ws)
+			if stub:
+				continue
+			_wall_run(g0, g1, Vector2(g0.x, iz), Vector2(g1.x, iz), nn, INN_DOOR_H, STOREY, ws, true, false)
+			_qf([Vector3(g0.x, INN_DOOR_H, hz), Vector3(g1.x, INN_DOOR_H, hz), Vector3(g1.x, INN_DOOR_H, iz), Vector3(g0.x, INN_DOOR_H, iz)],
+				Vector3.DOWN, [ws - 0.25, ws - 0.25, ws - 0.25, ws - 0.25])
+			# A chunky timber frame round the doorway, outside and in
+			use("timber")
+			for zz in [hz + 0.08, iz - 0.08]:
+				for sg in [-1.0, 1.0]:
+					beam(Vector3(dx + sg * (dw + 0.1), 0.14, zz), Vector3(dx + sg * (dw + 0.1), INN_DOOR_H + 0.12, zz), BEAM, 0.42)
+				beam(Vector3(dx - dw - 0.35, INN_DOOR_H + 0.12, zz), Vector3(dx + dw + 0.35, INN_DOOR_H + 0.12, zz), BEAM * 1.2, 0.4)
+		# This wall's windows (kit pieces outside, a lit pane in a frame inside)
+		_layer("w%d" % i)
+		var l := a.distance_to(b)
+		var bays := 2 if l > 5.5 else 1
+		var bl := l / bays
+		for k in bays:
+			var c := a + tdir * bl * (k + 0.5)
+			if i == 0 and absf(c.x - dx) < 0.01:
+				s["door_x"] = c.x
+				continue
+			if bl <= 2.0:
+				continue
+			_place(win, c, tdir, nn, (1.55 if win == "window_shutter" else 1.05))
+			var behind_hearth := i == 3 and absf(c.y - (P["hearth"][0] as Vector2).y) < 1.6
+			var behind_shelves := i == 2 and c.x < float(P["counter"][1])
+			if not behind_hearth and not behind_shelves:
+				_inner_window(c - nn * (INN_WT + 0.01), tdir, -nn, win == "window_arch")
+	# The plank floor, a stone threshold in the doorway
+	_layer("lo")
+	use("plank")
+	_qf([Vector3(ix, INN_FLOOR, iz), Vector3(-ix, INN_FLOOR, iz), Vector3(-ix, INN_FLOOR, -iz), Vector3(ix, INN_FLOOR, -iz)],
+		Vector3.UP, [0.42, 0.42, 0.42, 0.42])
+	use("stone")
+	_qf([Vector3(dx + dw, INN_FLOOR, hz + 0.05), Vector3(dx - dw, INN_FLOOR, hz + 0.05), Vector3(dx - dw, INN_FLOOR, iz),
+		Vector3(dx + dw, INN_FLOOR, iz)], Vector3.UP, [0.5, 0.5, 0.5, 0.5])
+
+
+## A window seen from inside: a lit pane (the shutters are outside) in a timber frame with a cross bar.
+func _inner_window(c: Vector2, tdir: Vector2, n2: Vector2, arch: bool) -> void:
+	var t := Vector3(tdir.x, 0, tdir.y)
+	var n := Vector3(n2.x, 0, n2.y)
+	var o := Vector3(c.x, 0, c.y)
+	var y0 := 1.05
+	var y1 := 2.45 if arch else 2.2
+	var hw := 0.5
+	use("glow")
+	_qf([o - t * hw + Vector3(0, y0, 0), o + t * hw + Vector3(0, y0, 0), o + t * hw + Vector3(0, y1, 0), o - t * hw + Vector3(0, y1, 0)],
+		n, [0.6, 0.6, 0.6, 0.6])
+	if arch:
+		_qf([o - t * hw + Vector3(0, y1, 0), o + t * hw + Vector3(0, y1, 0), o + Vector3(0, y1 + 0.45, 0)], n, [0.6, 0.6, 0.6])
+	use("timber")
+	var f := n * 0.05
+	beam(o - t * (hw + 0.06) + Vector3(0, y0 - 0.06, 0) + f, o + t * (hw + 0.06) + Vector3(0, y0 - 0.06, 0) + f, 0.08, 0.45)
+	beam(o - t * (hw + 0.06) + Vector3(0, y1, 0) + f, o + t * (hw + 0.06) + Vector3(0, y1, 0) + f, 0.07, 0.45)
+	for sg in [-1.0, 1.0]:
+		beam(o + t * sg * (hw + 0.02) + Vector3(0, y0, 0) + f, o + t * sg * (hw + 0.02) + Vector3(0, y1, 0) + f, 0.07, 0.42)
+	beam(o + Vector3(0, y0, 0) + f, o + Vector3(0, y1, 0) + f, 0.035, 0.4)
+	beam(o - t * hw + Vector3(0, (y0 + y1) * 0.5, 0) + f, o + t * hw + Vector3(0, (y0 + y1) * 0.5, 0) + f, 0.035, 0.4)
+
+
+## The room's furniture ("lo") and its ceiling ("up").
+func _inn_room(s: Dictionary) -> void:
+	var P := inn_plan(s, city)
+	var ix: float = P["ix"]
+	var iz: float = P["iz"]
+	var dx: float = P["door_x"]
+	var dw := INN_DOOR_W * 0.5
+	var fl := INN_FLOOR
+	_layer("lo")
+	# The door's two leaves, swung in against the front wall
+	for sg in [-1.0, 1.0]:
+		var h := Vector3(dx + sg * dw, 0, iz - 0.07)
+		var along := Vector3(sg * cos(0.2), 0, -sin(0.2))
+		var nrm := Vector3(-along.z, 0, along.x)
+		var c := h + along * 0.54
+		use("plank")
+		cuboid(c + Vector3(0, fl + 1.36, 0), along * 0.53, Vector3(0, 1.34, 0), nrm * 0.055, 0.46)
+		use("iron")
+		for yy in [0.55, 2.25]:
+			cuboid(c + Vector3(0, fl + yy, 0), along * 0.5, Vector3(0, 0.06, 0), nrm * 0.075, 0.35)
+		var ring := c - along * 0.32 + Vector3(0, fl + 1.25, 0) - nrm * 0.1
+		cuboid(ring, along * 0.07, Vector3(0, 0.07, 0), nrm * 0.02, 0.4)
+	# Hearth: a stone breast with the fire box open to the room, a raised hearthstone, a timber mantel
+	var hc: Vector2 = P["hearth"][0]
+	var hzw: float = P["hearth"][1]
+	var bx := ix + 0.01
+	use("stone")
+	for sg in [-1.0, 1.0]:   # the cheeks
+		cuboid(Vector3(bx - 0.6, fl + 0.6, hc.y + sg * (hzw - 0.22)), Vector3(0.6, 0, 0), Vector3(0, 0.6, 0), Vector3(0, 0, 0.22), 0.5)
+	cuboid(Vector3(bx - 0.25, fl + 0.6, hc.y), Vector3(0.25, 0, 0), Vector3(0, 0.6, 0), Vector3(0, 0, hzw - 0.44), 0.3)   # (back)
+	cuboid(Vector3(bx - 0.6, (fl + 1.2 + INN_HEARTH_TOP) * 0.5, hc.y), Vector3(0.6, 0, 0),
+		Vector3(0, (INN_HEARTH_TOP - fl - 1.2) * 0.5, 0), Vector3(0, 0, hzw), 0.48)   # (the breast over the opening)
+	cuboid(Vector3(bx - 0.75, fl + 0.07, hc.y), Vector3(0.75, 0, 0), Vector3(0, 0.07, 0), Vector3(0, 0, hzw + 0.15), 0.55)   # hearthstone
+	use("timber")
+	cuboid(Vector3(bx - 0.66, fl + 1.3, hc.y), Vector3(0.68, 0, 0), Vector3(0, 0.09, 0), Vector3(0, 0, hzw + 0.12), 0.42)   # mantel
+	# The fire: crossed logs, a bed of embers, three flames
+	var fc := Vector3(bx - 0.62, fl + 0.14, hc.y)
+	beam(fc + Vector3(-0.15, 0.08, -0.35), fc + Vector3(0.12, 0.1, 0.3), 0.08, 0.3)
+	beam(fc + Vector3(0.1, 0.1, -0.32), fc + Vector3(-0.18, 0.14, 0.32), 0.08, 0.32)
+	use("glow")
+	for k in 5:
+		var e := fc + Vector3(-0.15 + (k % 3) * 0.12, 0.03, -0.24 + k * 0.12)
+		cuboid(e, Vector3(0.06, 0, 0.03), Vector3(0, 0.03, 0), Vector3(-0.02, 0, 0.06), 0.6)
+	_flame(fc + Vector3(0, 0.12, 0), 0.17, 0.75, 0.3)
+	_flame(fc + Vector3(0.05, 0.1, -0.2), 0.12, 0.5, 1.1)
+	_flame(fc + Vector3(-0.02, 0.1, 0.21), 0.12, 0.55, 0.7)
+	# Little things on the mantel: two jugs and a pot
+	_jug(Vector3(bx - 0.6, fl + 1.39, hc.y - 0.65), "copper", 0.8)
+	_jug(Vector3(bx - 0.6, fl + 1.39, hc.y + 0.7), "plank", 1.0)
+	# Bar counter: a plank body, a thick top with an overhang, a foot rail; shelves of jugs on the wall behind
+	var co: Array = P["counter"]
+	var x0: float = co[0]
+	var x1: float = co[1]
+	var cz: float = co[2]
+	var mx := (x0 + x1) * 0.5
+	var hl := (x1 - x0) * 0.5
+	use("plank")
+	cuboid(Vector3(mx, fl + 0.45, cz), Vector3(hl, 0, 0), Vector3(0, 0.45, 0), Vector3(0, 0, 0.3), 0.4)
+	use("timber")
+	cuboid(Vector3(mx + 0.06, fl + 0.98, cz + 0.08), Vector3(hl + 0.06, 0, 0), Vector3(0, 0.07, 0), Vector3(0, 0, 0.44), 0.52)
+	for xx in [x1 - 0.05, mx]:
+		beam(Vector3(xx, fl, cz + 0.33), Vector3(xx, fl + 0.92, cz + 0.33), 0.08, 0.38)
+	beam(Vector3(x0 + 0.1, fl + 0.22, cz + 0.45), Vector3(x1 + 0.05, fl + 0.22, cz + 0.45), 0.045, 0.35)
+	for yy in [1.7, 2.35]:
+		use("timber")
+		cuboid(Vector3(mx - 0.2, fl + yy, -iz + 0.17), Vector3(hl - 0.4, 0, 0), Vector3(0, 0.04, 0), Vector3(0, 0, 0.17), 0.5)
+		for k in 7:
+			var jx := x0 + 0.55 + k * (2.0 * hl - 1.4) / 6.0
+			_jug(Vector3(jx, fl + yy + 0.04, -iz + 0.17), "copper" if (k + int(yy * 10)) % 3 == 0 else "plank", 0.65 + 0.1 * (k % 3))
+	for k in 3:   # tankards on the counter
+		_jug(Vector3(x0 + 1.2 + k * 1.15, fl + 1.05, cz + 0.12), "copper", 0.55)
+	# A lantern on the counter's end
+	use("iron")
+	var lp := Vector3(x1 - 0.3, fl + 1.05, cz)
+	cuboid(lp + Vector3(0, 0.05, 0), Vector3(0.13, 0, 0), Vector3(0, 0.05, 0), Vector3(0, 0, 0.13), 0.3)
+	cuboid(lp + Vector3(0, 0.47, 0), Vector3(0.15, 0, 0), Vector3(0, 0.04, 0), Vector3(0, 0, 0.15), 0.3)
+	use("glow")
+	lathe(lp + Vector3(0, 0.1, 0), [Vector2(0.0, 0.0), Vector2(0.1, 0.0), Vector2(0.11, 0.18), Vector2(0.09, 0.33), Vector2(0.0, 0.33)], 6, 0.7)
+	# Tables, benches, stools, barrels
+	for p in P["props"]:
+		var at: Vector2 = p[1]
+		match String(p[0]):
+			"table":
+				_table(Vector3(at.x, fl, at.y))
+			"stool":
+				_stool(Vector3(at.x, fl, at.y), float(p[2]))
+			"barrel":
+				_detail("decor:cider_barrel", Transform3D(Basis(Vector3.UP, float(p[2])), Vector3(at.x, fl, at.y)))
+			_:
+				_detail(String(p[0]), Transform3D(Basis(Vector3.UP, float(p[2])), Vector3(at.x, fl, at.y)))
+	# The ceiling and its joists (hidden with the floor above when the camera looks in)
+	_layer("up")
+	use("plank")
+	var cy := STOREY - 0.02
+	_qf([Vector3(ix, cy, iz), Vector3(-ix, cy, iz), Vector3(-ix, cy, -iz), Vector3(ix, cy, -iz)], Vector3.DOWN, [0.3, 0.3, 0.3, 0.3])
+	use("timber")
+	for k in 4:
+		var jx := -ix + (k + 0.5) * ix * 0.5
+		beam(Vector3(jx, cy - 0.16, -iz), Vector3(jx, cy - 0.16, iz), 0.15, 0.36)
+
+
+## A table (plank top on four chunky legs and a stretcher) with a bench on each long side, and a tankard and
+## a candle on it.
+func _table(c: Vector3) -> void:
+	use("timber")
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			beam(c + Vector3(sx * 0.78, 0, sz * 0.32), c + Vector3(sx * 0.74, 0.92, sz * 0.3), 0.07, 0.36)
+	beam(c + Vector3(-0.78, 0.3, 0), c + Vector3(0.78, 0.3, 0), 0.05, 0.34)
+	use("plank")
+	cuboid(c + Vector3(0, 0.98, 0), Vector3(0.95, 0, 0), Vector3(0, 0.06, 0), Vector3(0, 0, 0.47), 0.5)
+	for sz in [-1.0, 1.0]:
+		var b := c + Vector3(0, 0, sz * 0.86)
+		cuboid(b + Vector3(0, 0.52, 0), Vector3(0.88, 0, 0), Vector3(0, 0.05, 0), Vector3(0, 0, 0.17), 0.48)
+		use("timber")
+		for sx in [-1.0, 1.0]:
+			cuboid(b + Vector3(sx * 0.66, 0.24, 0), Vector3(0.05, 0, 0), Vector3(0, 0.24, 0), Vector3(0, 0, 0.14), 0.36)
+		use("plank")
+	_jug(c + Vector3(-0.45, 1.04, 0.12), "copper", 0.55)
+	_jug(c + Vector3(0.3, 1.04, -0.15), "copper", 0.55)
+	use("iron")
+	cuboid(c + Vector3(0.05, 1.06, 0.18), Vector3(0.1, 0, 0), Vector3(0, 0.02, 0), Vector3(0, 0, 0.1), 0.35)
+	use("glow")
+	lathe(c + Vector3(0.05, 1.08, 0.18), [Vector2(0.0, 0.0), Vector2(0.04, 0.0), Vector2(0.04, 0.16), Vector2(0.0, 0.2)], 5, 0.75)
+
+
+## A three-legged stool with a square seat, turned by yaw.
+func _stool(c: Vector3, yaw: float) -> void:
+	var r := Basis(Vector3.UP, yaw)
+	use("timber")
+	for k in 4:
+		var a := TAU * (k + 0.5) / 4.0
+		var foot := c + r * Vector3(cos(a) * 0.27, 0, sin(a) * 0.27)
+		var top := c + r * Vector3(cos(a) * 0.15, 0.7, sin(a) * 0.15)
+		beam(foot, top, 0.04, 0.36)
+	use("plank")
+	cuboid(c + Vector3(0, 0.74, 0), r * Vector3(0.24, 0, 0), Vector3(0, 0.05, 0), r * Vector3(0, 0, 0.24), 0.5)
+
+
+## A jug or tankard (a six-sided turned body), `k` scales it.
+func _jug(at: Vector3, mat: String, k: float) -> void:
+	use(mat)
+	lathe(at, [Vector2(0.0, 0.0), Vector2(0.11, 0.0), Vector2(0.13, 0.12), Vector2(0.1, 0.26), Vector2(0.07, 0.31),
+		Vector2(0.08, 0.34), Vector2(0.0, 0.34)].map(func(v: Vector2): return v * k), 6, 0.5)
+
+
+## A flame: a four-sided spike, twisted by `rot`, glowing.
+func _flame(c: Vector3, r: float, h: float, rot: float) -> void:
+	use("glow")
+	var base: Array = []
+	for k in 4:
+		var a := rot + TAU * k / 4.0
+		base.append(c + Vector3(cos(a) * r, h * 0.22, sin(a) * r))
+	var tip := c + Vector3(r * 0.25, h, 0)
+	var foot := c
+	for k in 4:
+		var p: Vector3 = base[k]
+		var q: Vector3 = base[(k + 1) % 4]
+		for apex in [tip, foot]:
+			var n: Vector3 = (p + q + (apex as Vector3)) / 3.0 - (c + Vector3(0, h * 0.22, 0))
+			_qf([p, q, apex], n.normalized(), [0.7, 0.7, 0.9 if apex == tip else 0.5])
 
 
 ## The village well: a hollow stone ring with a coping lip and dark water inside, two posts and a tie
@@ -481,7 +905,7 @@ func _openings(s: Dictionary, poly: PackedVector2Array, y0: float, f: int, frame
 
 func _place(piece: String, c: Vector2, tdir: Vector2, nn: Vector2, y: float) -> void:
 	var bas := Basis(Vector3(tdir.x, 0, tdir.y), Vector3.UP, Vector3(nn.x, 0, nn.y))
-	details.append([piece, Transform3D(bas, Vector3(c.x, y, c.y))])
+	_detail(piece, Transform3D(bas, Vector3(c.x, y, c.y)))
 
 
 static func _v3(p: Vector2, nn: Vector2, y: float) -> Vector3:
@@ -591,8 +1015,15 @@ func _pitched(hx: float, hz: float, yt: float, p: float, hip: bool, rkey: String
 		var cp := _rp(L - 1.0, 0, S * 0.35, swap)
 		var top := yr + 0.5
 		use("stone")
-		cuboid(Vector3(cp.x, top * 0.5, cp.z), Vector3(0.55, 0, 0), Vector3(0, top * 0.5, 0), Vector3(0, 0, 0.55), 0.5)
-		details.append(["chimney_cap", Transform3D(Basis(), Vector3(cp.x, top, cp.z))])
+		if _hollow:   # (the stack rises from the hearth in the inn's room: its foot is in the room's layer)
+			_layer("lo")
+			var y0 := INN_HEARTH_TOP
+			cuboid(Vector3(cp.x, (y0 + STOREY) * 0.5, cp.z), Vector3(0.55, 0, 0), Vector3(0, (STOREY - y0) * 0.5, 0), Vector3(0, 0, 0.55), 0.5)
+			_layer("up")
+			cuboid(Vector3(cp.x, (STOREY + top) * 0.5, cp.z), Vector3(0.55, 0, 0), Vector3(0, (top - STOREY) * 0.5, 0), Vector3(0, 0, 0.55), 0.5)
+		else:
+			cuboid(Vector3(cp.x, top * 0.5, cp.z), Vector3(0.55, 0, 0), Vector3(0, top * 0.5, 0), Vector3(0, 0, 0.55), 0.5)
+		_detail("chimney_cap", Transform3D(Basis(), Vector3(cp.x, top, cp.z)))
 
 
 static func _rp(x: float, y: float, z: float, swap: bool) -> Vector3:
@@ -717,6 +1148,7 @@ func _v(p: Vector3, n: Vector3, uv: Vector2, s: float) -> void:
 		if m.length_squared() > 1e-12:
 			m = m.normalized()
 			nn = m if m.dot(n) > 0.0 else -m
+	_used[_sk] = true
 	_cur.set_normal(xf.basis * nn)
 	_cur.set_uv(uv)
 	_cur.set_color(Color(s, s, s))

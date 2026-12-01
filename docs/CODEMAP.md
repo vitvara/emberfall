@@ -4,7 +4,7 @@
 task lists under **Read**, at the line ranges given. Do not scan the repository. Line numbers are from
 2026-12-01; if a range looks off, `grep -n "func <name>"` in that one file instead of reading more.
 
-Godot: `/Applications/Godot.app/Contents/MacOS/Godot` (alias `Godot` below). Blender: `Blender` on PATH.
+Godot: `~/Applications/Godot.app/Contents/MacOS/Godot` (alias `Godot` below). Blender: `Blender` on PATH.
 Design docs: `docs/GEAR_PROGRESSION.md` (formulas §1–§6, phases §8), `docs/STORY.md`, `docs/TASKS.md`.
 
 ---

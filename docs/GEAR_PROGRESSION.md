@@ -88,6 +88,10 @@ item_armor (ilvl, slot, type)   = A[type] × 1.15^ilvl × W[slot]
 | Leather | 30 | Blademaster | ≈ 2800 |
 | Cloth | 13 | Oracle, Arcanist | ≈ 1200 (today's Oracle) |
 
+**Implementation note:** `Progression.item_stats` is class-relative: `0.45 × class stat × P(ilvl) × W / 5.65 × M`,
+so a full on-level rare set at level 20 equals the reference stats exactly. The `3.3` and the armour `A`
+constants above are display approximations only. Mob armour is `800 × P(level)`.
+
 **Points** are split into stats by the class's own stat ratio (a plate item gives str/sta, a cloth item
 int/sta/spi). One point = one stat point. A rare chest at ilvl 1 has 4 points, at ilvl 9 12 points, at
 ilvl 20 54 points.

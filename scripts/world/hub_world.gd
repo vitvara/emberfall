@@ -785,7 +785,7 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	var d := minf(delta, 0.1)
-	controller.blocked = _entering or ui_blocked or dialog_open or map_open or inv_open or char_open
+	controller.blocked = _entering or ui_blocked or dialog_open or inv_open or char_open   # (not the map: heroes walk with it open)
 	tick(d)  # RaidWorld loop: the hero (via its controller), dummies, auras, projectiles, ground zones
 	_tick_dummies(d)
 	_tick_zone(d)

@@ -1,0 +1,690 @@
+"""Four-legged monsters: an adjustable quadruped skeleton + a body mesh fitted to it (rat first, A1.1).
+
+Run:  blender -b --python-exit-code 1 -P art/models/quadruped.py -- rat [--src <Rat.obj or OBJ-*.zip>]
+Writes assets/models/quaternius/monsters/<kind>/<kind>.glb (git-ignored: built from a pack mesh) and
+previews art/out/<kind>_body/<kind>_{34,side,pose,bones}.png (pose = bite test of the weights, bones = x-ray).
+Rest pose only, no clips yet (A1.3 adds them).
+
+Source: the rat is Rat.obj from the OBJ animal pack (~/Downloads/OBJ-*.zip, see reports/a0_pack_search.md),
+read straight from the zip, never copied into the repo. prep_rat reshapes it in raw units (straight tail with
+a rebuilt tip, big cupped ears, bigger wider head) and adds parts (fangs, eye gems, a jagged fur ridge); the
+body is decimated (X-symmetric) so all lands on src.tris, scaled to metres, slit at the mouth, smart-UV'd for
+A1.2's paint, and given flat placeholder materials (grey, pink, teeth, eye, mouth).
+
+Frame: metres, Z up, the beast faces -Y (Godot +Z after export), origin on the ground between the feet,
+its left side is +X (".L"). Every bone's X axis is world +X, so pitching any bone (legs, spine, neck,
+head, jaw, tail) is a rotation about its local X on both sides: + turns a forward-pointing tip down (jaw
+opens, head dips), a backward-pointing tip up (tail lifts), a downward-pointing tip back (leg swings back).
+
+Skeleton params (QUADRUPEDS[kind]["rig"]); a boar or a wolf is another dict, same builder:
+  spine   pelvis (y, z), chest (y, z), arch (m, upward bulge), count (bones: hips, spine_1.., chest)
+  neck    end (y, z): where the head starts (the neck runs from the chest point to it)
+  head    length (m), pitch (deg from horizontal-forward, + = up)
+  jaw     pivot (y, z), length, pitch; mouth = (z at the pivot, z at the jaw tip): the lip line. The mesh
+          is slit along it in front of corner (y of the mouth corner) and lined with a dark mouth, skin
+          under the line goes to the jaw (the auto weights blur the mouth)
+  legs    front / hind: root (x, y, z) on the left side (mirrored to the right), bones = 4 x (length,
+          angle in degrees from straight down, + = toward the head): upper, lower, cannon (meta-
+          carpal / -tarsal) and foot (toes). Front legs hang off the chest, hind legs off the hips.
+  tail    base (y, z), length (total), pitch = one angle per bone (deg from horizontal-backward, + = up);
+          the bone count is len(pitch). Tail skin is weighted along the chain, not by bone heat.
+Bones: root, hips, spine_1.., chest, neck, head, jaw, {front,hind}_{upper,lower,cannon,foot}.{L,R}, tail_1..
+"""
+import glob
+import math
+import os
+import sys
+import tempfile
+import zipfile
+
+import bmesh
+import bpy
+from mathutils import Matrix, Vector
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT = os.path.join(ROOT, "assets", "models", "quaternius", "monsters")
+PREVIEW = os.path.join(ROOT, "art", "out")
+
+QUADRUPEDS = {
+    "rat": {
+        # source mesh: raw OBJ units -> metres (back ~0.56 m: knee-high to a 1.8 m hero, nose to rump ~1 m)
+        "src": {"zip_glob": "~/Downloads/OBJ-*.zip", "member": "OBJ/Rat.obj", "scale": 0.25, "origin_y": 0.1,
+                "tris": 2200},
+        "colors": {"Grey": (0.13, 0.115, 0.105), "Pink": (0.46, 0.30, 0.28), "Teeth": (0.62, 0.55, 0.36),
+                   "Eye": (0.55, 0.06, 0.03), "Mouth": (0.16, 0.035, 0.04)},
+        "rig": {
+            "spine": {"pelvis": (0.27, 0.36), "chest": (-0.16, 0.33), "arch": 0.04, "count": 4},
+            "neck": {"end": (-0.27, 0.35)},
+            "head": {"length": 0.32, "pitch": -7.0},
+            "jaw": {"pivot": (-0.33, 0.275), "length": 0.20, "pitch": -6.0, "mouth": (0.258, 0.262),
+                    "corner": -0.40},
+            "legs": {
+                "front": {"root": (0.085, -0.20, 0.27),
+                          "bones": [(0.14, -27), (0.10, 25), (0.083, 65), (0.075, 84)]},
+                "hind": {"root": (0.11, 0.29, 0.31),
+                         "bones": [(0.16, 39), (0.19, -65), (0.175, 59), (0.072, 82)]},
+            },
+            "tail": {"base": (0.46, 0.19), "length": 0.775, "pitch": [-48, -12, 4, 14, 22]},
+        },
+    },
+}
+
+
+# ------------------------------------------------------------------ skeleton
+
+def _down(angle):
+    """Unit vector in the side plane: angle degrees from straight down, + toward the head (-Y)."""
+    a = math.radians(angle)
+    return Vector((0.0, -math.sin(a), -math.cos(a)))
+
+
+def _fwd(pitch):
+    a = math.radians(pitch)
+    return Vector((0.0, -math.cos(a), math.sin(a)))
+
+
+def _back(pitch):
+    a = math.radians(pitch)
+    return Vector((0.0, math.cos(a), math.sin(a)))
+
+
+def skeleton_points(R):
+    """{bone: (head, tail, parent)} in metres, from the params alone (no Blender needed)."""
+    B = {"root": (Vector((0, 0, 0)), Vector((0, 0, 0.12)), None)}
+    sp = R["spine"]
+    p0 = Vector((0, sp["pelvis"][0], sp["pelvis"][1]))
+    p1 = Vector((0, sp["chest"][0], sp["chest"][1]))
+    n = sp["count"]
+    pts = [p0.lerp(p1, i / n) + Vector((0, 0, 4 * sp["arch"] * (i / n) * (1 - i / n))) for i in range(n + 1)]
+    names = ["hips"] + ["spine_%d" % i for i in range(1, n - 1)] + ["chest"]
+    parent = "root"
+    for i, nm in enumerate(names):
+        B[nm] = (pts[i], pts[i + 1], parent)
+        parent = nm
+    chest = pts[-1]
+    neck_end = Vector((0, R["neck"]["end"][0], R["neck"]["end"][1]))
+    B["neck"] = (chest, neck_end, "chest")
+    B["head"] = (neck_end, neck_end + _fwd(R["head"]["pitch"]) * R["head"]["length"], "neck")
+    j = R["jaw"]
+    jp = Vector((0, j["pivot"][0], j["pivot"][1]))
+    B["jaw"] = (jp, jp + _fwd(j["pitch"]) * j["length"], "head")
+    for leg, L in R["legs"].items():
+        for side, sx in (("L", 1), ("R", -1)):
+            p = Vector((L["root"][0] * sx, L["root"][1], L["root"][2]))
+            parent = "chest" if leg == "front" else "hips"
+            for nm, (ln, ang) in zip(("upper", "lower", "cannon", "foot"), L["bones"]):
+                q = p + _down(ang) * ln
+                bn = "%s_%s.%s" % (leg, nm, side)
+                B[bn] = (p, q, parent)
+                p, parent = q, bn
+    t = R["tail"]
+    p = Vector((0, t["base"][0], t["base"][1]))
+    seg = t["length"] / len(t["pitch"])
+    parent = "hips"
+    for i, ang in enumerate(t["pitch"]):
+        q = p + _back(ang) * seg
+        bn = "tail_%d" % (i + 1)
+        B[bn] = (p, q, parent)
+        p, parent = q, bn
+    return B
+
+
+def build_armature(R, name):
+    B = skeleton_points(R)
+    arm_data = bpy.data.armatures.new(name + "_rig")
+    arm = bpy.data.objects.new(name + "_rig", arm_data)
+    bpy.context.scene.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    for nm, (h, t, _p) in B.items():
+        eb = arm_data.edit_bones.new(nm)
+        eb.head, eb.tail = h, t
+        d = (t - h).normalized()
+        eb.align_roll(Vector((1, 0, 0)).cross(d))          # local X = world +X
+    for nm, (h, _t, p) in B.items():
+        if p:
+            eb = arm_data.edit_bones[nm]
+            eb.parent = arm_data.edit_bones[p]
+            eb.use_connect = (eb.parent.tail - h).length < 1e-5
+    arm_data.edit_bones["root"].use_deform = False
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return arm, B
+
+
+# ------------------------------------------------------------------ source mesh
+
+def find_src(cfg, args):
+    src = args[args.index("--src") + 1] if "--src" in args else None
+    if src is None:
+        zips = sorted(glob.glob(os.path.expanduser(cfg["zip_glob"])))
+        if not zips:
+            raise SystemExit("no source: pass --src <obj or zip> (%s)" % cfg["zip_glob"])
+        src = zips[-1]
+    if src.endswith(".zip"):
+        tmp = tempfile.mkdtemp(prefix="quadruped_")
+        with zipfile.ZipFile(src) as z:
+            stem = cfg["member"][:-4]
+            for m in (stem + ".obj", stem + ".mtl"):
+                if m in z.namelist():
+                    z.extract(m, tmp)
+        src = os.path.join(tmp, cfg["member"])
+    return src
+
+
+def import_obj(path):
+    bpy.ops.wm.obj_import(filepath=path)
+    ob = bpy.context.selected_objects[0]
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return ob
+
+
+def _smooth(x, e0, e1):
+    t = min(1.0, max(0.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
+
+
+def prep_rat(ob):
+    """Raw OBJ units (head -Y, up Z, back 2.24 high, tail to y 4.7). Straightens the tail and rebuilds its
+    curled tip, swaps the small pack ears for big cupped ones, makes the head bigger and wider, and returns
+    the extra parts (ears, fangs, eye gems, a jagged fur ridge) as {material name: [faces]} for add_parts."""
+    me = ob.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    pink = me.materials.find("Pink")
+    parts = {"Grey": [], "Pink": [], "Teeth": [], "Eye": []}
+    # tail: cut the curled end, centre the rest on x = 0, then extrude a tapering, lifting tip
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y > 3.4], context="VERTS")
+    tail = [v for v in bm.verts if v.co.y > 1.9]
+    for v in tail:
+        near = [w.co.x for w in tail if abs(w.co.y - v.co.y) < 0.08]
+        v.co.x -= sum(near) / len(near) * _smooth(v.co.y, 1.95, 2.3)
+    rim = [e for e in bm.edges if e.is_boundary and e.verts[0].co.y > 3.0]
+    ring = list({v for e in rim for v in e.verts})
+    ym = sum(v.co.y for v in ring) / len(ring)
+    for v in ring:
+        v.co.y = ym
+    for step in range(4):
+        ext = bmesh.ops.extrude_edge_only(bm, edges=rim)
+        nv = [g for g in ext["geom"] if isinstance(g, bmesh.types.BMVert)]
+        rim = [g for g in ext["geom"] if isinstance(g, bmesh.types.BMEdge)]
+        cen = sum((v.co for v in nv), Vector()) / len(nv)
+        for v in nv:
+            v.co = cen + (v.co - cen) * 0.72 + Vector((0, 0.3, 0.05 + 0.03 * step))
+    tipv = list({v for e in rim for v in e.verts})
+    cen = sum((v.co for v in tipv), Vector()) / len(tipv)
+    bmesh.ops.pointmerge(bm, verts=tipv, merge_co=cen + Vector((0, 0.25, 0.08)))
+    for f in bm.faces:
+        if f.calc_center_median().y > 3.3:
+            f.material_index = pink
+    # ears: drop the pack's little flaps (fill the holes), remember where they sat
+    ear_bases = []
+    for sx in (1, -1):
+        ear_f = [f for f in bm.faces if f.material_index == pink and f.calc_center_median().z > 1.45
+                 and -1.1 < f.calc_center_median().y < -0.6 and f.calc_center_median().x * sx > 0.1]
+        ear_v = {v for f in ear_f for v in f.verts}
+        ring = [v for v in ear_v if any(f.material_index != pink for f in v.link_faces)]
+        ear_bases.append(sum((v.co for v in ring), Vector()) / len(ring))
+        bmesh.ops.delete(bm, geom=ear_f, context="FACES_ONLY")
+        loose = [v for v in bm.verts if not v.link_faces]
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+    bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)
+    # head: bigger and wider (scaled about the back of the skull)
+    c = Vector((0.0, -0.85, 1.35))
+    for v in bm.verts:
+        w = _smooth(-v.co.y, 0.6, 0.95) * _smooth(v.co.z, 0.75, 1.0)
+        if w > 0:
+            d = v.co - c
+            v.co = v.co.lerp(c + Vector((d.x * 1.3, d.y * 1.08, d.z * 1.18)), w)
+    ear_bases = [c + Vector(((b.x - c.x) * 1.3, (b.y - c.y) * 1.08, (b.z - c.z) * 1.18)) for b in ear_bases]
+    bm.to_mesh(me)
+    from mathutils.bvhtree import BVHTree
+    bvh = BVHTree.FromBMesh(bm)
+    bm.free()
+
+    def surface(origin, direction):
+        hit = bvh.ray_cast(origin, direction)
+        return hit[0], hit[1]
+
+    # big cupped ears: pink inside, grey back, opening forward and out, leaning back (menacing)
+    outline = [(-0.13, 0.0), (-0.24, 0.17), (-0.27, 0.38), (-0.2, 0.57), (-0.06, 0.68),
+               (0.09, 0.66), (0.22, 0.52), (0.27, 0.31), (0.2, 0.11), (0.12, 0.0)]
+    for b, sx in zip(ear_bases, (1, -1)):
+        up = Vector((0.45 * sx, 0.45, 1.0)).normalized()
+        n = Vector((0.75 * sx, -1.0, 0.1))
+        n = (n - up * n.dot(up)).normalized()
+        wv = up.cross(n) * sx
+        o = b - up * 0.08
+        fr = [o + wv * x * 1.25 + up * y * 1.25 for x, y in outline]
+        ctr = o + up * 0.38 * 1.25
+        cf = ctr - n * 0.09
+        bk = [p - n * 0.05 for p in fr]
+        cb = ctr - n * 0.17
+        k = len(fr)
+        for i in range(k):
+            a, bb = fr[i], fr[(i + 1) % k]
+            if i != k - 1:
+                parts["Pink"].append((cf, a, bb) if sx > 0 else (cf, bb, a))
+                parts["Grey"].append((cb, bk[(i + 1) % k], bk[i]) if sx > 0 else (cb, bk[i], bk[(i + 1) % k]))
+            q = (a, bk[i], bk[(i + 1) % k], bb) if sx > 0 else (a, bb, bk[(i + 1) % k], bk[i])
+            parts["Grey"].append(q)
+    # eye gems: small flat octahedra set into the face, sick red
+    for sx in (1, -1):
+        p, nrm = surface(Vector((sx * 2.0, -1.55, 1.5)), Vector((-sx, 0, -0.1)).normalized())
+        if p is None:
+            continue
+        t = Vector((0, -1, 0.25)).normalized()
+        u = nrm.cross(t).normalized()
+        cen = p - nrm * 0.015
+        e = [cen + nrm * 0.06, cen + t * 0.12, cen + u * 0.075, cen - t * 0.095, cen - u * 0.075, cen - nrm * 0.04]
+        ring = [e[1], e[2], e[3], e[4]]
+        for i in range(4):
+            a, bb = ring[i], ring[(i + 1) % 4]
+            parts["Eye"].append((e[0], a, bb) if sx < 0 else (e[0], bb, a))
+            parts["Eye"].append((e[5], bb, a) if sx < 0 else (e[5], a, bb))
+    # fangs: two chunky yellow incisors under the nose, tapered square prisms leaning forward
+    vs = me.vertices
+    tip = min(vs, key=lambda v: v.co.y).co.copy()
+    under = [v.co for v in vs if tip.y + 0.06 < v.co.y < tip.y + 0.2 and abs(v.co.x) < 0.12]
+    zb = min(c.z for c in under)
+    for sx in (1, -1):
+        s = Vector((sx * 0.055, tip.y + 0.14, zb + 0.06))
+        top = [s + Vector((dx * 0.045, dy * 0.04, 0)) for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        bot = [s + Vector((dx * 0.02 + sx * 0.01, dy * 0.015 - 0.06, -0.3)) for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        parts["Teeth"].append(tuple(bot))
+        for i in range(4):
+            parts["Teeth"].append((top[i], top[(i + 1) % 4], bot[(i + 1) % 4], bot[i]))
+    # fur ridge: pairs of jagged blades along the spine, leaning back and out
+    for i, (y, h) in enumerate(((-0.55, 0.2), (-0.2, 0.28), (0.15, 0.34), (0.5, 0.38), (0.85, 0.34), (1.2, 0.26),
+                                (1.5, 0.18))):
+        p, nrm = surface(Vector((0, y, 4.0)), Vector((0, 0, -1)))
+        if p is None:
+            continue
+        for sx in (1, -1):
+            x0 = sx * (0.07 + 0.03 * (i % 2))
+            base = p + Vector((x0, 0, -0.06))
+            L, W = 0.32, 0.09
+            q = [base + Vector((-W, -L / 2, 0)), base + Vector((W, -L / 2, 0)), base + Vector((W, L / 2, 0)),
+                 base + Vector((-W, L / 2, 0))]
+            apex = base + Vector((sx * 0.1, L * 0.75, h * (1.0 - 0.15 * (i % 2)) + 0.06))
+            for j in range(4):
+                parts["Grey"].append((q[j], q[(j + 1) % 4], apex))
+    return parts
+
+
+def add_parts(parts, materials):
+    """{material name: [faces as point tuples]} -> one mesh, material slots matching `materials`."""
+    me = bpy.data.meshes.new("parts")
+    bm = bmesh.new()
+    for nm, faces in parts.items():
+        mi = materials.index(nm)
+        for f in faces:
+            fv = bm.faces.new([bm.verts.new(p) for p in f])
+            fv.material_index = mi
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(me)
+    bm.free()
+    return me
+
+
+def mouth_z(J, y):
+    """z of the lip line at y (straight through the pivot and the jaw tip)."""
+    tip_y = J["pivot"][0] - J["length"] * math.cos(math.radians(J["pitch"]))
+    t = (y - J["pivot"][0]) / (tip_y - J["pivot"][0])
+    return J["mouth"][0] + (J["mouth"][1] - J["mouth"][0]) * t
+
+
+def cut_mouth(ob, J, mouth_mat):
+    """Slit the snout along the lip line (in front of the corner) and line both lips with a dark fan, so
+    the jaw opens into a mouth instead of stretching the cheek."""
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    soft = {i for i, m in enumerate(ob.data.materials) if m.name.endswith(("_grey", "_pink"))}
+    y0, y1 = J["pivot"][0], J["pivot"][0] - 1.0
+    z0, z1 = mouth_z(J, y0), mouth_z(J, y1)
+    d = Vector((0, y1 - y0, z1 - z0)).normalized()
+    no = Vector((1, 0, 0)).cross(d).normalized()           # points up-ish
+    co = Vector((0, y0, z0))
+    cy = J["corner"]
+    faces = [f for f in bm.faces if f.material_index in soft and all(v.co.y < cy + 0.02 and v.co.z > 0.15
+                                                                         for v in f.verts)]
+    geom = list({v for f in faces for v in f.verts}) + list({e for f in faces for e in f.edges}) + faces
+    bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-4, plane_co=co, plane_no=no)
+    on = lambda v: abs((v.co - co).dot(no)) < 2e-4
+    cut = [e for e in bm.edges if on(e.verts[0]) and on(e.verts[1]) and len(e.link_faces) == 2
+           and max(v.co.y for v in e.verts) < cy and any(f.material_index in soft for f in e.link_faces)]
+    bmesh.ops.split_edges(bm, edges=cut)
+    lips = [e for e in bm.edges if e.is_boundary and on(e.verts[0]) and on(e.verts[1])
+            and max(v.co.y for v in e.verts) < cy + 1e-4]
+    side = {}
+    for e in lips:
+        f = e.link_faces[0]
+        up = (f.calc_center_median() - co).dot(no) > 0
+        for v in e.verts:
+            side.setdefault(v, up)
+    inner = {}
+    for up in (True, False):
+        inner[up] = bm.verts.new(Vector((0, cy + 0.01, mouth_z(J, cy + 0.01) + (0.004 if up else -0.004))))
+    for e in lips:
+        up = side[e.verts[0]]
+        f = bm.faces.new((e.verts[0], e.verts[1], inner[up]))
+        f.material_index = mouth_mat
+        if (f.normal.z > 0) == up:
+            f.normal_flip()
+    for v, up in side.items():                               # a hair of a gap: skin() sorts lips by side
+        v.co += no * (0.0015 if up else -0.0015)
+    bm.to_mesh(ob.data)
+    bm.free()
+
+
+def build_body(kind, cfg, args):
+    S = cfg["src"]
+    ob = import_obj(find_src(S, args))
+    ob.name = kind
+    parts = prep_rat(ob) if kind == "rat" else {}
+    # flat placeholder materials (A1.2 paints a texture); slots: the pack's, then the extra parts'
+    names = [m.name for m in ob.data.materials] + [n for n in parts if n not in [m.name for m in ob.data.materials]]
+    for i, nm in enumerate(names):
+        mat = bpy.data.materials.new("%s_%s" % (kind, nm.lower()))
+        mat.diffuse_color = (*cfg["colors"][nm], 1)
+        mat.roughness = 0.9
+        if i < len(ob.data.materials):
+            ob.data.materials[i] = mat
+        else:
+            ob.data.materials.append(mat)
+    # decimate the pack body (mirror-symmetric) so body + parts land on the tri budget
+    extra = add_parts(parts, names) if parts else None
+    n_extra = len(extra.polygons) if extra else 0
+    tris_now = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+    mod = ob.modifiers.new("dec", "DECIMATE")
+    mod.ratio = (S["tris"] - n_extra) / tris_now
+    mod.use_symmetry = True
+    mod.symmetry_axis = "X"
+    mod.use_collapse_triangulate = True
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    if extra:
+        fob = bpy.data.objects.new("parts", extra)
+        bpy.context.scene.collection.objects.link(fob)
+        for m in ob.data.materials:
+            extra.materials.append(m)
+        for o in bpy.context.selected_objects:
+            o.select_set(False)
+        fob.select_set(True)
+        ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.join()
+    # metres, origin on the ground between the feet
+    me = ob.data
+    me.transform(Matrix.Scale(S["scale"], 4) @ Matrix.Translation((0, -S["origin_y"], 0)))
+    zmin = min(v.co.z for v in me.vertices)
+    me.transform(Matrix.Translation((0, 0, -zmin)))
+    J = cfg["rig"]["jaw"]
+    if "corner" in J:
+        names.append("Mouth")
+        mm = bpy.data.materials.new("%s_mouth" % kind)
+        mm.diffuse_color = (*cfg["colors"]["Mouth"], 1)
+        me.materials.append(mm)
+        cut_mouth(ob, J, len(me.materials) - 1)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(me)
+    bm.free()
+    for p in me.polygons:
+        p.use_smooth = False
+    # UVs for A1.2's painted texture
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.01)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return ob
+
+
+# ------------------------------------------------------------------ skin
+
+def _seg_t(p, a, b):
+    ab = b - a
+    return max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
+
+
+def skin(ob, arm, B, R):
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    ob.select_set(True)
+    arm.select_set(True)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+    groups = {g.name: g for g in ob.vertex_groups}
+    for nm in B:
+        if nm not in groups and nm != "root":
+            groups[nm] = ob.vertex_groups.new(name=nm)
+    idx = {g.index: g.name for g in ob.vertex_groups}
+    me = ob.data
+    W = []
+    for v in me.vertices:
+        W.append({idx[g.group]: g.weight for g in v.groups if g.weight > 1e-4})
+    rigid = {i for i, m in enumerate(me.materials) if m.name.endswith(("_teeth", "_eye"))}
+    tail_names = [n for n in B if n.startswith("tail_")]
+    tb = B[tail_names[0]][0]
+    j = R["jaw"]
+    jp_y, jp_z = j["pivot"]
+    jtip = B["jaw"][1]
+    head_y = B["head"][0].y
+    teeth_v = {vi for p in me.polygons if p.material_index in rigid for vi in p.vertices}
+    mouth_v = {vi for p in me.polygons if me.materials[p.material_index].name.endswith("_mouth") for vi in p.vertices}
+    for v in me.vertices:
+        co = v.co
+        w = W[v.index]
+        # left / right: no weight from the other side's legs
+        side = "L" if co.x > 0 else "R"
+        other = ".R" if side == "L" else ".L"
+        if abs(co.x) > 0.005:
+            for k in [k for k in w if k.endswith(other)]:
+                del w[k]
+        # tail: along the chain, blended at the joints, fading into the hips at the base
+        if co.y > tb.y - 0.03 and co.z < tb.z + 0.08:
+            best, bt, bd = None, 0.0, 1e9
+            for i, n in enumerate(tail_names):
+                a, b, _ = B[n]
+                t = _seg_t(co, a, b)
+                d = (a.lerp(b, t) - co).length
+                if d < bd:
+                    best, bt, bd = i, t, d
+            tw = {}
+            n = tail_names[best]
+            if bt > 0.75 and best + 1 < len(tail_names):
+                k = (bt - 0.75) / 0.5
+                tw = {n: 1 - k, tail_names[best + 1]: k}
+            elif bt < 0.25 and best > 0:
+                k = (0.25 - bt) / 0.5
+                tw = {n: 1 - k, tail_names[best - 1]: k}
+            else:
+                tw = {n: 1.0}
+            f = _smooth(co.y, tb.y - 0.03, tb.y + 0.03)
+            if best == 0 and f < 1:
+                w = {k: x * (1 - f) for k, x in w.items()}
+                for k, x in tw.items():
+                    w[k] = w.get(k, 0) + x * f
+            else:
+                w = tw
+        # head: fangs ride the head; under the mouth line forward of the pivot is the jaw
+        if v.index in teeth_v:
+            w = {"head": 1.0}
+        elif co.y < jp_y + 0.01 and co.z > 0.15 and co.y < head_y:
+            mz = mouth_z(j, co.y)
+            if co.y < j.get("corner", jp_y) - 0.005:          # slit lips: hard split
+                k = 1.0 if co.z < mz else 0.0
+            else:
+                k = 1.0 - _smooth(co.z, mz - 0.008, mz + 0.008)
+            k *= _smooth(-co.y, -(jp_y + 0.01), -(jp_y - 0.02))
+            if v.index in mouth_v:
+                k = 1.0 if co.z < mz else 0.0
+            if k > 0:
+                hs = sum(x for x in w.values()) or 1.0
+                w = {kk: x / hs * (1 - k) for kk, x in w.items()}
+                w["jaw"] = w.get("jaw", 0) + k
+            elif co.y < jp_y - 0.02:
+                w.pop("jaw", None)
+        # loose parts the bone heat missed: the nearest bone
+        if not w:
+            near = min((n for n in B if n != "root"), key=lambda n: (B[n][0].lerp(B[n][1], _seg_t(co, B[n][0], B[n][1])) - co).length)
+            w = {near: 1.0}
+        # max 4 influences, normalised
+        top = sorted(w.items(), key=lambda kv: -kv[1])[:4]
+        s = sum(x for _, x in top)
+        W[v.index] = {k: x / s for k, x in top} if s > 0 else {"hips": 1.0}
+    for g in ob.vertex_groups:
+        g.remove(range(len(me.vertices)))
+    for v in me.vertices:
+        for k, x in W[v.index].items():
+            groups[k].add([v.index], x, "REPLACE")
+
+
+# ------------------------------------------------------------------ export + previews
+
+def export(path, ob, arm):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    arm.select_set(True)
+    ob.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_skins=True,
+                              export_animations=False, export_apply=False, export_yup=True)
+
+
+def _bone_sticks(B):
+    """Thin square sticks for the bones (x-ray preview)."""
+    me = bpy.data.meshes.new("sticks")
+    bm = bmesh.new()
+    for nm, (h, t, _p) in B.items():
+        d = t - h
+        if d.length < 1e-6:
+            continue
+        r = 0.01
+        u = d.normalized().orthogonal().normalized() * r
+        w = d.normalized().cross(u).normalized() * r
+        a = [bm.verts.new(h + du) for du in (u, w, -u, -w)]
+        b = bm.verts.new(t)
+        for i in range(4):
+            bm.faces.new((a[i], a[(i + 1) % 4], b))
+        bm.faces.new(a[::-1])
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new("sticks", me)
+    bpy.context.scene.collection.objects.link(ob)
+    mat = bpy.data.materials.new("stick")
+    mat.diffuse_color = (1.0, 0.45, 0.05, 1)
+    me.materials.append(mat)
+    return ob
+
+
+def _human_post():
+    """A 1.8 m slab with a knee band at 0.45-0.5 m, for scale in the side view."""
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(-0.35, -0.75, 0.9), scale=(0.2, 0.25, 1.8))
+    post = bpy.context.active_object
+    m = bpy.data.materials.new("post")
+    m.diffuse_color = (0.45, 0.47, 0.5, 1)
+    post.data.materials.append(m)
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(-0.35, -0.75, 0.475), scale=(0.22, 0.27, 0.05))
+    band = bpy.context.active_object
+    m2 = bpy.data.materials.new("band")
+    m2.diffuse_color = (0.7, 0.2, 0.15, 1)
+    band.data.materials.append(m2)
+    return [post, band]
+
+
+def _pose_test(arm):
+    """Bite + trot-ish pose to check the weights."""
+    pb = arm.pose.bones
+    rot = {"jaw": 30, "head": -14, "neck": -8, "front_upper.L": -40, "front_lower.L": 60, "front_cannon.L": -30,
+           "hind_upper.R": 25, "hind_lower.R": -20, "tail_1": 25, "tail_2": 20, "tail_3": 20, "tail_4": 15}
+    for n, a in rot.items():
+        pb[n].rotation_mode = "XYZ"
+        pb[n].rotation_euler = (math.radians(a), 0, 0)
+    pb["tail_2"].rotation_euler.z = math.radians(25)
+    pb["tail_3"].rotation_euler.z = math.radians(25)
+
+
+def previews(kind, ob, arm, B):
+    d = os.path.join(PREVIEW, "%s_body" % kind)
+    os.makedirs(d, exist_ok=True)
+    scn = bpy.context.scene
+    scn.render.engine = "BLENDER_WORKBENCH"
+    sh = scn.display.shading
+    sh.light = "STUDIO"
+    sh.color_type = "MATERIAL"
+    sh.show_cavity = True
+    sh.cavity_type = "BOTH"
+    sh.show_shadows = True
+    if scn.world is None:
+        scn.world = bpy.data.worlds.new("w")
+    scn.world.color = (0.20, 0.22, 0.24)
+    scn.render.resolution_x, scn.render.resolution_y = 1000, 700
+    bpy.ops.mesh.primitive_plane_add(size=8, location=(0, 0, 0))
+    ground = bpy.context.active_object
+    gm = bpy.data.materials.new("ground")
+    gm.diffuse_color = (0.18, 0.2, 0.15, 1)
+    ground.data.materials.append(gm)
+    cd = bpy.data.cameras.new("cam")
+    cd.type = "ORTHO"
+    cam = bpy.data.objects.new("cam", cd)
+    scn.collection.objects.link(cam)
+    scn.camera = cam
+    centre = Vector((0, 0.15, 0.22))
+    shots = []
+
+    def shoot(name, az, el, scale, at=centre):
+        a, e = math.radians(az), math.radians(el)
+        dirv = Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+        cam.location = at + dirv * 6
+        cam.rotation_euler = (-dirv).to_track_quat("-Z", "Y").to_euler()
+        cd.ortho_scale = scale
+        p = os.path.join(d, "%s_%s.png" % (kind, name))
+        scn.render.filepath = p
+        bpy.ops.render.render(write_still=True)
+        shots.append(p)
+
+    shoot("34", -40, 34, 2.0)
+    post = _human_post()
+    shoot("side", -90, 0, 2.4, Vector((0, 0.2, 0.4)))
+    for o in post:
+        bpy.data.objects.remove(o, do_unlink=True)
+    _pose_test(arm)
+    sticks = _bone_sticks(B)
+    sticks.hide_render = True
+    shoot("pose", -70, 12, 1.3, Vector((0, -0.2, 0.3)))
+    # x-ray bones in rest pose (debug)
+    for pb in arm.pose.bones:
+        pb.rotation_euler = (0, 0, 0)
+    sticks.hide_render = False
+    sh.show_xray = True
+    sh.xray_alpha = 0.2
+    shoot("bones", -90, 0, 2.2)
+    sh.show_xray = False
+    return shots
+
+
+def main():
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    kinds = [a for a in args if a in QUADRUPEDS] or list(QUADRUPEDS)
+    for kind in kinds:
+        cfg = QUADRUPEDS[kind]
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        ob = build_body(kind, cfg, args)
+        arm, B = build_armature(cfg["rig"], kind)
+        skin(ob, arm, B, cfg["rig"])
+        tris = len(ob.data.polygons)
+        path = os.path.join(OUT, kind, "%s.glb" % kind)
+        export(path, ob, arm)
+        dims = ob.dimensions
+        print("[quadruped] %s: %d tris, %d bones, %.2f x %.2f x %.2f m -> %s" % (
+            kind, tris, len(arm.data.bones), dims.x, dims.y, dims.z, path))
+        if "nopreview" not in args:
+            for p in previews(kind, ob, arm, B):
+                print("[quadruped] preview", p)
+
+
+if __name__ == "__main__":
+    main()

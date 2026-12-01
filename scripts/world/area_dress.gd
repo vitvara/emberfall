@@ -53,6 +53,7 @@ static func dress_path(region: Node3D, vid: String, area: Dictionary) -> void:
 	var pts := path_points(vid, area)
 	if pts.size() < 20:
 		return
+	_region = region
 	var root := Node3D.new()
 	root.name = "AreaPath_" + String(area["id"])
 	region.add_child(root)
@@ -68,7 +69,7 @@ static func dress_path(region: Node3D, vid: String, area: Dictionary) -> void:
 		var nm := Vector2(-(pts[i + 1] - pts[i - 1]).normalized().y, (pts[i + 1] - pts[i - 1]).normalized().x)
 		if rng.randf() < 0.6:
 			var q: Vector2 = pts[i] + nm * (hw + rng.randf_range(0.8, 1.8)) * (1.0 if rng.randf() < 0.5 else -1.0)
-			stones.append(_xf((g.call(q) as Vector3) + Vector3(0, 0.1, 0), rng.randf() * TAU, Vector3.ZERO, Vector3(1, 0.7, 1) * rng.randf_range(0.5, 1.2)))
+			stones.append(_xf((g.call(q) as Vector3) + Vector3(0, 0.05, 0), rng.randf() * TAU, Vector3.ZERO, Vector3(1, 0.7, 1) * rng.randf_range(0.5, 1.2)))
 	_multi(root, smesh, _rp("stone", 0.8, 0.3, 0.0), stones)
 	var e := pts.size() - 12
 	var nm2 := Vector2(-(pts[e + 1] - pts[e - 1]).normalized().y, (pts[e + 1] - pts[e - 1]).normalized().x)
@@ -92,6 +93,7 @@ static func areas() -> Array:
 ## `region` is the WorldRegion (local space), `c` the area's hub-local x/z, `pickups` the hub-local x/z of
 ## its quest pickups.
 static func dress(region: Node3D, theme: String, c: Vector2, rad: float, pickups: Array, area := {}) -> void:
+	_region = region
 	var root := Node3D.new()
 	root.name = "AreaDress_" + theme
 	region.add_child(root)
@@ -106,6 +108,7 @@ static func dress(region: Node3D, theme: String, c: Vector2, rad: float, pickups
 # ------------------------------------------------------------------ helpers
 
 static var _rp_cache := {}
+static var _region: Node3D   # the WorldRegion being dressed (ground heights, blockers)
 
 
 ## A painted building material (BuildingGen.materials key: "plank", "timber", "thatch", "roof_wood", "stone",
@@ -238,7 +241,78 @@ static func _emitter(root: Node3D, at: Vector3, shape: Variant, amount: int, lif
 		root.add_child(p)
 
 
-## A wrecked wooden shack: four board walls (gaps), a sagging two-slab roof, a hanging broken door. `rot` yaw.
+## The transform from `n`'s local space to the dressed region's (n and its parents up to the region).
+static func _to_region(n: Node3D) -> Transform3D:
+	var t := Transform3D.IDENTITY
+	var cur: Node = n
+	while cur != null and cur != _region:
+		t = (cur as Node3D).transform * t
+		cur = cur.get_parent()
+	return t
+
+
+## The ground's height in `n`'s local space under its local point (x, z) (n placed, yawed, not tilted).
+static func _gy(n: Node3D, x: float, z: float) -> float:
+	var t := _to_region(n)
+	var rp := t * Vector3(x, 0, z)
+	var gp: Vector3 = _region.call("_quest_local", Vector2(rp.x + _region.position.x, rp.z + _region.position.z))
+	return (t.affine_inverse() * Vector3(rp.x, gp.y, rp.z)).y
+
+
+## The ground under hub-local `p` (region-local result) at its lowest within `r`: whatever stands there has
+## no gap under any edge (the uphill side is buried instead).
+static func _low(g: Callable, p: Vector2, r: float) -> Vector3:
+	var q: Vector3 = g.call(p)
+	for k in 6:
+		q.y = minf(q.y, (g.call(p + Vector2.from_angle(TAU * k / 6.0) * r) as Vector3).y)
+	return q
+
+
+## A transform lying on the ground at hub-local `p` (tilted to the slope), raised `lift` along the normal.
+static func _flat_on(g: Callable, p: Vector2, yaw: float, s: Vector3, lift := 0.0, e := 0.8) -> Transform3D:
+	var q: Vector3 = g.call(p)
+	var hx: float = (g.call(p + Vector2(e, 0)) as Vector3).y - (g.call(p - Vector2(e, 0)) as Vector3).y
+	var hz: float = (g.call(p + Vector2(0, e)) as Vector3).y - (g.call(p - Vector2(0, e)) as Vector3).y
+	var nrm := Vector3(-hx, 2.0 * e, -hz).normalized()
+	var b := Basis(Quaternion(Vector3.UP, nrm)) * Basis(Vector3.UP, yaw)
+	return Transform3D(b * Basis.from_scale(s), q + nrm * lift)
+
+
+## Solid: a capsule from `a` to `b` (in `n`'s local space, heights ignored) the hero and mobs bump into
+## (HubWorld._blockers via the region).
+static func _solid(n: Node3D, a: Vector3, b: Vector3, r: float) -> void:
+	if _region == null or not _region.has_method("_block_line"):
+		return
+	var t := _to_region(n)
+	_region.call("_block_line", t * a, t * b, r * t.basis.x.length())
+
+
+## A board / beam whose centre line runs from `a` to `b` (+ `over` past each end), `w` wide across
+## (horizontal) and `h` thick, raised `lift` along its own up: lift = h / 2 puts its underside on the line.
+static func _beam(parent: Node3D, mat: Material, a: Vector3, b: Vector3, w: float, h: float, lift := 0.0, over := 0.0) -> MeshInstance3D:
+	var d := b - a
+	var ln := d.length()
+	var x := d / maxf(ln, 0.001)
+	var z := x.cross(Vector3.UP)
+	if z.length() < 0.05:
+		z = x.cross(Vector3.BACK)
+	z = z.normalized()
+	var y := z.cross(x).normalized()
+	var mi := MeshInstance3D.new()
+	mi.mesh = Models.box(ln + over * 2.0, h, w)
+	mi.material_override = mat
+	mi.transform = Transform3D(Basis(x, y, z), (a + b) * 0.5 + y * lift)
+	parent.add_child(mi)
+	return mi
+
+
+## A wrecked wooden shack (or barn), `size` = width (x), eave height (y), depth (z); the doorway in the front
+## (+z). Everything rests on what holds it. One end still stands: boards sunk 0.3 m into the ground (their feet
+## follow the slope, their tops level), plates on the wall tops, rafters from the plates up to a ridge beam, a
+## roof on the rafters with a hole in it. The other end has fallen in: wall stubs, the snapped ridge beam
+## leaning from the standing end down to the floor, rafters from the stubs onto it with roof sections on
+## them, a plate fallen off its post, loose boards half sunk in the dirt. The door leans by the doorway.
+## The walls are solid; the doorway leads into the standing half.
 static func _shack(parent: Node3D, pos: Vector3, yaw: float, size: Vector3, rng: RandomNumberGenerator,
 		wood: Material, wood_d: Material, fungus: Material = null, roof: Material = null) -> Node3D:
 	if roof == null:
@@ -247,76 +321,225 @@ static func _shack(parent: Node3D, pos: Vector3, yaw: float, size: Vector3, rng:
 	n.position = pos
 	n.rotation.y = yaw
 	parent.add_child(n)
+	var k := clampf(size.x / 5.0, 1.0, 1.7)   # (a barn: thicker timber)
 	var hx := size.x * 0.5
 	var hz := size.z * 0.5
-	var nb := int(size.x / 0.55)
-	for i in nb:   # back wall boards (varied heights: broken tops)
-		var h := size.y * rng.randf_range(0.75, 1.0)
-		_plank(n, wood if i % 2 == 0 else wood_d, Vector3(-hx + 0.28 + i * 0.55, h * 0.5, -hz), Vector3(0.5, h, 0.12), Vector3(0, 0, rng.randf_range(-0.05, 0.05)))
-	for i in int(size.z / 0.55):   # side walls, the left one half gone
-		var h2 := size.y * rng.randf_range(0.7, 1.0)
-		_plank(n, wood_d if i % 2 == 0 else wood, Vector3(hx, h2 * 0.5, -hz + 0.28 + i * 0.55), Vector3(0.12, h2, 0.5), Vector3(rng.randf_range(-0.05, 0.05), 0, 0))
-		if i < int(size.z / 0.55) / 2:
-			_plank(n, wood, Vector3(-hx, h2 * 0.5, -hz + 0.28 + i * 0.55), Vector3(0.12, h2 * 0.8, 0.5), Vector3(0, 0, 0.04))
-	for i in nb:   # front wall with a doorway gap in the middle
-		if i >= nb / 2 - 1 and i <= nb / 2:
-			continue
-		var h3 := size.y * rng.randf_range(0.6, 1.0)
-		_plank(n, wood if i % 2 else wood_d, Vector3(-hx + 0.28 + i * 0.55, h3 * 0.5, hz), Vector3(0.5, h3, 0.12), Vector3(0, 0, rng.randf_range(-0.06, 0.06)))
-	_plank(n, wood_d, Vector3(0.0, size.y * 0.6, hz + 0.45), Vector3(0.9, 1.6, 0.08), Vector3(0.9, 0.3, 0.2))   # fallen door
-	# roof: one slab sagging down into the room, the other still up on the high side
-	_plank(n, roof, Vector3(hx * 0.45, size.y * 1.05, 0), Vector3(size.x * 0.6, 0.14, size.z + 0.5), Vector3(0, 0, -0.32))
-	_plank(n, roof, Vector3(-hx * 0.45, size.y * 0.85, 0.2), Vector3(size.x * 0.58, 0.14, size.z * 0.8), Vector3(0.12, 0.1, 0.5))
-	for i in 3:
-		_plank(n, wood_d, Vector3(-hx + i * hx, size.y * 1.0, 0), Vector3(0.14, 0.14, size.z + 0.3), Vector3(0, 0, -0.2 + i * 0.1))
-	if fungus != null:   # fungus shelves on the walls
-		for i in 14:
-			var fm := Models.part(n, Models.cyl(0.3, 0.45, 0.25), fungus, Vector3(rng.randf_range(-hx, hx), rng.randf_range(0.3, size.y * 0.8), -hz - 0.1), Vector3(PI * 0.5, 0, 0))
-			fm.scale = Vector3(1.4, 1.0, 1.0) * rng.randf_range(0.7, 1.4)
+	var H := size.y                  # wall tops
+	var bw := 0.55 * k               # board width
+	var bt := 0.12 * k               # board thickness
+	var pt := 0.17 * k               # plates, posts, rafters
+	var rt := 0.16 * k               # roof thickness
+	var Ht := H + pt                 # plate tops = rafter undersides at the eaves
+	var Hr := Ht + hz * 0.65         # rafter undersides at the ridge
+	var xc := lerpf(-hx, hx, rng.randf_range(0.36, 0.46))   # x < xc has fallen in
+	var dm := lerpf(xc, hx, 0.5)
+	var door := Vector2(dm - 0.6 * k, dm + 0.6 * k)
+	var mats := [wood, wood_d]
+	var back: Array = []   # back wall boards [x, ground, top] (fungus)
+	var stubs := {-1: [], 1: []}   # fallen-in end's long-wall boards [x, top]
+	# the long walls: back (z = -hz) and front (+z, the doorway in the standing half)
+	for s: int in [-1, 1]:
+		var zf := s * (hz - bt * 0.5)
+		var i := 0
+		var bx := -hx + bw * 0.5
+		while bx < hx:
+			var x := bx
+			bx += bw
+			i += 1
+			if s == 1 and x > door.x and x < door.y:
+				continue
+			var top := H
+			var tilt := 0.0
+			if x < xc:   # broken off, lower towards the far end, some gone
+				if rng.randf() < 0.15:
+					continue
+				top = lerpf(0.3, H * 0.75, (x + hx) / (xc + hx)) * rng.randf_range(0.55, 1.0)
+				tilt = rng.randf_range(-0.07, 0.07)
+				stubs[s].append([x, top])
+			elif rng.randf() < 0.07 and x < hx - bw:
+				continue   # a board missing (a gap under the plate)
+			var gy := _gy(n, x, zf)
+			var foot := gy - 0.3
+			_plank(n, mats[i % 2], Vector3(x, (foot + top) * 0.5, zf), Vector3(bw * 0.94, top - foot, bt), Vector3(0, 0, tilt))
+			if s == -1:
+				back.append([x, gy, top])
+	var roof_y := func(z: float) -> float: return Ht + (hz - absf(z)) / hz * (Hr - Ht)
+	# the standing gable end (x = +hx): boards up under the rafters
+	var bz := -hz + bw * 0.5
+	var j := 0
+	while bz < hz:
+		var foot2 := _gy(n, hx - bt * 0.5, bz) - 0.3
+		var top2: float = roof_y.call(absf(bz) + bw * 0.5)
+		_plank(n, mats[j % 2], Vector3(hx - bt * 0.5, (foot2 + top2) * 0.5, bz), Vector3(bt, top2 - foot2, bw * 0.94), Vector3.ZERO)
+		bz += bw
+		j += 1
+	# the fallen end (x = -hx): low stubs
+	bz = -hz + bw * 0.5
+	while bz < hz:
+		if rng.randf() < 0.65:
+			var foot3 := _gy(n, -hx + bt * 0.5, bz) - 0.3
+			var top3 := rng.randf_range(0.25, 0.8) * k
+			_plank(n, wood_d, Vector3(-hx + bt * 0.5, (foot3 + top3) * 0.5, bz), Vector3(bt, top3 - foot3, bw * 0.94), Vector3(rng.randf_range(-0.08, 0.08), 0, 0))
+		bz += bw
+	# corner posts: full height at the standing end and the break line, stubs at the far end
+	for s: int in [-1, 1]:
+		for px in [hx - pt * 0.5, xc]:
+			_beam(n, wood_d, Vector3(px, _gy(n, px, s * (hz - pt * 0.5)) - 0.35, s * (hz - pt * 0.5)), Vector3(px, H, s * (hz - pt * 0.5)), pt * 1.2, pt * 1.2)
+		_beam(n, wood_d, Vector3(-hx + pt * 0.5, _gy(n, -hx, s * hz) - 0.35, s * (hz - pt * 0.5)),
+			Vector3(-hx + pt * 0.5, rng.randf_range(0.5, 1.0) * k, s * (hz - pt * 0.5)), pt * 1.2, pt * 1.2)
+	# plates on the standing walls' tops
+	for s: int in [-1, 1]:
+		_beam(n, wood_d, Vector3(xc - pt * 0.6, H, s * (hz - pt * 0.5)), Vector3(hx, H, s * (hz - pt * 0.5)), pt, pt, pt * 0.5, pt * 0.5)
+	_beam(n, wood_d, Vector3(hx - pt * 0.5, H, -hz), Vector3(hx - pt * 0.5, H, hz), pt, pt, pt * 0.5)
+	# rafters from the plates to the ridge beam; the ridge beam on their tips
+	var nr := maxi(int((hx - xc) / (1.0 + size.x * 0.03)), 2)
+	var rx: Array = []
+	for i in nr + 1:
+		rx.append(lerpf(xc + pt * 0.5, hx - pt * 0.5, float(i) / nr))
+	var ridge := Vector3(0, Hr, 0)
+	for x in rx:
+		for s: int in [-1, 1]:
+			var e := Vector3(x, Ht, s * hz)
+			var r := Vector3(x, Hr, 0)
+			_beam(n, wood_d, e + (e - r).normalized() * 0.4, r, pt * 0.8, pt, pt * 0.5)
+	_beam(n, wood_d, Vector3(xc, Hr + pt, 0), Vector3(hx + 0.35, Hr + pt, 0), pt, pt)
+	# the roof on the rafters: the back whole, the front with a hole by the break showing the rafters
+	var eave_out := func(s: int) -> Vector3:
+		var e := Vector3(0, Ht, s * hz)
+		return e + (e - ridge).normalized() * 0.45
+	var x0 := xc - 0.1
+	var x1 := hx + 0.45
+	var hole := minf(xc + 1.4 * k, (x0 + x1) * 0.5)
+	for s: int in [-1, 1]:
+		var eo: Vector3 = eave_out.call(s)
+		var xa := x0 if s == -1 else hole
+		_beam(n, roof, Vector3((xa + x1) * 0.5, eo.y, eo.z), Vector3((xa + x1) * 0.5, Hr, 0), x1 - xa, rt, pt + rt * 0.5)
+		if s == 1:   # above the hole: only the upper half is left
+			var mid := eo.lerp(ridge, 0.5)
+			_beam(n, roof, Vector3((x0 + hole) * 0.5, mid.y, mid.z), Vector3((x0 + hole) * 0.5, Hr, 0), hole - x0, rt, pt + rt * 0.5)
+	# the fallen end: the snapped ridge beam leans from the standing ridge down to the floor
+	var xf := -hx + 0.5 * k
+	var r0 := Vector3(xc, Hr + pt, 0)
+	var r1 := Vector3(xf, _gy(n, xf, 0.0) + pt * 0.3, 0)
+	_beam(n, wood_d, r0, r1, pt, pt)
+	var ridge_at := func(x: float) -> Vector3: return r0.lerp(r1, clampf((xc - x) / (xc - xf), 0.0, 1.0))
+	# fallen rafters: each from a wall stub's top (or the floor) onto the fallen ridge, a roof section on each
+	var m := maxi(int((xc - xf) / 1.2), 2)
+	var sec_w := (xc - xf) / m * 1.05
+	for s: int in [-1, 1]:
+		for i in m:
+			var x := lerpf(xc - 0.45 * k, xf + 0.3, float(i) / maxf(m - 1, 1))
+			var e := Vector3(x, _gy(n, x, s * (hz - 0.5)) + pt * 0.3, s * (hz - 0.5))
+			for st in stubs[s]:
+				if absf(float(st[0]) - x) < bw * 0.6 and float(st[1]) > 0.5:
+					e = Vector3(float(st[0]), float(st[1]) + pt * 0.5, s * (hz - bt * 0.5))
+			var rr: Vector3 = ridge_at.call(x) + Vector3(0, pt, 0)
+			if rr.y < e.y + 0.1:
+				rr.y = e.y + 0.1
+			_beam(n, wood_d, e, rr, pt * 0.8, pt)
+			if s == 1 and i == m - 1:
+				continue   # (a gap: the floor shows)
+			_beam(n, roof, e + (e - rr).normalized() * 0.3, rr, sec_w, rt, pt * 0.5 + rt * 0.5)
+	# the back plate fallen off its break-line post: one end still on the post top, the other in the dirt
+	var pe := Vector3(xf + 0.8, 0, -hz + 0.4)
+	pe.y = _gy(n, pe.x, pe.z) + pt * 0.3
+	_beam(n, wood_d, Vector3(xc, H + pt * 0.5, -hz + pt * 0.5), pe, pt, pt)
+	# loose boards half sunk in the floor of the fallen end and out in front
+	for i in 5:
+		var q := Vector2(rng.randf_range(-hx + 0.4, xc - 0.3), rng.randf_range(-hz + 0.4, hz + 1.2))
+		var dq := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.6, 1.1)
+		_beam(n, wood, Vector3(q.x - dq.x, _gy(n, q.x - dq.x, q.y - dq.y) + 0.01, q.y - dq.y),
+			Vector3(q.x + dq.x, _gy(n, q.x + dq.x, q.y + dq.y) + 0.01, q.y + dq.y), bw * 0.8, 0.08)
+	# the door, off its hinges, leaning on the front wall beside the doorway; a loose board on the back
+	var dx := door.y + 0.55 * k
+	_beam(n, wood_d, Vector3(dx, _gy(n, dx, hz + 0.75) - 0.02, hz + 0.75), Vector3(dx + 0.1, 1.75 * k, hz + 0.05), 0.85 * k, 0.07)
+	var lx := rng.randf_range(xc + 0.5, hx - 0.8)
+	_beam(n, wood, Vector3(lx, _gy(n, lx, -hz - 0.55) - 0.02, -hz - 0.55), Vector3(lx + 0.15, H * 0.75, -hz - 0.04), bw * 0.85, 0.06)
+	if fungus != null:   # shelf fungus on the back wall's boards (outside face)
+		var fm := Models.cyl(0.3, 0.45, 0.25)
+		fm.radial_segments = 6
+		var fx: Array = []
+		for i in int(size.x * 2.5):
+			var b: Array = back[rng.randi() % back.size()]
+			var lo := float(b[1]) + 0.25
+			if float(b[2]) - 0.2 <= lo:
+				continue
+			fx.append(_xf(Vector3(float(b[0]) + rng.randf_range(-0.2, 0.2), rng.randf_range(lo, float(b[2]) - 0.2), -hz - 0.06),
+				rng.randf() * TAU, Vector3(PI * 0.5, 0, 0), Vector3(1.4, 1.0, 1.0) * rng.randf_range(0.6, 1.2)))
+		_multi(n, fm, fungus, fx)
+	# solid: the four walls (the doorway open), and a line of wreckage across the break
+	_solid(n, Vector3(-hx, 0, -hz), Vector3(hx, 0, -hz), 0.3)
+	_solid(n, Vector3(hx, 0, -hz), Vector3(hx, 0, hz), 0.3)
+	_solid(n, Vector3(-hx, 0, -hz), Vector3(-hx, 0, hz), 0.3)
+	_solid(n, Vector3(-hx, 0, hz), Vector3(door.x, 0, hz), 0.3)
+	_solid(n, Vector3(door.y, 0, hz), Vector3(hx, 0, hz), 0.3)
+	_solid(n, Vector3(xc - 0.3, 0, -hz), Vector3(xc - 0.3, 0, hz), 0.35)
 	return n
 
 
-## A fence line from `a` to `b` (hub-local x/z): leaning posts, rails snapped here and there, some posts gone.
+## A fence line from `a` to `b` (hub-local x/z): posts planted 0.35 m deep, leaning a little, some snapped or
+## gone; rails run post to post at knee-hip height, hang from a post to the ground where the next is gone,
+## or lie snapped in the grass. Solid along its whole run.
 static func _fence(root: Node3D, g: Callable, rng: RandomNumberGenerator, a: Vector2, b: Vector2, wood: Material) -> void:
 	var n := maxi(int(a.distance_to(b) / 2.2), 2)
-	var yaw := -(b - a).angle()
+	var posts: Array = []   # [rail point, broken] or null (gone)
 	for i in n + 1:
-		var q := a.lerp(b, float(i) / n)
-		var p: Vector3 = g.call(q)
+		var p: Vector3 = g.call(a.lerp(b, float(i) / n))
 		if rng.randf() < 0.18:
-			continue   # a post missing
+			posts.append(null)
+			continue
 		var broken := rng.randf() < 0.25
 		var h := 0.6 if broken else 1.3
-		var post := _plank(root, wood, p + Vector3(0, h * 0.5, 0), Vector3(0.18, h, 0.18), Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2)))
-		post.rotation.y = rng.randf()
-		if i < n and rng.randf() > 0.3 and not broken:
-			var q2 := a.lerp(b, float(i + 1) / n)
-			var p2: Vector3 = g.call(q2)
-			var mid := (p + p2) * 0.5 + Vector3(0, 0.95 - rng.randf() * 0.2, 0)
-			var rl := _plank(root, wood, mid, Vector3(p.distance_to(p2), 0.1, 0.07), Vector3.ZERO)
-			rl.rotation = Vector3(0, yaw, atan2(p2.y - p.y, Vector2(p2.x - p.x, p2.z - p.z).length()) + rng.randf_range(-0.12, 0.12))
-		elif rng.randf() < 0.3:   # a snapped rail on the ground
-			var rl2 := _plank(root, wood, p + Vector3(rng.randf_range(-0.6, 0.6), 0.08, rng.randf_range(-0.6, 0.6)), Vector3(1.6, 0.08, 0.07), Vector3.ZERO)
-			rl2.rotation.y = rng.randf() * TAU
+		var lean := Vector3(rng.randf_range(-0.08, 0.08), 0, rng.randf_range(-0.08, 0.08)) * h
+		_beam(root, wood, p - Vector3(0, 0.35, 0), p + Vector3(0, h, 0) + lean, 0.18, 0.18)
+		posts.append([p + Vector3(0, 0.95, 0) + lean * (0.95 / h), broken])
+	for i in n:
+		var p0: Variant = posts[i]
+		var p1: Variant = posts[i + 1]
+		if p0 != null and not p0[1] and p1 != null and not p1[1] and rng.randf() > 0.25:
+			_beam(root, wood, p0[0], p1[0], 0.07, 0.1, 0.0, 0.08)
+		elif p0 != null and not p0[1] and rng.randf() < 0.6:   # the rail hangs from this post to the ground
+			var q1: Vector3 = g.call(a.lerp(b, (i + 0.8) / n))
+			_beam(root, wood, p0[0], q1 + Vector3(0, 0.03, 0), 0.07, 0.1)
+		elif rng.randf() < 0.4:   # a snapped rail in the grass
+			var q2 := a.lerp(b, (i + 0.5) / n) + Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.6, 0.6))
+			var d2 := Vector2.from_angle(rng.randf() * TAU) * 0.8
+			_beam(root, wood, (g.call(q2 - d2) as Vector3) + Vector3(0, 0.02, 0), (g.call(q2 + d2) as Vector3) + Vector3(0, 0.02, 0), 0.07, 0.08)
+	_solid(root, g.call(a), g.call(b), 0.25)
 
 
-## A dead tree: trunk, bare branches, optionally crows' nests.
+## A dead tree: the trunk 0.5 m in the ground, bare branches growing out of it, crows' nests sitting in the
+## crooks of branches. Solid trunk.
 static func _dead_tree(root: Node3D, p: Vector3, h: float, nests: int, rng: RandomNumberGenerator, wood: Material, nest_m: Material) -> void:
 	var tree := Node3D.new()
 	tree.position = p
+	tree.rotation = Vector3(rng.randf_range(-0.05, 0.05), rng.randf() * TAU, rng.randf_range(-0.05, 0.05))
 	root.add_child(tree)
-	Models.part(tree, Models.cyl(0.14 * h / 5.0, 0.4 * h / 5.0, h), wood, Vector3(0, h * 0.5, 0), Vector3(0, 0, rng.randf_range(-0.08, 0.08)))
+	var rb := 0.4 * h / 5.0
+	var rtop := 0.14 * h / 5.0
+	Models.part(tree, Models.cyl(rtop, rb, h + 0.5), wood, Vector3(0, h * 0.5 - 0.25, 0))
+	var brs: Array = []   # [base, direction, length]
 	for i in 7:
-		var a := TAU * i / 7.0 + rng.randf()
-		var br := Models.part(tree, Models.cyl(0.04, 0.14, h * 0.5), wood, Vector3(cos(a) * 0.9, h * (0.65 + rng.randf() * 0.25), sin(a) * 0.9))
-		br.rotation = Vector3(sin(a) * 1.0, 0, -cos(a) * 1.0)
-	for i in nests:
-		var a2 := TAU * i / float(maxi(nests, 1)) + 0.4
-		var np := Vector3(cos(a2) * 0.8, h * (0.7 + i * 0.1), sin(a2) * 0.8)
+		var a := TAU * i / 7.0 + rng.randf() * 0.5
+		var hb := h * rng.randf_range(0.5, 0.88)
+		var tilt := rng.randf_range(0.6, 1.05)
+		var d := Vector3(cos(a) * sin(tilt), cos(tilt), sin(a) * sin(tilt))
+		var ln := h * rng.randf_range(0.3, 0.45)
+		var rh := lerpf(rb, rtop, hb / h)
+		var base := Vector3(0, hb, 0)   # (from the trunk's axis: it grows out of the wood)
+		var br := Models.part(tree, Models.cyl(0.03, maxf(rh * 0.5, 0.05), ln + rh), wood, base + d * (ln + rh) * 0.5)
+		br.basis = Basis(Quaternion(Vector3.UP, d))
+		brs.append([base, d, ln])
+	for i in nests:   # in the crook of a branch, half a metre out, resting on it
+		var bb: Array = brs[(i * 3 + 1) % brs.size()]
+		var d2: Vector3 = bb[1]
+		var s := minf(0.5 / maxf(Vector2(d2.x, d2.z).length(), 0.2), float(bb[2]) * 0.6)
+		var np: Vector3 = (bb[0] as Vector3) + d2 * s + Vector3(0, 0.1, 0)
 		var nn := Models.part(tree, Models.cyl(0.5, 0.3, 0.3), nest_m, np)
-		nn.rotation.y = a2
+		nn.rotation.y = rng.randf() * TAU
 		for j in 3:
 			Models.part(tree, Models.box(0.65, 0.05, 0.05), wood, np + Vector3(0, 0.15, 0), Vector3(0, j * 1.05, 0.2))
+	_solid(root, p, p, rb + 0.1)
 
 
 # ------------------------------------------------------------------ the Rotting Granary
@@ -348,47 +571,23 @@ static func _granary(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: V
 				break
 			q = _spot(centre, r_, rng, min_f)
 		return q
-	# the half-fallen barn, west of the nest (1.5x)
-	var barn := Node3D.new()
-	barn.position = g.call(c + Vector2(-rad * 0.45, -rad * 0.2))
-	barn.rotation.y = 0.5
-	barn.scale = Vector3.ONE * 1.5
-	root.add_child(barn)
-	for i in 9:   # back wall: separate boards, light and dark, uneven tops
-		var h := 3.6 - (0.5 * i if i > 5 else 0.0) - rng.randf() * 0.3
-		_plank(barn, wood if i % 2 == 0 else wood_d, Vector3(-4 + i * 0.95, h * 0.5, -3), Vector3(0.86, h, 0.25), Vector3(0, 0, rng.randf_range(-0.04, 0.04)))
-	for i in 6:   # left wall boards
-		var h2 := 3.4 - i * 0.45
-		_plank(barn, wood_d if i % 2 == 0 else wood, Vector3(-4.3, h2 * 0.5, -2.4 + i * 0.95), Vector3(0.25, h2, 0.86), Vector3(rng.randf_range(-0.05, 0.05), 0, 0))
-	for px in [-4.2, 0.2, 4.0]:   # posts
-		_plank(barn, wood_d, Vector3(px, 2.0, -2.9), Vector3(0.35, 4.0 if px < 1 else 2.2, 0.35), Vector3(0, 0, 0 if px < 1 else 0.35))
-	# the half-fallen roof: a slab still held up at the back, one crashed to the ground, ribs showing, grey shingles
-	_plank(barn, roof, Vector3(-1.6, 3.3, -1.2), Vector3(5.6, 0.2, 3.2), Vector3(0.28, 0, 0.05))
-	_plank(barn, roof, Vector3(2.3, 1.2, 0.6), Vector3(5.0, 0.2, 4.0), Vector3(0.7, 0.15, -0.08))
-	_plank(barn, roof, Vector3(2.0, 0.55, 2.8), Vector3(4.4, 0.18, 2.6), Vector3(0.1, 0.25, 0.12))
-	for i in 7:   # rafter ribs sticking out
-		_plank(barn, wood_d, Vector3(-4.0 + i * 1.3, 3.2 - (i * 0.06), 0.3), Vector3(0.16, 0.16, 5.4), Vector3(0.3 if i < 3 else 0.7, 0, 0))
+	# the half-fallen barn, west of the nest: the shack wreck at barn size (thick timber, fungus up the back)
+	_shack(root, g.call(c + Vector2(-rad * 0.45, -rad * 0.2)), 0.5, Vector3(12.0, 4.0, 8.0), rng, wood, wood_d, fungus, roof)
 	var fung_mesh := Models.cyl(0.3, 0.45, 0.28)
 	fung_mesh.radial_segments = 6
-	var fung_xf: Array = []   # fungus up the walls and over the fallen roof
-	for i in 22:
-		fung_xf.append(_xf(Vector3(rng.randf_range(-3.8, 3.6), rng.randf_range(0.3, 2.9), -2.78), rng.randf() * TAU, Vector3(PI * 0.5, 0, 0), Vector3(rng.randf_range(0.6, 1.1), 0.7, rng.randf_range(0.6, 1.1))))
-	for i in 8:
-		fung_xf.append(_xf(Vector3(-4.1, rng.randf_range(0.3, 2.6), rng.randf_range(-2.2, 2.6)), rng.randf() * TAU, Vector3(0, 0, PI * 0.5), Vector3(0.6, 0.7, 0.9)))
-	for i in 9:
-		fung_xf.append(_xf(Vector3(rng.randf_range(-0.5, 4.5), rng.randf_range(0.7, 2.0), rng.randf_range(-1.0, 2.5)), rng.randf() * TAU, Vector3(0.7, 0, 0), Vector3(1.0, 0.9, 1.0) * rng.randf_range(0.5, 1.0)))
-	_multi(barn, fung_mesh, fungus, fung_xf)
 	# rotten outbuildings and sheds
-	_shack(root, g.call(c + Vector2(rad * 0.5, -rad * 0.55)), 0.7, Vector3(5.0, 2.6, 4.0), rng, wood, wood_d, fungus, roof)
-	_shack(root, g.call(c + Vector2(rad * 0.15, rad * 0.7)), -0.4, Vector3(3.6, 2.2, 3.2), rng, wood, wood_d, fungus, roof)
-	_shack(root, g.call(c + Vector2(-rad * 0.75, rad * 0.35)), 2.2, Vector3(4.0, 2.4, 3.4), rng, wood_d, wood, fungus, roof)
+	_shack(root, g.call(c + Vector2(rad * 0.5, -rad * 0.55)), 0.7, Vector3(5.0, 2.2, 4.0), rng, wood, wood_d, fungus, roof)
+	_shack(root, g.call(c + Vector2(rad * 0.15, rad * 0.7)), -0.4, Vector3(3.6, 1.9, 3.2), rng, wood, wood_d, fungus, roof)
+	_shack(root, g.call(c + Vector2(-rad * 0.75, rad * 0.35)), 2.2, Vector3(4.0, 2.0, 3.4), rng, wood_d, wood, fungus, roof)
 	# rotten grain heaps (black cones with a straw crust)
 	for i in 3:
-		var hp: Vector3 = g.call(free_spot.call(rad * 0.85, 0.45))
-		var hm := Models.part(root, Models.cyl(0.2, 1.8, 1.4), spoil, hp + Vector3(0, 0.6, 0))
-		hm.scale = Vector3(1, 1, 1) * rng.randf_range(0.8, 1.4)
-		var hc := Models.part(root, Models.cyl(0.0, 0.8, 0.5), straw, hp + Vector3(0, 1.3 * hm.scale.y, 0))
-		hc.scale = hm.scale * 0.7
+		var hs_ := rng.randf_range(0.8, 1.4)
+		var hp: Vector3 = _low(g, free_spot.call(rad * 0.85, 0.45), 1.6 * hs_)
+		var hm := Models.part(root, Models.cyl(0.2, 1.8, 1.4), spoil, hp + Vector3(0, (0.7 - 0.2) * hs_, 0))
+		hm.scale = Vector3.ONE * hs_
+		var hc := Models.part(hm, Models.cyl(0.0, 0.8, 0.5), straw, Vector3(0, 0.62, 0))   # (the crust on its top)
+		hc.scale = Vector3.ONE * 0.7
+		_solid(root, hp, hp, 1.5 * hs_)
 	# split sacks: black with mould, spilling black grain; heaped, toppled, some stacked
 	var sack_xf: Array = []
 	var lid_xf: Array = []
@@ -398,15 +597,15 @@ static func _granary(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: V
 		var sp: Vector3 = g.call(s)
 		var lie := rng.randf_range(-0.4, 0.4)
 		var scl := Vector3(0.8, 0.65, 1.0) * rng.randf_range(0.9, 1.3)
-		var t := _xf(sp + Vector3(0, 0.3, 0), rng.randf() * TAU, Vector3(rng.randf_range(-0.2, 0.2), 0, lie), scl)
+		var t := _xf(sp + Vector3(0, scl.y * 0.5 - 0.08, 0), rng.randf() * TAU, Vector3(rng.randf_range(-0.2, 0.2), 0, lie), scl)
 		sack_xf.append(t)
 		lid_xf.append(Transform3D(t.basis.scaled(Vector3(0.9, 0.3, 0.9)), t.origin + t.basis.y * 0.3))
-		if rng.randf() < 0.2:   # a second sack stacked on top
-			var t2 := _xf(sp + Vector3(0, 0.85, 0), rng.randf() * TAU, Vector3(0, 0, rng.randf_range(-0.3, 0.3)), scl * 0.9)
+		if rng.randf() < 0.2:   # a second sack stacked on top (resting on the first's top)
+			var t2 := _xf(sp + Vector3(0, scl.y - 0.08 + scl.y * 0.45 - 0.06, 0), rng.randf() * TAU, Vector3(0, 0, rng.randf_range(-0.3, 0.3)), scl * 0.9)
 			sack_xf.append(t2)
 			lid_xf.append(Transform3D(t2.basis.scaled(Vector3(0.9, 0.3, 0.9)), t2.origin + t2.basis.y * 0.3))
 		for j in 2:
-			spill_xf.append(_xf(sp + Vector3(rng.randf_range(-1.2, 1.2), 0.04, rng.randf_range(-1.2, 1.2)), rng.randf() * TAU, Vector3.ZERO, Vector3(0.3, 0.08, 0.25) * rng.randf_range(0.6, 1.5)))
+			spill_xf.append(_xf((g.call(s + Vector2(rng.randf_range(-1.2, 1.2), rng.randf_range(-1.2, 1.2))) as Vector3) + Vector3(0, 0.02, 0), rng.randf() * TAU, Vector3.ZERO, Vector3(0.3, 0.08, 0.25) * rng.randf_range(0.6, 1.5)))
 	_multi(root, Models.box(1.0, 1.0, 1.0), sack, sack_xf)
 	_multi(root, Models.box(1.0, 1.0, 1.0), mould, lid_xf)
 	_multi(root, Models.box(1.0, 1.0, 1.0), mould, spill_xf)
@@ -414,24 +613,24 @@ static func _granary(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: V
 	var gf: Array = []
 	for i in 14:
 		var fp: Vector2 = free_spot.call(rad * 0.9, 0.0, c + Vector2(-rad * 0.2, -rad * 0.1))
-		gf.append(_xf((g.call(fp) as Vector3) + Vector3(0, 0.12, 0), rng.randf() * TAU, Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), Vector3(0.3, 0.4, 0.3) * rng.randf_range(0.5, 1.1)))
+		gf.append(_xf((g.call(fp) as Vector3) + Vector3(0, 0.03, 0), rng.randf() * TAU, Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), Vector3(0.3, 0.4, 0.3) * rng.randf_range(0.5, 1.1)))
 	_multi(root, fung_mesh, fungus, gf)
 	# the Rat Queen's nest: the centre stays an open floor; the straw heap, bones and skulls ring its edge, low
 	var nest: Array = []
 	for i in 26:
 		var a := TAU * i / 26.0 + rng.randf() * 0.2
-		nest.append(_xf(c3 + Vector3(cos(a), 0.0, sin(a)) * rng.randf_range(4.6, 6.0) + Vector3(0, 0.12 + rng.randf() * 0.1, 0), a, Vector3(0.1, 0, 0.1), Vector3(1.0, 0.4, 0.7)))
+		nest.append(_xf((g.call(c + Vector2(cos(a), sin(a)) * rng.randf_range(4.6, 6.0)) as Vector3) + Vector3(0, 0.06, 0), a, Vector3(0.1, 0, 0.1), Vector3(1.0, 0.4, 0.7)))
 	_multi(root, Models.box(1.0, 0.5, 1.0), straw, nest)
 	var bones: Array = []
 	for i in 12:
 		var ba := rng.randf() * TAU
-		bones.append(_xf(c3 + Vector3(cos(ba), 0.0, sin(ba)) * rng.randf_range(4.2, 6.2) + Vector3(0, 0.1, 0), rng.randf() * TAU, Vector3(0, 0, PI * 0.5 + rng.randf_range(-0.3, 0.3)), Vector3(0.1, 0.6, 0.1) * rng.randf_range(0.6, 1.2)))
+		bones.append(_xf((g.call(c + Vector2(cos(ba), sin(ba)) * rng.randf_range(4.2, 6.2)) as Vector3) + Vector3(0, 0.06, 0), rng.randf() * TAU, Vector3(0, 0, PI * 0.5 + rng.randf_range(-0.3, 0.3)), Vector3(0.1, 0.6, 0.1) * rng.randf_range(0.6, 1.2)))
 	var bm := Models.cyl(1.0, 1.0, 1.0)
 	bm.radial_segments = 5
 	_multi(root, bm, bone, bones)
 	for i in 3:
 		var sa := rng.randf() * TAU
-		var sk := Models.part(root, Models.box(0.3, 0.22, 0.34), bone, c3 + Vector3(cos(sa), 0.0, sin(sa)) * rng.randf_range(4.4, 5.8) + Vector3(0, 0.2, 0))
+		var sk := Models.part(root, Models.box(0.3, 0.22, 0.34), bone, (g.call(c + Vector2(cos(sa), sin(sa)) * rng.randf_range(4.4, 5.8)) as Vector3) + Vector3(0, 0.08, 0))
 		sk.rotation.y = rng.randf() * TAU
 	# the air: slow glowing spores over the whole area, denser round the nest and barn, flies over sacks and nest
 	var spore := Color(0.55, 0.75, 0.5, 0.55)
@@ -469,8 +668,8 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 	patch.radial_segments = 9
 	var ash_xf: Array = []
 	for i in 20:
-		var ap: Vector3 = g.call(c + Vector2(rng.randf_range(-half.x, half.x) * 0.9, rng.randf_range(row_z0, half.y) * 0.9))
-		ash_xf.append(_xf(ap + Vector3(0, 0.05, 0), rng.randf() * TAU, Vector3.ZERO, Vector3(rng.randf_range(1.2, 3.5), 1.0, rng.randf_range(1.0, 2.8))))
+		var aq := c + Vector2(rng.randf_range(-half.x, half.x) * 0.9, rng.randf_range(row_z0, half.y) * 0.9)
+		ash_xf.append(_flat_on(g, aq, rng.randf() * TAU, Vector3(rng.randf_range(1.2, 3.5), 1.0, rng.randf_range(1.0, 2.8)), 0.015, 2.0))
 	_multi(root, patch, ash, ash_xf)
 	# straight furrows and rows of withered cabbages
 	var furrow: Array = []
@@ -481,7 +680,7 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 		var ix := -half.x + 2.0
 		while ix < half.x - 2.0:
 			var mid := Vector2(c.x + ix + 1.2, c.y + zr + 1.3)
-			furrow.append(_xf((g.call(mid) as Vector3) + Vector3(0, 0.04, 0), 0.0, Vector3.ZERO, Vector3(2.5, 1.0, 0.55)))
+			furrow.append(_flat_on(g, mid, 0.0, Vector3(2.5, 1.0, 0.55), 0.01, 1.2))
 			ix += 2.4
 		ix = -half.x + 2.7
 		while ix < half.x - 2.0:
@@ -508,58 +707,94 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 	var lump := _m(Color(0.12, 0.08, 0.06), 0.85)
 	var lumps: Array = []
 	for i in 4:
-		var wp: Vector3 = g.call(c + Vector2(rng.randf_range(-half.x, half.x) * 0.7, rng.randf_range(0.0, half.y) * 0.8))
+		var wq := c + Vector2(rng.randf_range(-half.x, half.x) * 0.7, rng.randf_range(0.0, half.y) * 0.8)
 		var wr := rng.randf_range(2.2, 3.4)
 		var yaw := rng.randf() * TAU
-		Models.part(root, Models.cyl(1.0, 1.0, 0.1), wet, wp + Vector3(0, 0.1, 0), Vector3(0, yaw, 0), Vector3(wr, 1, wr * 0.7))
+		var pool := MeshInstance3D.new()
+		pool.mesh = Models.cyl(1.0, 1.0, 0.1)
+		pool.material_override = wet
+		pool.transform = _flat_on(g, wq, yaw, Vector3(wr, 1, wr * 0.7), 0.02, wr)
+		root.add_child(pool)
 		for k in 16:
 			var an := TAU * k / 16.0
-			var ex := Vector3(cos(an) * wr, 0.0, sin(an) * wr * 0.7).rotated(Vector3.UP, yaw)
-			lumps.append(_xf(wp + ex * 1.05 + Vector3(0, 0.12, 0), yaw + an, Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), Vector3(0.8, 0.5, 0.7) * rng.randf_range(0.8, 1.4)))
+			var ex := Vector2(cos(an) * wr, sin(an) * wr * 0.7).rotated(-yaw) * 1.05
+			lumps.append(_xf((g.call(wq + ex) as Vector3) + Vector3(0, 0.08, 0), yaw + an, Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3)), Vector3(0.8, 0.5, 0.7) * rng.randf_range(0.8, 1.4)))
 	_multi(root, Models.box(1.0, 0.5, 1.0), lump, lumps)
 	# the abandoned farmer's shack at the end of the farm track
 	_shack(root, g.call(hut_at), PI, Vector3(5.5, 2.8, 4.2), rng, wood_l, dead_wood, null, _rp("thatch", 0.4, 0.7, 0.0, Color.BLACK, 0.6))
 	# the well: stone ring, two posts, beam, a hanging bucket
+	# (the ring sunk into the ground, posts planted, the beam on the post tops, the bucket on a rope from it)
 	var wl := Node3D.new()
-	wl.position = g.call(well_at)
+	wl.position = _low(g, well_at, 1.0)
 	root.add_child(wl)
 	for i in 4:
-		var ws := Models.part(wl, Models.box(1.7, 0.7, 0.3), stone, Vector3(0, 0.35, 0.8).rotated(Vector3.UP, i * PI * 0.5), Vector3(0, i * PI * 0.5, 0))
-		ws.position.y = 0.35
+		var ws := Models.part(wl, Models.box(1.7, 0.9, 0.3), stone, Vector3(0, 0.25, 0.8).rotated(Vector3.UP, i * PI * 0.5), Vector3(0, i * PI * 0.5, 0))
+		ws.position.y = 0.25
 	for sx in [-0.8, 0.8]:
-		_plank(wl, dead_wood, Vector3(sx, 1.2, 0), Vector3(0.14, 2.4, 0.14), Vector3(0, 0, 0.05 * sx))
-	_plank(wl, dead_wood, Vector3(0, 2.3, 0), Vector3(2.0, 0.12, 0.12), Vector3(0, 0, 0.1))
-	_plank(wl, dead_wood, Vector3(0.2, 1.3, 0), Vector3(0.35, 0.3, 0.35), Vector3.ZERO)
-	var tr := Node3D.new()   # a water trough beside it, one end cracked
-	tr.position = g.call(well_at + Vector2(-4.0, 1.5))
+		_plank(wl, dead_wood, Vector3(sx, 1.05, 0), Vector3(0.14, 2.7, 0.14), Vector3.ZERO)
+	_plank(wl, dead_wood, Vector3(0, 2.46, 0), Vector3(2.0, 0.12, 0.12), Vector3.ZERO)
+	_plank(wl, dead_wood, Vector3(0.2, 1.95, 0), Vector3(0.03, 0.9, 0.03), Vector3.ZERO)
+	_plank(wl, dead_wood, Vector3(0.2, 1.36, 0), Vector3(0.35, 0.3, 0.35), Vector3.ZERO)
+	_solid(wl, Vector3.ZERO, Vector3.ZERO, 1.1)
+	var tr := Node3D.new()   # a water trough beside it, boards sunk in the ground, one end board fallen out
+	tr.position = _low(g, well_at + Vector2(-4.0, 1.5), 1.3)
 	tr.rotation.y = 0.4
 	root.add_child(tr)
-	_plank(tr, wood_l, Vector3(0, 0.3, 0), Vector3(2.4, 0.12, 0.8), Vector3.ZERO)
-	_plank(tr, dead_wood, Vector3(0, 0.55, 0.4), Vector3(2.4, 0.5, 0.1), Vector3(0.05, 0, 0))
-	_plank(tr, dead_wood, Vector3(0, 0.55, -0.4), Vector3(2.4, 0.5, 0.1), Vector3(-0.05, 0, 0))
-	_plank(tr, dead_wood, Vector3(1.2, 0.5, 0), Vector3(0.1, 0.5, 0.8), Vector3(0, 0, 0.5))
-	Models.part(tr, Models.box(2.1, 0.04, 0.6), Models.mat(Color(0.05, 0.05, 0.04), 0.0, 0.1), Vector3(0, 0.46, 0))
+	_plank(tr, wood_l, Vector3(0, 0.06, 0), Vector3(2.4, 0.12, 0.8), Vector3.ZERO)
+	_plank(tr, dead_wood, Vector3(0, 0.3, 0.4), Vector3(2.4, 0.7, 0.1), Vector3.ZERO)
+	_plank(tr, dead_wood, Vector3(0, 0.3, -0.4), Vector3(2.4, 0.7, 0.1), Vector3.ZERO)
+	_plank(tr, dead_wood, Vector3(-1.2, 0.3, 0), Vector3(0.1, 0.7, 0.8), Vector3.ZERO)
+	_beam(tr, dead_wood, Vector3(1.25, -0.05, 0), Vector3(1.6, 0.5, 0), 0.8, 0.08)
+	Models.part(tr, Models.box(2.1, 0.04, 0.6), Models.mat(Color(0.05, 0.05, 0.04), 0.0, 0.1), Vector3(0, 0.16, 0))
+	_solid(tr, Vector3(-1.2, 0, 0), Vector3(1.2, 0, 0), 0.45)
 	for i in 3:   # haystacks gone black with rot, by the hut
-		var hp: Vector3 = g.call(hut_at + Vector2(-7.5 - i * 3.4, -1.0 + rng.randf() * 3.0))
-		var hs := Models.part(root, Models.cyl(0.4, 1.5, 2.3), black_hay, hp + Vector3(0, 1.1, 0))
-		hs.scale = Vector3.ONE * rng.randf_range(0.9, 1.3)
+		var hk := rng.randf_range(0.9, 1.3)
+		var hp: Vector3 = _low(g, hut_at + Vector2(-7.5 - i * 3.4, -1.0 + rng.randf() * 3.0), 1.5 * hk)
+		var hs := Models.part(root, Models.cyl(0.4, 1.5, 2.3), black_hay, hp + Vector3(0, (1.15 - 0.3) * hk, 0))   # (0.3 m in the ground)
+		hs.scale = Vector3.ONE * hk
+		_solid(root, hp, hp, 1.4 * hk)
 		hs.rotation.z = rng.randf_range(-0.08, 0.08)
 		# the thatch cap is the body's child: it sits on the body's top (local y 1.15) and leans with it
 		var cap := Models.part(hs, Models.cyl(0.0, 0.8, 0.7), _rp("thatch", 0.55, 0.6, 0.0, Color.BLACK, 0.7), Vector3(0, 1.15 + 0.28 - 0.06, 0))
 		cap.scale = Vector3.ONE * 0.8
-	# a broken cart on the farm track: tilted bed, one wheel off, shafts on the ground
+	# a broken cart on the farm track: its left wheel gone, it lies on that bare axle end; the right wheel
+	# (rim, spokes, hub) holds the other; the bed sits on the axle, the shafts run from the bed to the ground,
+	# the lost wheel lies flat in the dirt
 	var ct := Node3D.new()
 	ct.position = g.call(c + Vector2(-half.x * 0.25, -half.y * 0.72))
-	ct.rotation = Vector3(0, 0.3, 0.0)
+	ct.rotation.y = 0.3
 	root.add_child(ct)
-	_plank(ct, wood_l, Vector3(0, 0.85, 0), Vector3(2.6, 0.14, 1.4), Vector3(0, 0, 0.22))
-	_plank(ct, dead_wood, Vector3(0, 1.25, 0.7), Vector3(2.6, 0.5, 0.08), Vector3(0, 0, 0.22))
-	_plank(ct, dead_wood, Vector3(-0.4, 1.2, -0.7), Vector3(1.4, 0.4, 0.08), Vector3(0.1, 0, 0.22))
-	_plank(ct, dead_wood, Vector3(-2.6, 0.06, 0.2), Vector3(2.8, 0.12, 0.12), Vector3(0, 0.15, 0.12))
-	_plank(ct, dead_wood, Vector3(-2.6, 0.06, -0.4), Vector3(2.8, 0.12, 0.12), Vector3(0, 0.0, 0.1))
-	for sp in 4:   # the one wheel still on (spokes)
-		_plank(ct, dead_wood, Vector3(1.0, 0.55, 0.78), Vector3(0.08, 1.0, 0.05), Vector3(sp * PI / 4.0, 0, 0))
-	_plank(ct, dead_wood, Vector3(1.2, 0.2, -1.8), Vector3(0.9, 0.08, 0.9), Vector3(0, 0.6, 0))
+	var wr2 := 0.55
+	var whub := Vector3(0.3, _gy(ct, 0.3, 0.95) + wr2 - 0.05, 0.95)
+	var stub := Vector3(0.3, _gy(ct, 0.3, -0.95) + 0.04, -0.95)
+	_beam(ct, dead_wood, stub, whub, 0.12, 0.12, 0.0, 0.1)
+	var ax := (whub - stub).normalized()
+	var by := ax.cross(Vector3.RIGHT).normalized()
+	var bed := Node3D.new()
+	bed.transform = Transform3D(Basis(Vector3.RIGHT, by, ax), (stub + whub) * 0.5 + by * 0.13)
+	ct.add_child(bed)
+	_plank(bed, wood_l, Vector3(-0.3, 0, 0), Vector3(2.6, 0.14, 1.4), Vector3.ZERO)
+	_plank(bed, dead_wood, Vector3(-0.3, 0.32, 0.66), Vector3(2.6, 0.5, 0.08), Vector3.ZERO)
+	_plank(bed, dead_wood, Vector3(-0.9, 0.27, -0.66), Vector3(1.4, 0.4, 0.08), Vector3.ZERO)
+	for sz in [-0.45, 0.45]:   # shafts: from under the bed's front to the ground
+		var f: Vector3 = bed.transform * Vector3(-1.5, -0.1, sz)
+		var gq := Vector3(f.x - 2.4, 0, f.z + sz * 0.3)
+		gq.y = _gy(ct, gq.x, gq.z) + 0.04
+		_beam(ct, dead_wood, f, gq, 0.12, 0.12)
+	var rim := func(c0: Vector3, u: Vector3, v: Vector3, r: float) -> void:
+		var pts: Array = []
+		for q in 8:
+			pts.append(c0 + (u * cos(TAU * q / 8.0) + v * sin(TAU * q / 8.0)) * r)
+		for q in 8:
+			_beam(ct, dead_wood, pts[q], pts[(q + 1) % 8], 0.09, 0.09, 0.0, 0.04)
+			if q % 2 == 0:
+				_beam(ct, dead_wood, c0, pts[q], 0.06, 0.05)
+		_beam(ct, dead_wood, c0 - (u.cross(v)) * 0.12, c0 + (u.cross(v)) * 0.12, 0.2, 0.2)
+	rim.call(whub + ax * 0.06, Vector3.RIGHT, by, wr2 - 0.05)
+	var lw := Vector3(1.4, 0, -2.0)
+	lw.y = _gy(ct, lw.x, lw.z) + 0.05
+	rim.call(lw, Vector3.RIGHT, Vector3.BACK, wr2 - 0.05)
+	_solid(ct, Vector3(-1.4, 0, 0), Vector3(1.2, 0, 0), 0.85)
 	# the boundary: a broken fence round the rectangle, a gate gap in the west side where the path comes in
 	var nw := c + Vector2(-half.x, -half.y)
 	var ne := c + Vector2(half.x, -half.y)
@@ -572,24 +807,29 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 	_fence(root, g, rng, gate + Vector2(0, -3.0), nw, dead_wood)
 	for gz in [-3.0, 3.0]:   # gate posts, one gate leaning off
 		var gp: Vector3 = g.call(gate + Vector2(0, gz))
-		_plank(root, dead_wood, gp + Vector3(0, 1.1, 0), Vector3(0.28, 2.2, 0.28), Vector3(0, 0, 0.05 * gz))
-	_plank(root, wood_l, (g.call(gate + Vector2(1.5, 2.5)) as Vector3) + Vector3(0, 0.5, 0), Vector3(0.1, 1.0, 2.8), Vector3(0.2, 0, 1.2))
+		_plank(root, dead_wood, gp + Vector3(0, 0.9, 0), Vector3(0.28, 2.6, 0.28), Vector3(0, 0, 0.02 * gz))
+		_solid(root, gp, gp, 0.3)
+	# the gate fallen flat in the mud inside, half sunk
+	var ga := gate + Vector2(0.9, 2.6)
+	var gb := gate + Vector2(1.9, 0.0)
+	_beam(root, wood_l, (g.call(ga) as Vector3) + Vector3(0, 0.02, 0), (g.call(gb) as Vector3) + Vector3(0, 0.02, 0), 1.0, 0.1)
 	# dead trees, the first with the crows' nests, with the scarecrow beside it
-	_dead_tree(root, g.call(tree_at), 6.0, 3, rng, dead_wood, nest_m)
+	_dead_tree(root, _low(g, tree_at, 0.5), 6.0, 3, rng, dead_wood, nest_m)
 	for i in 5:
-		_dead_tree(root, g.call(c + Vector2(rng.randf_range(-half.x, half.x) * 0.95, rng.randf_range(-half.y, half.y) * 0.95)), rng.randf_range(3.5, 5.5), 1 if i == 2 else 0, rng, dead_wood, nest_m)
+		_dead_tree(root, _low(g, c + Vector2(rng.randf_range(-half.x, half.x) * 0.95, rng.randf_range(-half.y, half.y) * 0.95), 0.4), rng.randf_range(3.5, 5.5), 1 if i == 2 else 0, rng, dead_wood, nest_m)
 	var sc := Node3D.new()
-	sc.position = g.call(tree_at + Vector2(3.2, 2.8))
+	sc.position = _low(g, tree_at + Vector2(3.2, 2.8), 0.3)
 	sc.rotation = Vector3(0.0, 0.9, 0.3)
 	sc.scale = Vector3.ONE * 1.4
 	root.add_child(sc)
-	_plank(sc, dead_wood, Vector3(0, 1.3, 0), Vector3(0.14, 2.6, 0.14), Vector3.ZERO)
+	_plank(sc, dead_wood, Vector3(0, 1.1, 0), Vector3(0.14, 3.0, 0.14), Vector3.ZERO)   # (0.4 m in the ground)
 	_plank(sc, dead_wood, Vector3(0, 1.9, 0), Vector3(2.0, 0.12, 0.12), Vector3(0, 0, 0.1))
 	_plank(sc, cloth, Vector3(0, 1.45, 0), Vector3(0.7, 0.95, 0.12), Vector3(0, 0, 0.05))
-	_plank(sc, cloth, Vector3(0.65, 1.05, 0.02), Vector3(0.18, 0.7, 0.04), Vector3(0, 0, 0.15))
-	_plank(sc, cloth, Vector3(-0.7, 1.1, 0.02), Vector3(0.2, 0.55, 0.04), Vector3(0, 0, -0.2))
+	_plank(sc, cloth, Vector3(0.65, 1.55, 0.02), Vector3(0.18, 0.7, 0.04), Vector3(0, 0, 0.08))   # sleeves hanging off the arm
+	_plank(sc, cloth, Vector3(-0.7, 1.62, 0.02), Vector3(0.2, 0.55, 0.04), Vector3(0, 0, -0.1))
 	_plank(sc, cloth, Vector3(0.05, 2.5, 0), Vector3(0.36, 0.4, 0.34), Vector3(0, 0, 0.3))
-	_plank(sc, dead_wood, Vector3(0.05, 2.78, 0), Vector3(0.6, 0.06, 0.6), Vector3(0, 0, 0.3))
+	_plank(sc, dead_wood, Vector3(0.05, 2.72, 0), Vector3(0.6, 0.06, 0.6), Vector3(0, 0, 0.3))
+	_solid(sc, Vector3.ZERO, Vector3.ZERO, 0.3)
 	# (the irrigation brook, the footpath and its plank footbridge come with the bake: PrologueGen, PrologueWorld)
 	# falling ash over the whole field
 	_emitter(root, c3 + Vector3(0, 4.0, 0), Vector3(half.x, 3.0, half.y), 90, 8.0, 0.12, Color(0.7, 0.7, 0.7, 0.7), false, 0.3, -0.35)

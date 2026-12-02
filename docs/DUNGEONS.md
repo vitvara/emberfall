@@ -60,11 +60,12 @@ The game already has the base for this:
 - **(a) Folklore rat king:** a huge rat with a mass of smaller rats knotted to its tail and back, squirming. It's strange and creepy, and fits the gloomy style. The extra rats need their own wiggle animation.
 - **(b) Crowned brute:** a giant upright rat, larger than the Queen, wearing a crown of scrap iron and a sack-cloth cloak and carrying a rusty cleaver. Cheaper to make; it reuses the rat skeleton plus props.
 
-**The Rat King fight (one mechanic per role, kept simple for level 4):**
-- **Tail sweep:** a frontal cone attack, so the tank must turn him away from the party.
-- **"Rise, my children!"** every 25 s: a rat swarm comes out of the wall holes. The dps switch to the swarm, and the healer heals through the bites.
-- **Below 50% HP: plague pools.** Green puddles of rot appear under heroes. Step out of them.
-- **Enrage at 3 minutes:** soft, just more damage.
+**The Rat King fight (rule: every dungeon boss has at least 3 mechanics, each asking something different of the party):**
+1. **Tail swap (jump check):** the King winds up (1.5 s tell, tail glows and a line shows along the floor) and sweeps his tail low across the whole arena. Everyone must **jump** to clear it. Anyone who does not jump takes 50% of max HP and is knocked down. Needs: jump timing (all roles).
+2. **"Rise, my children!"** every 25 s: a rat swarm comes out of the wall holes. The dps switch to the swarm and the healer heals through the bites. Needs: target switching (dps / healer).
+3. **Plague pools (below 50% HP):** green puddles of rot appear under heroes. Step out of them. Needs: positioning (all).
+4. **Tank cleave (optional 4th):** frontal cone, so the tank turns him away from the party. Needs: tank facing.
+- Enrage at 3 minutes: soft, just more damage.
 
 **Loot:** dungeon-boss drop rules, 2 items at item level 7 (mob level 4 + 3). Possibly one named item, the Rat King's crown, as a cosmetic helm.
 

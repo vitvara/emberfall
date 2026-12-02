@@ -32,6 +32,8 @@ var packs: Array = []         # {"mobs": Array, "aggro", "pulled", "dead", "boss
 var route: Array = []         # Vector3: the entrance, each room's centre in order, the exit
 var entrance := Vector3.ZERO  # where the party stands at the start and after a wipe
 var door := Vector3.ZERO      # the entrance curtain (walking back into it leaves)
+const BOSS_HP := 10000.0
+var sweep_arm := {}           # the Rat King's tail arm while it sweeps: {pos, yaw} (bots jump when it nears them)
 var exit_pos := Vector3.ZERO  # the way out behind the boss (open once he falls)
 var exit_open := false
 var cleared := false
@@ -494,6 +496,9 @@ func _spawn_packs() -> void:
 	var bd: Dictionary = L["boss"]
 	boss = _spawn_mob(String(bd["mob"]), String(d.get("boss", "")), _v2(bd["at"]), PI, packs.size(), true)
 	boss.is_boss = true
+	boss.max_hp_base = BOSS_HP   # (rough tuning: ~110 s with a level-3 party, inside the 3 min soft enrage)
+	boss.max_hp = BOSS_HP
+	boss.hp = BOSS_HP
 	boss.untargetable = true   # asleep on his throne until the party comes close
 	packs.append({"mobs": [boss], "aggro": float(bd.get("aggro", 12.0)), "pulled": false, "dead": false, "boss": true})
 
@@ -520,6 +525,8 @@ func _spawn_mob(id: String, nm: String, p: Vector2, yaw: float, group: int, is_b
 	br.aggro_radius = 0.0              # (the pack's aggro is the dungeon's: any hero, not just the player)
 	br.leash = 80.0
 	br.speed = 4.8 if is_boss else 5.6
+	if id == "rat_king":
+		br.tail_swap_every = 22.0
 	u.brain = br
 	return u
 
@@ -689,6 +696,10 @@ func _tick_state(delta: float) -> void:
 			print("[dungeon] status: leader %s at %s, combat %s, alive %d/5, packs left %d" % [lead.unit_name if lead else "-",
 				lead.flat_pos().snapped(Vector3.ONE * 0.1) if lead else Vector3.ZERO, combat_active, party_alive().size(),
 				packs.filter(func(p): return not p["dead"]).size()])
+			if boss != null and boss.alive and boss.in_combat:
+				print("[dungeon] boss %s hp %d/%d fight %.0fs" % [boss.unit_name, boss.hp, boss.max_hp, fight_time])
+			if boss != null and boss.alive and boss.in_combat:
+				print("[dungeon] boss %s hp %d/%d fight %.0fs" % [boss.unit_name, boss.hp, boss.max_hp, fight_time])
 	var fighting := units.any(func(u): return u.team == "enemy" and u.alive and u.in_combat)
 	if fighting and not combat_active:
 		combat_active = true
@@ -840,23 +851,7 @@ func _grant_kill_xp(u: Unit) -> void:
 
 
 func grant_xp(n: float, source := "") -> void:
-	if not HeroProgress.active or player == null:
-		return
-	print("[xp] %s +%.1f" % [source, n])
-	var gained := HeroProgress.add_xp(n)
-	float_text(player, "+%d XP" % maxi(1, roundi(n)), Color(0.75, 0.55, 1.0), false)
-	if gained <= 0:
-		return
-	player.level = HeroProgress.level
-	player._compute_stats()
-	player.max_hp = player.max_hp_base
-	player.hp = player.max_hp
-	if player.resource_type == "mana":
-		player.resource = player.max_resource
-	emote.emit("Level %d!" % player.level)
-	_say("You reached level %d." % player.level, Color(1, 0.85, 0.3))
-	print("[xp] LEVEL UP -> %d" % HeroProgress.level)
-	Sfx.play("level_up")
+	pass   # (no XP any more: the hero levels by quests; the quest step is saved by _victory, the level comes when Hal pays)
 
 
 ## The boss is dead: his loot (dungeon-boss drop: 2 items of the village's gear tier) goes into the hero's bag,

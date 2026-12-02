@@ -163,6 +163,11 @@ static func record_saved_kill(kill_id: String) -> bool:
 			var i := int(dd.get(q["id"], 0))
 			if i >= steps.size():
 				return false
+			var j := i   # a boss killed ahead of the story (gate was open): skip to that kill step
+			while j < steps.size() and not (String(steps[j].get("type", "")) == "kill" and (steps[j]["targets"] as Dictionary).has(kill_id)):
+				j += 1
+			if j < steps.size():
+				i = j
 			var st: Dictionary = steps[i]
 			if String(st.get("type", "")) != "kill" or not (st["targets"] as Dictionary).has(kill_id) or (st["targets"] as Dictionary).size() != 1 or int(st["targets"][kill_id]) != 1:
 				return false
@@ -341,14 +346,13 @@ func _beast(beast_id: String) -> Unit:
 	return best
 
 
-## Quest XP (docs/GEAR_PROGRESSION.md Phase 1): reward.xp is a fraction of a level; 0 or missing = a main quest (25%).
+## Levels come from quests, not XP (docs/NEW_HERO_START.md): reward.level = the hero level this quest brings them to.
 func _grant_quest_xp(q: Dictionary) -> void:
 	if hub == null:
 		return
-	var frac := float((q.get("reward", {}) as Dictionary).get("xp", 0.0))
-	var lvl: int = HeroProgress.level
-	var n: float = Progression.xp_to_next(lvl) * frac if frac > 0.0 else Progression.quest_xp(lvl)
-	hub.grant_xp(n, "quest")
+	var lvl := int((q.get("reward", {}) as Dictionary).get("level", 0))
+	if lvl > 0:
+		hub.grant_level(lvl, "quest " + String(q["id"]))
 
 
 ## C4.3 item reward: reward.loot = {zone?: "Millbrook", rank?: "elite", level?: int, armor?: "plate"} rolls a real
@@ -519,14 +523,29 @@ func _process(delta: float) -> void:
 			update_positions(hub.player.position)
 
 
-## The escorted NPC keeps a couple of steps behind the hero.
+## The escorted NPC keeps a couple of steps behind the hero. He walks straight at the hero (no pathfinding), so a fence
+## or a wall pins him: after 1.5 s without progress, or when he falls far behind, he catches up (steps out beside the hero).
+var _follow_still := 0.0
+
+
 func _follow(u: Unit, delta: float) -> void:
 	if u == null:
 		return
 	var to := hub.player.position - u.position
 	to.y = 0.0
 	if to.length() > 3.0:
+		var before := u.position
 		u.move_toward_point(hub.player.position - to.normalized() * 2.5, delta, 6.5)
+		if u.position.distance_to(before) < 6.5 * delta * 0.3:
+			_follow_still += delta
+		else:
+			_follow_still = 0.0
+		if _follow_still > 1.5 or to.length() > 30.0:
+			_follow_still = 0.0
+			var back := hub.player.position - hub.player.forward() * 2.5
+			u.position = Vector3(back.x, u.position.y, back.z)
+	else:
+		_follow_still = 0.0
 
 
 ## Press F next to the NPC (also used by the dev autopilot). Cutscene steps open anywhere.

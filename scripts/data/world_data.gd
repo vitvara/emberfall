@@ -103,12 +103,11 @@ const MILLBROOK := [
 			"We are a poor place now. The Black Reeve took the tithe, and the seed grain went with it. Without seed there is no harvest next year.",
 			"If you want to help, Hal the miller has trouble in his mill. Rats. Go and see him."]},
 	]},
-	{"id": "mb_rats", "title": "Rats in the Granary", "village": "millbrook", "giver": "hal", "reward": {"xp": 0.0, "item": "sword"}, "steps": [
+	{"id": "mb_rats", "title": "Rats in the Granary", "village": "millbrook", "giver": "hal", "reward": {"xp": 0.0, "item": "sword", "level": 2}, "steps": [
 		{"type": "talk", "goal": "Talk to Hal the miller", "npc": "hal", "pages": [
 			"Please, keep your voice down. Giant rats. The mill is full of them, eating the last of our flour.",
 			"I am no fighter. Elsie says I would faint. Clear the mill, then the rat queen in the cellar. I will pay you."]},
-		{"type": "kill", "goal": "Clear the mill of giant rats", "targets": {"giant_rat": 4}},
-		{"type": "kill", "goal": "Slay the Rat Queen in the cellar", "targets": {"rat_queen": 1}},
+		{"type": "kill", "goal": "Clear the mill: giant rats and the Rat Queen (any order)", "targets": {"giant_rat": 4, "rat_queen": 1}},
 		{"type": "talk", "goal": "Tell Hal the Queen is dead", "npc": "hal", "pages": [
 			"The Queen is dead? Then why do I still hear scratching? They came from below, from the old warren under the mill.",
 			"The gate at the granary is yours to open now. Go down, find whatever wears the crown. Please. I will wait up here."]},
@@ -142,7 +141,7 @@ const MILLBROOK := [
 			"Forty-one? An honest-looking captain, in that coat? Strange. Then the Crown is not all Slade.",
 			"Millbrook has seed. Thank you. You have done what I could not."]},
 	]},
-	{"id": "mb_seal", "title": "The First Seal", "village": "millbrook", "giver": "elder", "reward": {"xp": 0.0, "item": "", "loot": {"zone": "Millbrook", "rank": "elite"}}, "steps": [
+	{"id": "mb_seal", "title": "The First Seal", "village": "millbrook", "giver": "elder", "reward": {"xp": 0.0, "item": "", "level": 3, "loot": {"zone": "Millbrook", "rank": "elite"}}, "steps": [
 		{"type": "talk", "goal": "Come to Elder Marta's table", "npc": "elder", "pages": [
 			"I have written the Four Seals Petition. Give back the seed grain, end the Hard Tithe, return the sons of the Levy.",
 			"I seal it with Millbrook's wheat seal. Alone, the king hangs us. Four villages together, he has to listen.",
@@ -305,7 +304,7 @@ const ZONES := [
 const DUNGEONS := {
 	"millbrook": {"id": "rat_warrens", "name": "The Rat Warrens", "at": [-124.0, 104.0], "face": [-92.0, 77.0],
 		"near": "granary", "side": 1.0, "level": 3, "boss": "The Rat King",
-		"unlock": {"quest": "mb_rats", "step": 4},   # (the gate opens when Hal sends the hero: quest mb_rats at step 4, or finished)
+		"unlock": {"quest": "mb_rats", "step": 3},   # (the gate opens when Hal sends the hero: quest mb_rats at step 4, or finished)
 		"blurb": "Under the rotting granary the drains open into a warren older than Millbrook. Something down there feeds the rats, and something wears a crown.",
 		"layout": {
 			"rooms": [

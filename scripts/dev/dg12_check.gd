@@ -19,7 +19,7 @@ func _init() -> void:
 		if q["id"] == "mb_rats":
 			rats = q
 	var st: Array = rats["steps"]
-	ok(String(st[4]["type"]) == "kill" and st[4]["targets"].has("rat_king"), "step 4 is the rat_king kill")
+	ok(String(st[3]["type"]) == "kill" and st[3]["targets"].has("rat_king"), "step 3 is the rat_king kill")
 	var save_q := func(d: Dictionary):
 		var cf := ConfigFile.new()
 		cf.load(HeroProgress.path)
@@ -31,16 +31,17 @@ func _init() -> void:
 		return cf.get_value("hero:Dg12", "quests", {})
 	var d0 := {"done": ["mb_stranger"], "mb_rats": 0}
 	ok(not QuestLog.gate_open(d0, dg), "locked at step 0")
-	ok(not QuestLog.gate_open({"done": ["mb_stranger"], "mb_rats": 2}, dg), "locked while killing the Queen")
-	ok(not QuestLog.gate_open({"done": ["mb_stranger"], "mb_rats": 3}, dg), "locked before Hal's permission is talked through")
-	ok(QuestLog.gate_open({"done": ["mb_stranger"], "mb_rats": 4}, dg), "open after Hal talk (step 4)")
+	ok(not QuestLog.gate_open({"done": ["mb_stranger"], "mb_rats": 1}, dg), "locked while clearing the mill")
+	ok(not QuestLog.gate_open({"done": ["mb_stranger"], "mb_rats": 2}, dg), "locked before Hal's permission is talked through")
+	ok(QuestLog.gate_open({"done": ["mb_stranger"], "mb_rats": 3}, dg), "open after Hal talk (step 3)")
 	ok(QuestLog.gate_open({"done": ["mb_stranger", "mb_rats"]}, dg), "open when quest done")
-	# a King kill with the quest at an earlier step does nothing
-	save_q.call({"done": ["mb_stranger"], "mb_rats": 2})
-	ok(not QuestLog.record_saved_kill("rat_king"), "King kill ignored at step 2")
-	save_q.call({"done": ["mb_stranger"], "mb_rats": 4})
-	ok(QuestLog.record_saved_kill("rat_king"), "King kill advances step 4")
-	ok(int(load_q.call()["mb_rats"]) == 5, "now at the Hal reward step")
+	# a King kill with the quest at an earlier step skips ahead (no loop back to the giant rats)
+	save_q.call({"done": ["mb_stranger"], "mb_rats": 1})
+	ok(QuestLog.record_saved_kill("rat_king"), "King kill skips ahead from step 1")
+	ok(int(load_q.call()["mb_rats"]) == 4, "now at the Hal reward step")
+	save_q.call({"done": ["mb_stranger"], "mb_rats": 3})
+	ok(QuestLog.record_saved_kill("rat_king"), "King kill advances step 3")
+	ok(int(load_q.call()["mb_rats"]) == 4, "now at the Hal reward step")
 	ok(not QuestLog.record_saved_kill("rat_king"), "no double count")
 	# the live QuestLog accepts the saved state and the next step is Hal's reward
 	var q := QuestLog.new()

@@ -296,3 +296,10 @@ fog/ssao/glow/atmos off +9 fps. Target: Millbrook ≥ 60 fps, < 900 draws, < 120
 
 Bench: `Godot --path . -- --prologue=warden --at=millbrook --bench=10 [--gfx=low|medium|high] [--benchcpu]`.
 Note: back-to-back benches on the M1 drift by several ms (heat); compare runs made under the same conditions.
+
+### Millbrook 100% (user, 2026-12-02) — Paca #164 umbrella
+| ☐ MB100 | Millbrook village + Rat Warrens 100% finished: subtasks MB1–MB4 plus open Q2.2c, Q2.2d, W3, Q2.2c.6, H6b | S | none | none | see rows | Real-hero bot run passes; all linked tasks Done |
+| ☐ MB1 | Real-hero playthrough bot: Hal → dungeon → Hal, level 2 granted (Paca #165) | S | none | MB100 | `main.gd`, `quest_log.gd` | One command prints PASS per stage |
+| ☐ MB2 | Migrate old saves after the mb_rats queen-step merge (#166) | H | none | MB100 | `quest_log.gd` | story_walk has an old-save scenario |
+| ☐ MB3 | Verify Rat King tail swap / swarm / plague pools fire in a bot run (#167) | S | none | MB100 | `mob_brain.gd`, `dungeon_world.gd` | Bot log shows all 3, King dies in ~90–120 s |
+| ☐ MB4 | Story bot never gets stuck on sneak/escort (= H6b) (#168) | S | none | MB100 | `main.gd`, `bot_brain.gd` | No STUCK lines in a full Millbrook run |

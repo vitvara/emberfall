@@ -134,7 +134,7 @@ static func make_dragon(scale_factor := 1.0) -> Node3D:
 ## A quest monster by WorldData.MONSTERS "model" id: M1 rat, M1Q the Rat Queen (own glb, bloated + crown; elite x2 on the rat scale = 2x a rat), M2 the crow, M3 the boar, M4 the grey wolf; no model yet for the rest,
 ## so those keep the whelp stand-in (big: the larger one).
 const RAT_K := 0.85   # the glb rat is 0.65 m high; as a giant rat it stands ~0.55 m
-const CROW_K := 1.2   # the glb crow is 0.52 m beak to tail, 1.06 m wingspan, 0.28 m tall: x1.2 so it reads by the hero
+const CROW_K := 2.4   # the glb crow is 0.52 m beak to tail, 1.06 m wingspan, 0.28 m tall: x2.4 (user, 2026-12-02: x1.2 was too small to see in the air): 2.5 m wingspan
 const WOLF_K := 1.0   # the glb wolf is 0.85 m at the shoulder (0.98 m ears up), 1.83 m nose to tail tip: about hip-high on the 1.8 m hero
 const BOAR_K := 1.0   # the glb boar is 1.1 m at the mane (0.95 at the hump): about hip-high on the 1.8 m hero, 2x a rat in height
 

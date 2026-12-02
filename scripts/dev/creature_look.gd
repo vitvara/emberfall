@@ -14,6 +14,8 @@ func _ready() -> void:
 	var width := 0.0
 	for id in ids:
 		var k := 3.0 if id == "M1K" else (2.0 if id == "M1Q" else 1.0)
+		if id == "M2":
+			k = 1.0
 		var m := Models.make_monster(id, k, false)
 		add_child(m)
 		x += 1.6 * k

@@ -127,7 +127,8 @@ look check (O + you).
 | ☑ A1.5 | **Boar** on the rat skeleton (A1.1 params): shape, texture, clips *(Millbrook slice)* | S | A1.3 | A1.6, MS3 | Look check passes |
 | ☑ A1.6a | *(split from A1.6, user 2026-12-02)* Variant: **pumpkin boar** (scale + palette on A1.5; Emberleaf monster) | H | A1.5 | MS5 | Variant exported; look check |
 | ☐ A1.6b | *(split from A1.6)* Variant: **Old Greymuzzle** (wolf scale + palette) | H | A1.8 | MS4 | Variant exported; look check |
-| ☐ A1.8 | *(moved from A1.1–A1.3, user 2026-12-01)* **Wolf** on the rat skeleton: shape, texture, clips incl. howl *(Hollowmere)* | S | A1.3 | MS4 | Look check passes |
+| ☑ A1.8 | *(moved from A1.1–A1.3, user 2026-12-01)* **Wolf** on the rat skeleton: shape, texture, clips incl. howl *(Hollowmere)* | S | A1.3 | MS4 | Look check passes |
+| ☐ A1.8b | *(found in A1.8)* Wolf polish: wire the "howl" clip in `CreatureRig` (exported, no hook; only the queen's "lash" has one), cut foot slide / IK misses (bite 126 mm, die 99 mm, howl 54 mm, run 49 mm), check eye-gem glow + weight tearing in game; confirm the glTF animal pack licence | S | A1.8 | MS4 | `creature_rig.gd`, `quadruped_anims.py` | A wolf howls in game; feet stay planted |
 | ☑ A1.7 | **Code:** `MobRig` builds creature rigs (today it only builds humanoids) | S | A1.3, C2.1 | D3, A2, A4, A5 | A rat spawns, walks, bites and dies in game |
 | ◐ A2 | **Crow** (shape, bird rig O; flying movement code S): model+rig+clips ☑ (`bird.py`, `crow_body.py`, `bird_anims.py`, `bird_paint.py`; idle/fly/glide/peck/die; M2 hooked, CreatureRig run→fly, bite→peck), flying code (S) todo | O+S | A0, A1.7 | MS3 | Crows fly, dive and peck |
 | ☐ A3 | **Black Reeve kit** (shape O, texture S, dye variants H) | O+S+H | A0 | MS4 | Guards wear it in game |

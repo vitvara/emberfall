@@ -131,10 +131,11 @@ static func make_dragon(scale_factor := 1.0) -> Node3D:
 	return DragonRig.new().build(scale_factor, scale_factor < 0.5)
 
 
-## A quest monster by WorldData.MONSTERS "model" id: M1 rat, M1Q the Rat Queen (own glb, bloated + crown; elite x2 on the rat scale = 2x a rat), M2 the crow, M3 the boar; no model yet for the rest,
+## A quest monster by WorldData.MONSTERS "model" id: M1 rat, M1Q the Rat Queen (own glb, bloated + crown; elite x2 on the rat scale = 2x a rat), M2 the crow, M3 the boar, M4 the grey wolf; no model yet for the rest,
 ## so those keep the whelp stand-in (big: the larger one).
 const RAT_K := 0.85   # the glb rat is 0.65 m high; as a giant rat it stands ~0.55 m
 const CROW_K := 1.2   # the glb crow is 0.52 m beak to tail, 1.06 m wingspan, 0.28 m tall: x1.2 so it reads by the hero
+const WOLF_K := 1.0   # the glb wolf is 0.85 m at the shoulder (0.98 m ears up), 1.83 m nose to tail tip: about hip-high on the 1.8 m hero
 const BOAR_K := 1.0   # the glb boar is 1.1 m at the mane (0.95 at the hump): about hip-high on the 1.8 m hero, 2x a rat in height
 
 
@@ -149,6 +150,8 @@ static func make_monster(model_id: String, scale_factor := 1.0, big := false) ->
 		return CreatureRig.new().build("res://assets/models/quaternius/monsters/boar/boar.glb", scale_factor * BOAR_K, 0.75)
 	if model_id == "M3P":   # pumpkin boar (A1.6a): the same boar rig and clips, rust-orange palette
 		return CreatureRig.new().build("res://assets/models/quaternius/monsters/pumpkin_boar/pumpkin_boar.glb", scale_factor * BOAR_K, 0.75)
+	if model_id == "M4":   # grey wolf (A1.8, art/models/wolf_body.py): clips idle / run / bite / die + howl (exported, not played yet)
+		return CreatureRig.new().build("res://assets/models/quaternius/monsters/wolf/wolf.glb", scale_factor * WOLF_K, 0.7)
 	return make_dragon(0.36 if big else 0.26)
 
 

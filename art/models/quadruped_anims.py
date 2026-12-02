@@ -28,7 +28,7 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 
 FPS = 30
-CLIPS = ("idle", "run", "bite", "die")   # every kind; a kind adds more in cfg["clips"] (e.g. "lash")
+CLIPS = ("idle", "run", "bite", "die")   # every kind; a kind adds more in cfg["clips"] (e.g. "lash", "howl")
 LOOPS = ("idle", "run")
 
 STYLE = {
@@ -47,6 +47,10 @@ STYLE = {
     "die": {"length": 1.3, "roll": 90.0, "bounce": 7.0},
     # lash (a kind lists it in cfg["clips"]): rears back on the haunches, tail coils to one side, whips across
     "lash": {"length": 0.85, "hit": 0.46, "coil": 55.0, "whip": 70.0, "rear": 0.1},
+    # howl (wolf, cfg["clips"]): the front lifts, hips sink onto the haunches, neck and head swing up, jaw opens,
+    # a held note with a little vibrato, then back down. `rise` / `fall` = seconds when the held part starts / ends.
+    "howl": {"length": 2.5, "rise": 0.75, "fall": 2.0, "neck": -40.0, "head": -36.0, "chest": -9.0, "hips": -8.0,
+             "drop": 0.07, "jaw": 24.0, "vibrato": 2.2},
 }
 
 
@@ -402,6 +406,37 @@ def lash_pose(rig, R, S, t):
     return {"th": th, "z": z, "root": root}
 
 
+def howl_pose(rig, R, S, t):
+    """Howl: feet stay planted, the hips sink and the front rises, the muzzle points at the sky for the held note."""
+    h = rig.hip_h
+    L, a, b = S["length"], S["rise"], S["fall"]
+    env = _keys([(0, 0), (a, 1), (b, 1), (L, 0)], t)
+    env = env * env * (3 - 2 * env) if 0 < env < 1 else env              # eased
+    hold = _smooth(t, a - 0.1, a + 0.15) * (1 - _smooth(t, b - 0.15, b))
+    vib = math.sin(2 * math.pi * 5.5 * t) * hold
+    th, z = {}, {}
+    root = (0.01 * h * env, -S["drop"] * h * env)
+    th["hips"] = _d(S["hips"]) * env
+    th["chest"] = _d(S["chest"]) * env
+    th["neck"] = _d(S["neck"]) * env + _d(S["vibrato"]) * 0.4 * vib
+    th["head"] = _d(S["head"]) * env + _d(S["vibrato"]) * vib
+    jaw_env = _smooth(t, a - 0.25, a + 0.1) * (1 - _smooth(t, b - 0.05, b + 0.3))
+    th["jaw"] = _d(S["jaw"]) * jaw_env * (1 + 0.08 * vib)
+    z["head"] = _d(2.5) * math.sin(2 * math.pi * 0.9 * t) * hold
+    for s_ in ("L", "R"):
+        if "ear." + s_ in rig.B:
+            th["ear." + s_] = _d(-25) * env
+    for i, nm in enumerate(rig.tail):                                     # tail sinks and hangs
+        th[nm] = _d(-6 + 2 * i) * env
+        z[nm] = _d(4) * math.sin(2 * math.pi * 0.7 * t - 0.5 * i) * env
+    A_, W_ = rig.fk(th, root)
+    for leg, s_ in rig.legs:
+        toe0, pc0, pf0 = rig.rest_toe(leg, s_)
+        heel = _d(8) * env if leg == "hind" else 0.0
+        rig.leg_ik(th, A_, W_, leg, s_, toe0, pc0 + heel, pf0)
+    return {"th": th, "z": z, "root": root}
+
+
 def die_pose(rig, R, S, t):
     h = rig.hip_h
     th, z = {}, {}
@@ -554,6 +589,9 @@ def _frames(name, rig, R, S):
     if name == "lash":
         n = round(S["lash"]["length"] * FPS)
         return [(f, lash_pose(rig, R, S["lash"], f / FPS)) for f in range(n + 1)]
+    if name == "howl":
+        n = round(S["howl"]["length"] * FPS)
+        return [(f, howl_pose(rig, R, S["howl"], f / FPS)) for f in range(n + 1)]
     n = round(S["die"]["length"] * FPS)
     return [(f, die_pose(rig, R, S["die"], f / FPS)) for f in range(n + 1)]
 

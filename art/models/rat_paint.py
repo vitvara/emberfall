@@ -72,6 +72,29 @@ PALETTES["boar"] = {
     "belly_z": 0.32, "belly_top": 0.55,
 }
 
+# Grey wolf (A1.8): ash / charcoal greys with a faint cold-brown tint, a darker saddle down the back (saddle, between
+# saddle_y = (y0, y1) metres), paler belly and throat, a near-black muzzle tip (y < muzzle_y), a dark nose (pink slot),
+# no mange. Amber eyes with a dim glow. `lift` mostly keeps the painted ramp as is (gloomy overcast greys).
+PALETTES["wolf"] = {
+    "res": 1024,
+    "fur": ["#303031", "#39393a", "#444444", "#504f4e", "#5d5b59", "#6a6764", "#777370", "#85807b", "#938d87"],
+    "belly": ["#625c57", "#6f6862", "#7d756e", "#8b837b", "#9a9188"],
+    "ridge": ["#2a2a2b", "#303031", "#363636"],
+    "saddle": ["#454546", "#4c4b4b", "#545251", "#5d5a58", "#676360"],
+    "muzzle": ["#121111", "#191717", "#211e1e", "#2a2625"],
+    "skin": ["#3a3433", "#4a4240", "#5b5250"],
+    "scab": ["#2a1512", "#38201a", "#47291f"],
+    "pink": ["#141212", "#1b1818", "#231f1f", "#2c2726", "#363030", "#413a38"],
+    "grime": ["#1a1816", "#252220"],
+    "teeth": ["#8a8471", "#a39d87", "#bab49d", "#cfc9b2"],
+    "mouth": ["#1a0a0c", "#2a1013", "#3b171a"],
+    "eye": (0.82, 0.50, 0.05), "eye_glow": 0.8,
+    "lift": 2.3, "v_base": 0.3, "v_clump": 0.28, "v_streak": 0.42,
+    "mange": 2.0,
+    "belly_z": 0.45, "belly_top": 0.7,
+    "ridge_y": -0.55, "saddle_y": (-0.55, 0.5), "saddle_z": 0.66, "throat_y": -0.4, "throat_z": (0.5, 0.74), "belly_up": -0.3, "muzzle_y": -0.80,
+}
+
 # Pumpkin boar (A1.6a): the boar's structure, recoloured to a dirty, desaturated burnt-orange / rust bristle (no bright
 # cartoon orange), a darker rust ridge, moss-green tinge in the grime (the pumpkin stem), yellowed tusks, ember eyes.
 PALETTES["pumpkin_boar"] = {
@@ -218,16 +241,27 @@ def paint_texels(maps, names, P, seed=7):
     zb = _smooth(z, P["belly_z"], P["belly_top"])  # 0 low (belly/feet) .. 1 back
     up = np.clip(nz, -1, 1)
     # --- fur value
-    v = 0.18 + 0.50 * clump + 0.30 * streak
+    v = P.get("v_base", 0.18) + P.get("v_clump", 0.50) * clump + P.get("v_streak", 0.30) * streak
     v = v + 0.16 * (up - 0.2)  # lit from above: back lighter, flanks darker
-    belly = _smooth(0.15 - up, 0.0, 0.7) * (1 - zb * 0.5)
+    belly = _smooth(P.get("belly_up", 0.15) - up, 0.0, 0.7) * (1 - zb * 0.5)
     ridge = _smooth(up, 0.55, 0.9) * _smooth(0.07 - np.abs(x), 0.0, 0.05)
+    if "ridge_y" in P:                              # wolf: the dark ridge stops at the neck (no black stripe over the head)
+        ridge = ridge * _smooth(y, P["ridge_y"], P["ridge_y"] + 0.1)
     v = v * (0.55 + 0.45 * ao) - 0.12 * dirt
     fur = _pick(_ramp(P["fur"]), v)
     bel = _pick(_ramp(P["belly"]), 0.15 + 0.7 * (0.5 * streak + 0.5 * clump) + 0.1 * ao)
     fur = np.where((belly > 0.5)[..., None], bel, fur)
     rid = _pick(_ramp(P["ridge"]), 0.2 + 0.8 * streak)
     fur = np.where((ridge > 0.35)[..., None], rid, fur)
+    if "saddle" in P:                               # wolf: darker saddle down the back, paler throat, dark muzzle tip
+        sy0, sy1 = P["saddle_y"]
+        sm = _smooth(up, 0.15, 0.6) * _smooth(z, P.get("saddle_z", 0.0), P.get("saddle_z", 0.0) + 0.08) * _smooth(y, sy0, sy0 + 0.18) * (1 - _smooth(y, sy1 - 0.25, sy1))
+        sm = sm * (0.7 + 0.5 * (patch - 0.5)) + 0.25 * (streak - 0.5) * sm
+        fur = np.where((sm > 0.42)[..., None], _pick(_ramp(P["saddle"]), 0.15 + 0.8 * streak), fur)
+        thr = ((ny < -0.45) | (up < -0.35)) & (y < P["throat_y"]) & (z > P["throat_z"][0]) & (z < P["throat_z"][1])
+        fur = np.where(thr[..., None], bel, fur)
+        mz = _smooth(P["muzzle_y"] - y, -0.02, 0.03) + 0.0 * x
+        fur = np.where((mz > 0.5)[..., None], _pick(_ramp(P["muzzle"]), 0.2 + 0.8 * streak), fur)
     # --- mange: bald sore patches with a ragged, tufty edge
     m = patch + 0.22 * (streak - 0.5) - 0.10 * (1 - zb)
     bald = m > P["mange"]

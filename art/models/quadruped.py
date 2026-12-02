@@ -145,6 +145,32 @@ QUADRUPEDS["boar"] = {
 QUADRUPEDS["pumpkin_boar"] = _variant("boar")
 
 
+# Grey wolf (A1.8): the Wolf.gltf mesh of the glTF pack (mesh only, from the zip; wolf_body.py), reshaped lean and leggy,
+# on our rig. Params are fitted by eye to the reshaped mesh (the "bones" preview). No ear bones: the pack's ears are
+# part of the head. The extra clip "howl" sits back and sings.
+QUADRUPEDS["wolf"] = {
+    "src": {"scale": 0.33, "tris": 2400, "eye": 1.0},
+    "builder": "wolf",
+    "colors": {"Grey": (0.2, 0.2, 0.21), "Pink": (0.06, 0.055, 0.055), "Teeth": (0.62, 0.58, 0.45),
+               "Eye": (0.7, 0.45, 0.05), "Mouth": (0.15, 0.04, 0.045)},
+    "rig": {
+        "spine": {"pelvis": (0.32, 0.70), "chest": (-0.30, 0.72), "arch": 0.03, "count": 4},
+        "neck": {"end": (-0.60, 0.86)},
+        "head": {"length": 0.33, "pitch": -10.0},
+        "jaw": {"pivot": (-0.70, 0.76), "length": 0.21, "pitch": -8.0, "mouth": (0.76, 0.785), "corner": -0.76},
+        "legs": {
+            "front": {"root": (0.10, -0.30, 0.64),
+                      "bones": [(0.24, -14), (0.24, 16), (0.14, -2), (0.12, 82)]},
+            "hind": {"root": (0.10, 0.30, 0.62),
+                     "bones": [(0.24, 40), (0.30, -63), (0.28, 16), (0.11, 80)]},
+        },
+        "tail": {"base": (0.50, 0.74), "length": 0.52, "pitch": [-2, 0, 2, 4]},
+    },
+    "anim": {"run": {"sweep": 0.62, "lift": (0.16, 0.12), "froude": 2.0}, "bite": {"step": 0.08, "lunge": 0.3, "rear": 0.1}},
+    "clips": ["howl"],
+}
+
+
 # ------------------------------------------------------------------ skeleton
 
 def _down(angle):
@@ -580,6 +606,9 @@ def build_body(kind, cfg, args):
     S = cfg["src"]
     if cfg.get("builder") == "boar":
         return build_boar(kind, cfg)
+    if cfg.get("builder") == "wolf":
+        import wolf_body
+        return wolf_body.build(kind, cfg, args)
     ob = import_obj(find_src(S, args))
     ob.name = kind
     parts = prep_rat(ob, cfg.get("variant")) if kind.startswith("rat") else {}

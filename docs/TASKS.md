@@ -103,7 +103,8 @@ B0 and B1 block **every** task below.
 | ☑ D1 | Gear set entries per tier (§5), stand-in looks until the art lands | H | C3.1 | D1b, C4.1 pool | `items.gd` | Every Prologue tier has its pieces |
 | ☐ D1b | Swap stand-in looks for the real gear art | H | D1, A6.x | MS3–MS6 | `items.gd` | Each piece shows its own look |
 | ☑ D2 | Monster roster data (§6): level, rank, archetype | H | C2.6, C2.2 | D3 | `world_data.gd` | Every Prologue monster has an entry |
-| ☐ D3 | Spawns per village in the prologue world (stand-in models allowed) | S | D2, A1.7 | MS3 | `prologue_world.gd` | Monsters stand where the quests need them |
+| ☑ D3 | Spawns per village in the prologue world (stand-in models allowed) — *checked 2026-12-02: already met by the Q-tasks' `WorldData.QUEST_SPAWNS` areas (Millbrook: rat ×4, queen, crow ×3, boar ×2; Hollowmere: wolf ×4, Greymuzzle, guard ×3); the rest → D3b* | S | D2, A1.7 | MS3 | `prologue_world.gd` | Monsters stand where the quests need them |
+| ☐ D3b | *(found in D3)* Spawn areas for Emberleaf + Glimmerwood (spider, broodmother, pumpkin boar, raider, wisp, crystal wraith ×2) and Sgt Garrick Slade (Hollowmere, in roster, no spawn): add with their quest chains | S | Q2.3, Q2.4 | MS5, MS6 | `world_data.gd` QUEST_SPAWNS | Every MONSTERS entry spawns where a quest needs it |
 
 ## Lane 5: art (independent of code until hookup; Opus does first-of-a-kind and the look check)
 
@@ -124,8 +125,8 @@ look check (O + you).
 | ☑ A1.3b | *(found in A1.3)* `rat_paint.paint()` drops the eye slot: `materials.clear()` resets every polygon to slot 0 after the indices were set (quadruped.py restores them as a stopgap); set the indices after clear() | H | A1.2 | A1.4b | Painted rat exports with 2 materials without the stopgap |
 | ☑ A1.4b | *(user, 2026-12-01; Millbrook slice)* **Rat Queen**: the A1.1 rat ~2× and bloated, crown of straw and grain stalks, scarred tail, rot-green patches, sick eye glow; rat clips + a heavier attack (tail lash or screech that calls rats); spawns in the Granary nest | S | A1.2, A1.3 | MS3 | Look check next to a normal rat; she spawns in the Granary in game |
 | ☑ A1.5 | **Boar** on the rat skeleton (A1.1 params): shape, texture, clips *(Millbrook slice)* | S | A1.3 | A1.6, MS3 | Look check passes |
-| ☐ A1.6a | *(split from A1.6, user 2026-12-02)* Variant: **pumpkin boar** (scale + palette on A1.5) | H | A1.5 | MS3 | Variant exported; look check |
-| ☐ A1.6b | *(split from A1.6)* Variant: **Old Greymuzzle** (wolf scale + palette) | H | A1.8 | MS4, MS5 | Variant exported; look check |
+| ☐ A1.6a | *(split from A1.6, user 2026-12-02)* Variant: **pumpkin boar** (scale + palette on A1.5; Emberleaf monster) | H | A1.5 | MS5 | Variant exported; look check |
+| ☐ A1.6b | *(split from A1.6)* Variant: **Old Greymuzzle** (wolf scale + palette) | H | A1.8 | MS4 | Variant exported; look check |
 | ☐ A1.8 | *(moved from A1.1–A1.3, user 2026-12-01)* **Wolf** on the rat skeleton: shape, texture, clips incl. howl *(Hollowmere)* | S | A1.3 | MS4 | Look check passes |
 | ☑ A1.7 | **Code:** `MobRig` builds creature rigs (today it only builds humanoids) | S | A1.3, C2.1 | D3, A2, A4, A5 | A rat spawns, walks, bites and dies in game |
 | ◐ A2 | **Crow** (shape, bird rig O; flying movement code S): model+rig+clips ☑ (`bird.py`, `crow_body.py`, `bird_anims.py`, `bird_paint.py`; idle/fly/glide/peck/die; M2 hooked, CreatureRig run→fly, bite→peck), flying code (S) todo | O+S | A0, A1.7 | MS3 | Crows fly, dive and peck |
@@ -157,10 +158,10 @@ look check (O + you).
 |---|---|---|
 | **MS1** | Numbers frozen | C2.6 |
 | **MS2** | Gear works (stats, tooltips, loot, character window) | MS1, C3.5, C4.2, C5.1 |
-| **MS3** | **Millbrook playable**, levels 1–3 | MS2, D3, Q2.1, Q1.3, C4.3, A1.1–A1.3 (rat), A1.4b, A1.5, A1.6a, A2, A6.1, D1b |
-| **MS4** | Hollowmere playable, levels 3–5 | MS3, Q2.2, A1.8 (wolf), A3, A6.2 |
-| **MS5** | Emberleaf playable, levels 5–7 | MS4, Q2.3, A4, A6.3 |
-| **MS6** | Glimmerwood playable: **Prologue complete** | MS5, Q2.4, A5, A6.4 |
+| **MS3** | **Millbrook playable**, levels 1–3 | MS2, D3, Q2.1, Q1.3, C4.3, A1.1–A1.3 (rat), A1.4b, A1.5, A2, A6.1, D1b |
+| **MS4** | Hollowmere playable, levels 3–5 | MS3, Q2.2, A1.8 (wolf), A1.6b, A3, A6.2 |
+| **MS5** | Emberleaf playable, levels 5–7 | MS4, Q2.3, A4, A6.3, A1.6a, D3b |
+| **MS6** | Glimmerwood playable: **Prologue complete** | MS5, Q2.4, A5, A6.4, D3b |
 
 ---
 

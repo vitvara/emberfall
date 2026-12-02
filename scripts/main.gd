@@ -1378,6 +1378,9 @@ func _dev_flags() -> void:
 		if args.has("freshhero"):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(HeroProgress.path))
 		HeroProgress.select(String(args["devhero"]))
+	if args.has("level"):
+		# Dev (H6c): --level=N: the hero's level in the dev worlds (no saved hero; default 20)
+		HeroProgress.dev_level = int(args["level"])
 	if args.has("race"):
 		# Dev: --race=human|elf|orc [--sex=Female]: the hero's look in the dev worlds (--prologue etc.)
 		Races.player = Races.of({"race": args["race"], "sex": args.get("sex", "Male"), "look": String(args.get("look", ""))})

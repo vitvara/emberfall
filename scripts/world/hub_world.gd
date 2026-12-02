@@ -233,11 +233,13 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	player.is_player = true
 	add_child(player)
 	player.setup_class(class_id, display_name)
-	if not online and HeroProgress.active:   # (offline hero: the saved level; dev/sim paths stay at 20)
-		player.level = HeroProgress.level
+	if not online and (HeroProgress.active or HeroProgress.dev_level > 0):   # (offline hero: the saved level; --level=N; else 20)
+		player.level = HeroProgress.level if HeroProgress.active else clampi(HeroProgress.dev_level, 1, Progression.LEVEL_CAP)
 		player._compute_stats()          # (with the worn gear: C3.3)
 		player.max_hp = player.max_hp_base
 		player.hp = player.max_hp
+		if not HeroProgress.active:
+			print("[xp] dev hero level %d (--level)" % player.level)
 	player.position = SPAWN
 	player.rotation.y = 0.0
 	if start_farm or not camp:   # (no Outpost: every hero starts in the first village)

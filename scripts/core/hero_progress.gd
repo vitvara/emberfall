@@ -14,6 +14,9 @@ static var path := CFG             # (tests point this at a temp file)
 static var hero := ""
 static var level := NEW_HERO_LEVEL
 static var xp := 0
+## Dev (H6c): --level=N sets the hero level in the dev worlds (--hub/--farm/--prologue), where no hero
+## is selected and Unit.level would stay 20. 0 = off. Not saved.
+static var dev_level := 0
 
 
 ## Switch to this hero (when they enter the world).

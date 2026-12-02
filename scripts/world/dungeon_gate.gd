@@ -1,8 +1,8 @@
 class_name DungeonGate
 extends RefCounted
 ## A dungeon's entrance (WorldData.DUNGEONS, docs/DUNGEONS.md): a tall rock outcrop (the island's stylised
-## rocks, scaled up) round a dark throat shaped like a rat's maw. Short sharp stone fangs hang from a
-## clawed stone lintel and jut from the sides, mouldy mine props hold it up, two torches burn at the
+## rocks, scaled up) round a dark throat shaped like a rat's maw. A carved stone gate (plinths, rune
+## panels, a lintel with a rat-skull keystone) frames it, short sharp stone fangs hang from the lintel, mouldy mine props hold it up, two torches burn at the
 ## door, a curtain of green energy fills the doorway and rot-mist spills out over the threshold. Solid: the hero
 ## gets in only through the mouth. A baked footpath (PrologueGen._area_paths) leads to the door.
 ## build() returns the hub-local spot at the curtain: HubWorld opens the dungeon panel there.
@@ -29,7 +29,7 @@ static func build(region: Node3D, vid: String, d: Dictionary) -> Vector3:
 	rng.seed = hash(String(d["id"]))
 
 	var dark := Models.mat(Color(0.035, 0.032, 0.03), 0.0, 1.0)
-	var stone := EnvKit.stone_material()
+	var stone := AreaDress._rp("rock", 0.78, 0.25, 0.25, Color(0.1, 0.16, 0.08), 0.9)
 	var timber := AreaDress._rp("timber", 0.7, 0.3, 0.45)
 	var ivory := Models.mat(Color(0.56, 0.47, 0.28), 0.0, 0.7)
 	var iron := Models.mat(Color(0.09, 0.08, 0.075), 0.0, 0.6)
@@ -87,25 +87,64 @@ static func _outcrop(root: Node3D, rng: RandomNumberGenerator) -> void:
 		root.add_child(c)
 
 
-## The rat's maw: a heavy stone lintel scored by claws, a row of short sharp stone fangs hanging from it,
-## smaller ones jutting in from the sides and up from the threshold.
+## The gate: carved masonry round the mouth. Each pillar stands on a stepped plinth: three dressed blocks
+## (a sunken panel with a green-lit rune carved into the middle one), a moulded capital. Over them a three-tier
+## lintel: architrave, a frieze with a row of square bosses, an overhanging cornice, and a carved rat skull as
+## the keystone (eye sockets glowing). Worn stone steps lead up to the threshold.
 static func _maw(root: Node3D, stone: Material, ivory: Material, dark: Material, rng: RandomNumberGenerator) -> void:
 	var hw := MOUTH_W * 0.5
-	Models.part(root, Models.box(MOUTH_W + 2.6, 1.1, 1.5), stone, Vector3(0, MOUTH_H + 0.45, 0.25), Vector3(0, 0, 0.03))
-	for sx in [-1.0, 1.0]:   # jamb stones under the lintel's ends
-		Models.part(root, Models.box(1.1, MOUTH_H, 1.3), stone, Vector3(sx * (hw + 0.55), MOUTH_H * 0.5 - 0.1, 0.25), Vector3(0, 0, sx * 0.04))
-	for k in 3:   # claw marks raked across the lintel's face
-		Models.part(root, Models.box(1.5, 0.09, 0.05), dark, Vector3(-1.6 + k * 0.32, MOUTH_H + 0.5 + k * 0.08, 1.01), Vector3(0, 0, -0.55))
-	for k in 3:
-		Models.part(root, Models.box(1.2, 0.08, 0.05), dark, Vector3(1.4 + k * 0.28, MOUTH_H + 0.35 + k * 0.07, 1.01), Vector3(0, 0, 0.6))
+	var rune := Models.mat(Color(0.45, 1.0, 0.3), 1.8)
+	var px := hw + 0.72   # pillar centre x
+	for sx in [-1.0, 1.0]:
+		var x: float = sx * px
+		Models.part(root, Models.box(2.0, 0.7, 2.0), stone, Vector3(x, 0.15, 0.25))          # plinth, sunk
+		Models.part(root, Models.box(1.75, 0.22, 1.75), stone, Vector3(x, 0.6, 0.25))
+		var y := 0.71
+		for k in 3:   # dressed blocks, each a touch different
+			var h := [1.15, 1.25, 1.2][k] as float
+			var w := 1.36 + rng.randf_range(-0.05, 0.05)
+			Models.part(root, Models.box(w, h - 0.03, 1.42), stone, Vector3(x, y + h * 0.5, 0.25), Vector3(0, rng.randf_range(-0.025, 0.025), 0))
+			Models.part(root, Models.box(w + 0.06, 0.04, 1.46), dark, Vector3(x, y + h - 0.01, 0.25))   # the joint line
+			if k == 1:   # sunken panel with a carved rune: a stem, two chevrons, a cross-bar
+				var fz := 0.25 + 0.71
+				Models.part(root, Models.box(0.86, 0.92, 0.06), dark, Vector3(x, y + h * 0.5, fz))
+				Models.part(root, Models.box(0.98, 0.08, 0.1), stone, Vector3(x, y + h * 0.5 + 0.5, fz))
+				Models.part(root, Models.box(0.98, 0.08, 0.1), stone, Vector3(x, y + h * 0.5 - 0.5, fz))
+				Models.part(root, Models.box(0.07, 0.7, 0.04), rune, Vector3(x, y + h * 0.5, fz + 0.02))
+				for c in 2:
+					for cs in [-1.0, 1.0]:
+						Models.part(root, Models.box(0.26, 0.06, 0.04), rune, Vector3(x + cs * 0.11, y + h * 0.5 + 0.12 - c * 0.24, fz + 0.02), Vector3(0, 0, cs * 0.6))
+				Models.part(root, Models.box(0.3, 0.05, 0.04), rune, Vector3(x, y + h * 0.5 - 0.3, fz + 0.02))
+			y += h
+		# capital: a moulding in two steps
+		Models.part(root, Models.box(1.6, 0.18, 1.62), stone, Vector3(x, y + 0.09, 0.25))
+		Models.part(root, Models.box(1.82, 0.22, 1.82), stone, Vector3(x, y + 0.29, 0.25))
+	# Lintel: architrave, frieze, cornice
+	var top := MOUTH_H + 0.2
+	Models.part(root, Models.box(2.0 * px + 1.8, 0.62, 1.55), stone, Vector3(0, top + 0.31, 0.25))
+	Models.part(root, Models.box(2.0 * px + 1.9, 0.05, 1.6), dark, Vector3(0, top + 0.63, 0.25))
+	Models.part(root, Models.box(2.0 * px + 1.4, 0.78, 1.35), stone, Vector3(0, top + 1.05, 0.2))
+	for i in 10:   # square bosses along the frieze (left clear round the skull)
+		var bx := -px - 0.35 + i * (2.0 * px + 0.7) / 9.0
+		if absf(bx) < 1.0:
+			continue
+		Models.part(root, Models.box(0.34, 0.34, 0.12), stone, Vector3(bx, top + 1.05, 0.93), Vector3(0, 0, PI * 0.25))
+	Models.part(root, Models.box(2.0 * px + 2.4, 0.3, 1.85), stone, Vector3(0, top + 1.6, 0.27))
+	Models.part(root, Models.box(2.0 * px + 2.0, 0.16, 1.65), stone, Vector3(0, top + 1.83, 0.22))
+	_skull(root, stone, dark, rune, Vector3(0, top + 1.05, 0.95))
+	# Steps up to the threshold, worn and uneven
+	Models.part(root, Models.box(MOUTH_W + 1.2, 0.3, 1.2), stone, Vector3(0, 0.0, 1.1), Vector3(0, 0.02, 0))
+	Models.part(root, Models.box(MOUTH_W + 2.2, 0.26, 1.0), stone, Vector3(0, -0.12, 2.1), Vector3(0, -0.03, 0))
 	# Fangs: short, sharp stone spikes (four-sided, narrow) cut from the same rock as the lintel, a row
 	# hanging from it and a few jutting in from the jambs and up from the threshold.
 	for i in 5:
+		if i == 2:
+			continue   # (the skull's snout and teeth hang there)
 		var x := (-1.6 + i * 0.8) + rng.randf_range(-0.12, 0.12)
 		var ln := (0.85 if absi(i - 2) == 1 else 0.55) + rng.randf_range(-0.08, 0.1)
 		var f := Models.cyl(0.0, 0.11, ln)
 		f.radial_segments = 4
-		Models.part(root, f, stone, Vector3(x, MOUTH_H - ln * 0.5 + 0.02, 0.6), Vector3(PI + rng.randf_range(-0.1, 0.1), rng.randf() * TAU, 0))
+		Models.part(root, f, stone, Vector3(x, MOUTH_H + 0.22 - ln * 0.5, 0.6), Vector3(PI + rng.randf_range(-0.1, 0.1), rng.randf() * TAU, 0))
 	for sx in [-1.0, 1.0]:
 		for k in 2:
 			var f := Models.cyl(0.0, 0.09, 0.45 - k * 0.1)
@@ -114,6 +153,28 @@ static func _maw(root: Node3D, stone: Material, ivory: Material, dark: Material,
 		var low := Models.cyl(0.0, 0.12, 0.5)
 		low.radial_segments = 4
 		Models.part(root, low, stone, Vector3(sx * (hw - 0.4), 0.22, 0.7), Vector3(0, rng.randf() * TAU, sx * 0.12))
+
+
+## The keystone: a rat skull carved in relief. A long tapering snout pointing down, a broad cranium with
+## a ridge, deep eye sockets lit green, two chisel teeth, two swept-back ears.
+static func _skull(root: Node3D, stone: Material, dark: Material, rune: Material, at: Vector3) -> void:
+	var sk := Node3D.new()
+	sk.position = at
+	root.add_child(sk)
+	Models.part(sk, Models.box(1.3, 0.95, 0.5), stone, Vector3(0, 0.25, 0))                     # cranium
+	Models.part(sk, Models.box(0.2, 0.9, 0.18), stone, Vector3(0, 0.4, 0.27))                    # crest ridge
+	var snout := Models.cyl(0.18, 0.5, 1.1)
+	snout.radial_segments = 4
+	Models.part(sk, snout, stone, Vector3(0, -0.6, 0.12), Vector3(0, PI * 0.25, 0), Vector3(1.0, 1.0, 0.6))
+	for sx in [-1.0, 1.0]:
+		Models.part(sk, Models.box(0.3, 0.22, 0.08), dark, Vector3(sx * 0.3, 0.12, 0.26), Vector3(0, 0, sx * 0.35))   # socket
+		Models.part(sk, Models.box(0.12, 0.08, 0.05), rune, Vector3(sx * 0.3, 0.12, 0.3), Vector3(0, 0, sx * 0.35))   # the glint
+		var ear := Models.cyl(0.0, 0.22, 0.75)
+		ear.radial_segments = 4
+		Models.part(sk, ear, stone, Vector3(sx * 0.62, 0.78, -0.05), Vector3(0, 0, -sx * 0.5), Vector3(1.0, 1.0, 0.45))
+		var tooth := Models.cyl(0.0, 0.07, 0.42)
+		tooth.radial_segments = 4
+		Models.part(sk, tooth, stone, Vector3(sx * 0.07, -1.28, 0.16), Vector3(PI, 0, 0))
 
 
 ## Mouldy mine props inside the mouth and two torches on posts at the door.

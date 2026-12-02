@@ -9,12 +9,12 @@ extends RaidWorld
 ##   opens behind the throne; walking into it (or back out through the entrance) emits exit_requested and main
 ##   puts the hero back at the cave mouth on the island.
 ## Same net_role idea as RaidWorld ("offline" now; "server"/"client" for the online finder, DG10).
-## DG1 stand-ins: plain rock rooms and tunnels (cave kit art: DG3, layout: DG7), rats as packs and a scaled
+## DG1 stand-ins: a procedural cavern round the layout (H11; cave kit art: DG3, layout: DG7), rats as packs and a scaled
 ## Rat Queen as the boss (DG8/DG9), the follow-the-leader bots below (real tunnel AI: DG2).
 
 signal exit_requested(won: bool)
 
-const TUNNEL_HW := 2.6        # half-width of a tunnel's walkable floor
+const TUNNEL_HW := 2.6        # (the map's fallback only: H11 tunnels are bent bands, 3.9–4.4 m half-width)
 const UNIT_M := 0.5           # units keep this far inside the walls
 const FOLLOW_GAP := 2.2       # followers walk this far apart along the leader's trail
 const REGROUP_T := 8.0        # out of combat this long: fallen heroes get back up (stand-in until rests, DG2)
@@ -101,18 +101,254 @@ func _read_layout() -> void:
 		var c := (r as Rect2).get_center()
 		route.append(Vector3(c.x, 0.0, c.y))
 	route.append(exit_pos)
+	var t0 := Time.get_ticks_msec()
+	_shape_cave()
+	print("[dungeon] cave shape: %dx%d field, outline %d points (%d ms)" % [_gn.x, _gn.y,
+		outline.reduce(func(a, o): return a + (o as PackedVector2Array).size(), 0), Time.get_ticks_msec() - t0])
+
+
+# ------------------------------------------------------------------ the cave's shape (H11)
+# The floor is one organic outline, not boxes: every room is a rounded box with a couple of alcoves bulging out
+# of its sides, every tunnel a bent, swelling band between two room centres, all blended with a smooth union
+# (the joins flare like worn rock) and pushed in and out by noise. That signed distance (metres, < 0 on the
+# floor) is sampled once into a grid: the walls, the floor mesh, the map's outline and every "is this floor"
+# test (units, camera) read the same field, so what you see is what stops you.
+
+const GRID := 0.5             # the distance field's cell (m)
+const SMOOTH_K := 3.0         # smooth-union radius: how far the joins flare
+const NOISE_AMP := 1.4        # the outline wanders this far in or out
+
+var tpaths: Array = []        # PackedVector2Array: each tunnel's bent centre line (room centre to room centre)
+var outline: Array = []       # PackedVector2Array loops: the floor's edge (field = 0), wall-building order
+var _alcoves: Array = []      # [Vector2 centre, Vector2 half size]
+var _tw: Array = []           # per tunnel: [base half-width, swell, phase]
+var _tbox: Array = []         # per tunnel: Rect2 round its centre line, grown (the field skips it outside)
+var _grid := PackedFloat32Array()
+var _g0 := Vector2.ZERO
+var _gn := Vector2i.ZERO
+var _noise: FastNoiseLite
+
+
+func _shape_cave() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(d["id"]) + "cave")
+	_noise = FastNoiseLite.new()
+	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_noise.seed = rng.randi()
+	_noise.frequency = 0.06
+	_noise.fractal_octaves = 3
+	var dz := [Vector2(door.x, door.z), Vector2(exit_pos.x, exit_pos.z)]
+	# Bent tunnels: a long lazy S off the straight line, swelling and narrowing along the way
+	for t in tunnels:
+		var a: Vector2 = t[0]
+		var b: Vector2 = t[1]
+		var nrm := (b - a).normalized().orthogonal()
+		var amp := rng.randf_range(2.2, 4.0) * (1.0 if rng.randf() < 0.5 else -1.0)
+		var amp2 := rng.randf_range(-1.4, 1.4)
+		var path := PackedVector2Array()
+		var n := maxi(8, ceili(a.distance_to(b) / 2.0))
+		for k in n + 1:
+			var s := float(k) / n
+			path.append(a.lerp(b, s) + nrm * (amp * sin(PI * s) + amp2 * sin(TAU * s)))
+		tpaths.append(path)
+		var bx := Rect2(path[0], Vector2.ZERO)
+		for p in path:
+			bx = bx.expand(p)
+		_tbox.append(bx.grow(14.0))
+		_tw.append([rng.randf_range(3.9, 4.4), rng.randf_range(0.5, 0.9), rng.randf() * TAU])
+	# Alcoves: 2–3 rounded bays off each room's sides (none at the doors)
+	for r in rooms:
+		var g := r as Rect2
+		for k in rng.randi_range(2, 3):
+			var side := rng.randi() % 4
+			var u := rng.randf_range(0.2, 0.8)
+			var p: Vector2 = [Vector2(g.position.x + g.size.x * u, g.position.y), Vector2(g.end.x, g.position.y + g.size.y * u),
+				Vector2(g.position.x + g.size.x * u, g.end.y), Vector2(g.position.x, g.position.y + g.size.y * u)][side]
+			if dz.any(func(z): return (z as Vector2).distance_to(p) < 9.0):
+				continue
+			var out: Vector2 = [Vector2(0, -1), Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0)][side]
+			var hs := Vector2(rng.randf_range(2.2, 3.8), rng.randf_range(1.8, 3.0))
+			if side % 2 == 1:
+				hs = Vector2(hs.y, hs.x)
+			_alcoves.append([p + out * rng.randf_range(0.5, 1.8), hs])
+	# The field on its grid
+	var fb := rooms[0] as Rect2
+	for r in rooms:
+		fb = fb.merge(r)
+	for path in tpaths:
+		for p in path:
+			fb = fb.expand(p)
+	for al in _alcoves:
+		fb = fb.expand(al[0] + al[1]).expand(al[0] - al[1])
+	fb = fb.grow(9.0)
+	_g0 = fb.position
+	_gn = Vector2i(ceili(fb.size.x / GRID) + 1, ceili(fb.size.y / GRID) + 1)
+	_grid.resize(_gn.x * _gn.y)
+	for iz in _gn.y:
+		for ix in _gn.x:
+			_grid[iz * _gn.x + ix] = _field(_g0 + Vector2(ix, iz) * GRID, dz)
+	_trace_outline()
+
+
+## The raw field at q (slow: the grid caches it; read _sd).
+func _field(q: Vector2, dz: Array) -> float:
+	var dmin := 1e9
+	for r in rooms:
+		var g := r as Rect2
+		var hs := g.size * 0.5
+		dmin = _smin(dmin, _round_box(q - g.get_center(), hs, minf(hs.x, hs.y) * 0.45), SMOOTH_K)
+	for al in _alcoves:
+		var hs: Vector2 = al[1]
+		dmin = _smin(dmin, _round_box(q - al[0], hs, minf(hs.x, hs.y) * 0.8), SMOOTH_K * 0.7)
+	for ti in tpaths.size():
+		if not (_tbox[ti] as Rect2).has_point(q):
+			continue   # (far from this tunnel: it can't change the field where it matters)
+		var path: PackedVector2Array = tpaths[ti]
+		var best := 1e9
+		var bs := 0.0
+		for k in path.size() - 1:
+			var c := _seg_closest(q, path[k], path[k + 1])
+			var dd := q.distance_to(c)
+			if dd < best:
+				best = dd
+				bs = (k + path[k].distance_to(c) / maxf(path[k].distance_to(path[k + 1]), 0.001)) / (path.size() - 1)
+		var w: Array = _tw[ti]
+		dmin = _smin(dmin, best - (float(w[0]) + float(w[1]) * sin(bs * 9.0 + float(w[2]))), SMOOTH_K)
+	# Noise: mostly pulls the walls in (lumps of rock), a little out; none at the two doors (their arches
+	# stand against a true wall)
+	var calm := 1.0
+	for z in dz:
+		calm = minf(calm, smoothstep(5.0, 11.0, q.distance_to(z)))
+	return dmin + (_noise.get_noise_2d(q.x, q.y) * NOISE_AMP + 0.35) * calm
+
+
+static func _round_box(p: Vector2, hs: Vector2, r: float) -> float:
+	var q := Vector2(absf(p.x), absf(p.y)) - hs + Vector2(r, r)
+	return Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0) - r
+
+
+static func _smin(a: float, b: float, k: float) -> float:
+	var h := clampf(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+	return lerpf(b, a, h) - k * h * (1.0 - h)
+
+
+## The signed distance to the cave's edge at q (m, < 0 on the floor), from the grid.
+func _sd(q: Vector2) -> float:
+	var f := (q - _g0) / GRID
+	var ix := floori(f.x)
+	var iz := floori(f.y)
+	if ix < 0 or iz < 0 or ix >= _gn.x - 1 or iz >= _gn.y - 1:
+		return 9.0
+	var fx := f.x - ix
+	var fz := f.y - iz
+	var i := iz * _gn.x + ix
+	return lerpf(lerpf(_grid[i], _grid[i + 1], fx), lerpf(_grid[i + _gn.x], _grid[i + _gn.x + 1], fx), fz)
+
+
+func _sd_grad(q: Vector2) -> Vector2:
+	var h := GRID * 0.5
+	return Vector2(_sd(q + Vector2(h, 0)) - _sd(q - Vector2(h, 0)), _sd(q + Vector2(0, h)) - _sd(q - Vector2(0, h))) / (2.0 * h)
+
+
+## Marching squares over the grid: the floor's edge as closed loops, each turned so its outward normal n
+## satisfies n · (−t.y, t.x) > 0 for the loop's tangent t (the wall builder relies on it), resampled ~1 m.
+func _trace_outline() -> void:
+	var nx := _gn.x
+	var pts := {}     # edge key -> Vector2 crossing
+	var adj := {}     # edge key -> [edge keys]
+	var cross := func(k: int) -> Vector2:
+		var ix := (k >> 1) % nx
+		var iz := (k >> 1) / nx
+		var a := iz * nx + ix
+		var b := a + (1 if k & 1 == 0 else nx)
+		var va: float = _grid[a]
+		var vb: float = _grid[b]
+		var t := clampf(va / (va - vb), 0.0, 1.0) if absf(va - vb) > 1e-6 else 0.5
+		var pa := _g0 + Vector2(ix, iz) * GRID
+		return pa + (Vector2(GRID, 0) if k & 1 == 0 else Vector2(0, GRID)) * t
+	for iz in _gn.y - 1:
+		for ix in nx - 1:
+			var i := iz * nx + ix
+			var c := (1 if _grid[i] < 0 else 0) | (2 if _grid[i + 1] < 0 else 0) | (4 if _grid[i + nx + 1] < 0 else 0) \
+				| (8 if _grid[i + nx] < 0 else 0)
+			if c == 0 or c == 15:
+				continue
+			var T := i * 2
+			var B := (i + nx) * 2
+			var Lk := i * 2 + 1
+			var R := (i + 1) * 2 + 1
+			var mid := (_grid[i] + _grid[i + 1] + _grid[i + nx] + _grid[i + nx + 1]) < 0.0
+			var segs: Array
+			match c:
+				1, 14: segs = [[Lk, T]]
+				2, 13: segs = [[T, R]]
+				3, 12: segs = [[Lk, R]]
+				4, 11: segs = [[R, B]]
+				6, 9: segs = [[T, B]]
+				7, 8: segs = [[Lk, B]]
+				5: segs = [[T, R], [B, Lk]] if mid else [[Lk, T], [R, B]]
+				10: segs = [[Lk, T], [R, B]] if mid else [[T, R], [B, Lk]]
+			for sg in segs:
+				for e in sg:
+					if not pts.has(e):
+						pts[e] = cross.call(e)
+						adj[e] = []
+				adj[sg[0]].append(sg[1])
+				adj[sg[1]].append(sg[0])
+	var seen := {}
+	for start in adj.keys():
+		if seen.has(start):
+			continue
+		var loop := PackedVector2Array()
+		var prev := -1
+		var cur: int = start
+		while not seen.has(cur):
+			seen[cur] = true
+			loop.append(pts[cur])
+			var nb: Array = adj[cur]
+			var nxt: int = nb[0] if nb[0] != prev or nb.size() < 2 else nb[1]
+			prev = cur
+			cur = nxt
+		if loop.size() < 12:
+			continue   # (a speck)
+		loop = _resample(loop, 1.0)
+		var turn := 0.0
+		for k in loop.size():
+			var tg := loop[(k + 1) % loop.size()] - loop[k - 1]
+			turn += _sd_grad(loop[k]).dot(Vector2(-tg.y, tg.x))
+		if turn < 0.0:
+			loop.reverse()
+		outline.append(loop)
+
+
+## A closed polyline smoothed a little and resampled every `step` metres.
+static func _resample(loop: PackedVector2Array, step: float) -> PackedVector2Array:
+	var sm := PackedVector2Array()
+	var n := loop.size()
+	for k in n:
+		sm.append((loop[k - 1] + loop[k] * 2.0 + loop[(k + 1) % n]) * 0.25)
+	var total := 0.0
+	for k in n:
+		total += sm[k].distance_to(sm[(k + 1) % n])
+	var m := maxi(8, roundi(total / step))
+	var seg := total / m
+	var out := PackedVector2Array()
+	var k := 0
+	var acc := 0.0   # distance walked up to sm[k]
+	for j in m:
+		var want := j * seg
+		while acc + sm[k].distance_to(sm[(k + 1) % n]) < want and k < n - 1:
+			acc += sm[k].distance_to(sm[(k + 1) % n])
+			k += 1
+		var l := sm[k].distance_to(sm[(k + 1) % n])
+		out.append(sm[k].lerp(sm[(k + 1) % n], clampf((want - acc) / maxf(l, 0.0001), 0.0, 1.0)))
+	return out
 
 
 # ------------------------------------------------------------------ walkable floor (solid walls)
 
 func _inside(q: Vector2, m: float) -> bool:
-	for r in rooms:
-		if (r as Rect2).grow(-m).has_point(q):
-			return true
-	for t in tunnels:
-		if q.distance_to(_seg_closest(q, t[0], t[1])) <= TUNNEL_HW - m:
-			return true
-	return false
+	return _sd(q) < -m
 
 
 static func _seg_closest(q: Vector2, a: Vector2, b: Vector2) -> Vector2:
@@ -120,25 +356,51 @@ static func _seg_closest(q: Vector2, a: Vector2, b: Vector2) -> Vector2:
 	return a + ab * clampf((q - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
 
 
-## The nearest floor point at least m inside the walls (the union of rooms and tunnels).
+## The nearest floor point at least m inside the walls: down the field's slope.
 func _nearest_inside(q: Vector2, m: float) -> Vector2:
-	var best := q
-	var bd := INF
-	for r in rooms:
-		var g := (r as Rect2).grow(-m)
-		var p := Vector2(clampf(q.x, g.position.x, g.end.x), clampf(q.y, g.position.y, g.end.y))
-		if p.distance_squared_to(q) < bd:
-			bd = p.distance_squared_to(q)
-			best = p
-	for t in tunnels:
-		var c := _seg_closest(q, t[0], t[1])
-		var off := q - c
-		var hw := TUNNEL_HW - m
-		var p := q if off.length() <= hw else c + off.normalized() * hw
-		if p.distance_squared_to(q) < bd:
-			bd = p.distance_squared_to(q)
-			best = p
+	var p := q
+	for k in 8:
+		var s := _sd(p) + m
+		if s <= 0.0:
+			return p
+		var g := _sd_grad(p)
+		if g.length() < 0.05:
+			break
+		p -= g.normalized() * (s + 0.02)
+	if _sd(p) < -m * 0.5:
+		return p
+	# (lost off the grid: back to the nearest point of the route)
+	var best := Vector2(entrance.x, entrance.z)
+	for r in route:
+		var rp := Vector2((r as Vector3).x, (r as Vector3).z)
+		if rp.distance_squared_to(q) < best.distance_squared_to(q):
+			best = rp
 	return best
+
+
+## The point of a polyline nearest q: [point, distance along the line].
+static func _poly_closest(q: Vector2, path: PackedVector2Array) -> Array:
+	var best := INF
+	var bp := path[0]
+	var bs := 0.0
+	var acc := 0.0
+	for k in path.size() - 1:
+		var c := _seg_closest(q, path[k], path[k + 1])
+		if q.distance_squared_to(c) < best:
+			best = q.distance_squared_to(c)
+			bp = c
+			bs = acc + path[k].distance_to(c)
+		acc += path[k].distance_to(path[k + 1])
+	return [bp, bs]
+
+
+static func _poly_at(path: PackedVector2Array, s: float) -> Vector2:
+	for k in path.size() - 1:
+		var l := path[k].distance_to(path[k + 1])
+		if s <= l:
+			return path[k].lerp(path[k + 1], clampf(s / maxf(l, 0.0001), 0.0, 1.0))
+		s -= l
+	return path[-1]
 
 
 func clamp_to_arena(p: Vector3) -> Vector3:
@@ -332,17 +594,15 @@ func lead_goal(b) -> Variant:
 			break
 	if r < 0:   # in a tunnel: tunnel t joins rooms t and t + 1 (the layout is a chain)
 		var best := INF
-		for t in tunnels.size():
-			var dd := q.distance_to(_seg_closest(q, tunnels[t][0], tunnels[t][1]))
+		for t in tpaths.size():
+			var dd := q.distance_to(_poly_closest(q, tpaths[t])[0])
 			if dd < best:
 				best = dd
 				r = t
-	if r >= target or r >= tunnels.size():
+	if r >= target or r >= tpaths.size():
 		return goal
-	var a: Vector2 = tunnels[r][0]
-	var e: Vector2 = tunnels[r][1]
-	var c := _seg_closest(q, a, e)
-	var carrot := c + (e - a).normalized() * (4.0 if q.distance_to(c) < 1.5 else 0.5)
+	var cs := _poly_closest(q, tpaths[r])   # (the tunnels bend: follow the bent centre line)
+	var carrot := _poly_at(tpaths[r], float(cs[1]) + (4.0 if q.distance_to(cs[0]) < 1.5 else 0.5))
 	return Vector3(carrot.x, 0.0, carrot.y)
 
 
@@ -625,143 +885,395 @@ func _victory() -> void:
 
 # ------------------------------------------------------------------ the cave (stand-in rooms, DG3 replaces)
 
+## H11: a natural cavern round the field's outline (DG3's cave kit art replaces it): one floor sheet that curls
+## up into the walls' feet, one tall rock shell along every outline loop that bulges out, then leans in over
+## the floor as overhangs and ceiling masses sinking into the dark (no lid), boulders half-sunk at the walls,
+## wall torches with warm pools, the cistern's water.
+const WALL_Y0 := 0.9          # the shell's first ring above its buried foot
+const WALL_DY := 0.5          # ring spacing (m, before the per-spot height scale)
+const WALL_RINGS := 26
+const TORCH_EVERY := 15.0     # metres of wall between torches
+const TORCH_Y := 2.7
+
+
 func _build_cave() -> void:
 	var cave := Node3D.new()
 	cave.name = "Cave"
 	add_child(cave)
-	_rock_m = AreaDress._rp("rock", 0.75, 0.3, 0.5, Color(0.08, 0.13, 0.06), 0.42)
-	# H10: worn fieldstone flags, light enough to read (the old near-black mould floor showed nothing)
-	_floor_m = AreaDress._rp("fieldstone", 0.88, 0.4, 0.3, Color(0.16, 0.2, 0.11), 0.28)
-	# Floor: ONE slab under every room and tunnel (reaching under the walls). Per-room and per-tunnel slabs
-	# overlapped with coplanar tops (tunnels run centre to centre) and z-fought: the floor flickered.
-	var fb := rooms[0] as Rect2
-	for r in rooms:
-		fb = fb.merge(r)
-	for t in tunnels:
-		fb = fb.expand(t[0]).expand(t[1])
-	fb = fb.grow(TUNNEL_HW + 4.0)
-	var fc := fb.get_center()
-	Models.part(cave, Models.box(fb.size.x, 0.6, fb.size.y), _floor_m, Vector3(fc.x, -0.3, fc.y))
-	# The cistern's standing water (shallow: feet stay in it)
-	var water := StandardMaterial3D.new()
-	water.albedo_color = Color(0.05, 0.08, 0.04, 0.72)
-	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	water.roughness = 0.08
-	water.metallic = 0.3
+	_rock_m = _cave_material()
+	_floor_m = _rock_m
+	var t0 := Time.get_ticks_msec()
+	_build_floor(cave)
+	_build_water(cave)
+	var walls := _build_walls(cave)
+	_build_boulders(cave, walls)
+	_build_torches(cave, walls)
+	_door_arch(door, PI, false)
+	print("[dungeon] cave built in %d ms" % [Time.get_ticks_msec() - t0])
+
+
+## The cave's one material (shaders/cave_rock.gdshader): Millbrook's biome rock ramp + crag texture for the
+## walls, its soil ramp + soft mottle for the floor.
+func _cave_material() -> ShaderMaterial:
+	var mats := BuildingGen.materials("millbrook")
+	var rock: ShaderMaterial = mats["rock"]
+	var soil: ShaderMaterial = mats["soil"]
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/cave_rock.gdshader")
+	for i in 4:
+		m.set_shader_parameter("r%d" % i, rock.get_shader_parameter("c%d" % i))
+		m.set_shader_parameter("d%d" % i, soil.get_shader_parameter("c%d" % i))
+	m.set_shader_parameter("rock_tone", rock.get_shader_parameter("tone_tex"))
+	m.set_shader_parameter("rock_nrm", rock.get_shader_parameter("normal_tex"))
+	m.set_shader_parameter("dirt_tone", soil.get_shader_parameter("tone_tex"))
+	m.set_shader_parameter("dirt_nrm", soil.get_shader_parameter("normal_tex"))
+	m.set_shader_parameter("r_lo", rock.get_shader_parameter("lo"))
+	m.set_shader_parameter("r_hi", rock.get_shader_parameter("hi"))
+	m.set_shader_parameter("d_lo", soil.get_shader_parameter("lo"))
+	m.set_shader_parameter("d_hi", soil.get_shader_parameter("hi"))
+	return m
+
+
+## Floor height at field value s: gently uneven on the floor (never above 0: feet stay on it), then curling up
+## into the wall's foot just past where units may stand.
+func _floor_h(q: Vector2, s: float) -> float:
+	var base := -0.07 + 0.06 * _noise.get_noise_2d(q.x * 3.1 + 40.0, q.y * 3.1)
+	if s <= -0.45:
+		return base
+	return minf(base + 1.25 * pow(s + 0.45, 1.7), 3.4)
+
+
+## One sheet over every grid cell near the floor (heights from the field), normals from its slope.
+func _build_floor(cave: Node3D) -> void:
+	var nx := _gn.x
+	var hts := PackedFloat32Array()
+	hts.resize(nx * _gn.y)
+	var bump := PackedFloat32Array()   # (shading only: broad humps and hollows the feet never feel)
+	bump.resize(nx * _gn.y)
+	for iz in _gn.y:
+		for ix in nx:
+			var i := iz * nx + ix
+			var q := _g0 + Vector2(ix, iz) * GRID
+			hts[i] = _floor_h(q, _grid[i])
+			bump[i] = hts[i] + 0.45 * _noise.get_noise_2d(q.x * 2.2 - 300.0, q.y * 2.2)
+	var verts := PackedVector3Array()
+	var nrms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	var vid := {}
+	for iz in _gn.y - 1:
+		for ix in nx - 1:
+			var i := iz * nx + ix
+			if minf(minf(_grid[i], _grid[i + 1]), minf(_grid[i + nx], _grid[i + nx + 1])) > 4.6:
+				continue
+			var quad := [i, i + 1, i + nx + 1, i + nx]
+			for c in quad:
+				if not vid.has(c):
+					vid[c] = verts.size()
+					var cx: int = c % nx
+					var cz: int = c / nx
+					verts.append(Vector3(_g0.x + cx * GRID, hts[c], _g0.y + cz * GRID))
+					var hx := bump[mini(c + 1, hts.size() - 1)] - bump[maxi(c - 1, 0)]
+					var hz := bump[mini(c + nx, hts.size() - 1)] - bump[maxi(c - nx, 0)]
+					nrms.append(Vector3(-hx, 2.0 * GRID, -hz).normalized())
+					cols.append(Color(smoothstep(-0.2, -3.5, _grid[c]), 1, 1))   # (darker toward the walls)
+			idx.append_array([vid[quad[0]], vid[quad[1]], vid[quad[2]], vid[quad[0]], vid[quad[2]], vid[quad[3]]])
+	_add_chunked(cave, "Floor", verts, nrms, cols, idx, false)
+
+
+## A big sheet cut into bands along z (CHUNK m) so the camera culls what's behind it; triangles go to the band
+## of their first corner, each band with its own compact vertex arrays.
+const CHUNK := 22.0
+
+
+func _add_chunked(cave: Node3D, nm: String, verts: PackedVector3Array, nrms: PackedVector3Array, cols: PackedColorArray,
+		idx: PackedInt32Array, shadows: bool) -> void:
+	var bands := {}
+	for t in range(0, idx.size(), 3):
+		var b := floori(verts[idx[t]].z / CHUNK)
+		if not bands.has(b):
+			bands[b] = []   # (an Array: a PackedInt32Array in a Dictionary is copied, not appended to)
+		(bands[b] as Array).append_array([idx[t], idx[t + 1], idx[t + 2]])
+	for b in bands:
+		var bi: Array = bands[b]
+		var remap := {}
+		var v := PackedVector3Array()
+		var nr := PackedVector3Array()
+		var co := PackedColorArray()
+		var ix := PackedInt32Array()
+		for i in bi:
+			if not remap.has(i):
+				remap[i] = v.size()
+				v.append(verts[i])
+				nr.append(nrms[i])
+				if not cols.is_empty():
+					co.append(cols[i])
+			ix.append(remap[i])
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = nr
+		if not co.is_empty():
+			arr[Mesh.ARRAY_COLOR] = co
+		arr[Mesh.ARRAY_INDEX] = ix
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mi := MeshInstance3D.new()
+		mi.name = "%s%d" % [nm, b]
+		mi.mesh = mesh
+		mi.material_override = _rock_m
+		if not shadows:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cave.add_child(mi)
+
+
+## The cistern's standing water: a sheet just over the floor, clear toward the room's edges (the floor's curl
+## makes the shore at the walls, the fade the shore toward the tunnels).
+func _build_water(cave: Node3D) -> void:
+	var ci := -1
 	for i in rooms.size():
 		if String(d["layout"]["rooms"][i].get("id", "")) == "cistern":
-			var c := (rooms[i] as Rect2).get_center()
-			Models.part(cave, Models.box(rooms[i].size.x, 0.02, rooms[i].size.y), water, Vector3(c.x, 0.14, c.y)) \
-				.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_build_walls(cave)
-	_door_arch(door, PI, false)
+			ci = i
+	if ci < 0:
+		return
+	var g := rooms[ci] as Rect2
+	var hs := g.size * 0.5
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	var nx := _gn.x
+	var vid := {}
+	for iz in _gn.y - 1:
+		for ix in nx - 1:
+			var p := _g0 + Vector2(ix + 0.5, iz + 0.5) * GRID
+			if _round_box(p - g.get_center(), hs, minf(hs.x, hs.y) * 0.45) > 0.5 or _sd(p) > 0.8:
+				continue
+			var quad := [Vector2i(ix, iz), Vector2i(ix + 1, iz), Vector2i(ix + 1, iz + 1), Vector2i(ix, iz + 1)]
+			for c in quad:
+				if not vid.has(c):
+					vid[c] = verts.size()
+					var q := _g0 + Vector2(c) * GRID
+					verts.append(Vector3(q.x, 0.05, q.y))
+					var rs := _round_box(q - g.get_center(), hs, minf(hs.x, hs.y) * 0.45)
+					cols.append(Color(1, 1, 1, 1.0 - smoothstep(-4.0, 0.3, rs)))
+			idx.append_array([vid[quad[0]], vid[quad[1]], vid[quad[2]], vid[quad[0]], vid[quad[2]], vid[quad[3]]])
+	if idx.is_empty():
+		return
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var water := StandardMaterial3D.new()
+	water.albedo_color = Color(0.1, 0.17, 0.16, 0.55)
+	water.vertex_color_use_as_albedo = true
+	water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water.roughness = 0.06
+	water.metallic = 0.15
+	var mi := MeshInstance3D.new()
+	mi.name = "Water"
+	mi.mesh = mesh
+	mi.material_override = water
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cave.add_child(mi)
 
 
-## Rough rock walls round the floor: rocks along every room edge and tunnel side, left out where a tunnel
-## opens into a room. Two courses (a low wide one, a taller narrower one set back) so no gap shows.
-func _build_walls(cave: Node3D) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(String(d["id"]) + "walls")
-	var spots: Array = []   # [Vector2 point on the wall line, Vector2 outward normal]
-	for r in rooms:
-		var g := r as Rect2
-		var edges := [[g.position, Vector2(g.end.x, g.position.y), Vector2(0, -1)],
-			[Vector2(g.end.x, g.position.y), g.end, Vector2(1, 0)],
-			[g.end, Vector2(g.position.x, g.end.y), Vector2(0, 1)],
-			[Vector2(g.position.x, g.end.y), g.position, Vector2(-1, 0)]]
-		for e in edges:
-			var a: Vector2 = e[0]
-			var b: Vector2 = e[1]
-			var n := ceili(a.distance_to(b) / 2.4)
-			for k in n + 1:
-				var p := a.lerp(b, float(k) / n)
-				if not _in_tunnel(p + (e[2] as Vector2) * 0.3, -1):
-					spots.append([p, e[2]])
-	for ti in tunnels.size():
-		var a: Vector2 = tunnels[ti][0]
-		var b: Vector2 = tunnels[ti][1]
-		var dir := (b - a).normalized()
-		var nrm := Vector2(-dir.y, dir.x)
-		var n := ceili(a.distance_to(b) / 2.4)
-		for k in n + 1:
-			for s in [-1.0, 1.0]:
-				var p: Vector2 = a.lerp(b, float(k) / n) + nrm * s * TUNNEL_HW
-				if not _in_room(p, 0.4) and not _in_tunnel(p + nrm * s * 0.3, ti):
-					spots.append([p, nrm * s])
+## How far the open floor runs from the wall at p straight in (along −n) before the far side comes closer
+## again: caps the overhang, so opposite walls meet over a tunnel and never cross far over a room.
+func _clearance(p: Vector2, n: Vector2) -> float:
+	var best := _sd(p)
+	var x := 0.0
+	while x < 30.0:
+		x += 0.5
+		var s := _sd(p - n * x)
+		if s > best + 0.05:
+			return x - 0.5
+		best = minf(best, s)
+	return 30.0
+
+
+## The rock shell along every outline loop. Each spot of the wall gets its own overhang, bulge, height, strata
+## phase and rib (slow noise along the loop); rock lumps on top (3D noise, none at the buried foot).
+## Returns per loop the spots' [p, n, params] (torches and boulders sit on them).
+func _build_walls(cave: Node3D) -> Array:
+	var n3 := FastNoiseLite.new()
+	n3.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n3.seed = _noise.seed + 7
+	n3.frequency = 0.22
+	n3.fractal_octaves = 2
+	var out := []
+	var verts := PackedVector3Array()
+	var nrms := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for loop in outline:
+		var lp := loop as PackedVector2Array
+		var n := lp.size()
+		var raw := []
+		for k in n:
+			raw.append(_sd_grad(lp[k]).normalized())
+		var spots := []
+		for k in n:
+			var nn := Vector2.ZERO
+			for j in range(-3, 4):
+				nn += raw[(k + j + n) % n]
+			nn = nn.normalized()
+			var q := lp[k]
+			var a := _noise.get_noise_2d(q.x * 0.9 + 100.0, q.y * 0.9)    # slow along the wall
+			var b := _noise.get_noise_2d(q.x * 2.3 - 50.0, q.y * 2.3)     # faster: ribs
+			spots.append([q, nn, {
+				"over": 0.75 + 0.55 * a, "bulge": 1.1 + 0.6 * b, "tall": 1.08 + 0.17 * _noise.get_noise_2d(q.x * 0.5, q.y * 0.5 + 77.0),
+				"ph": a * 4.0, "rib": 0.45 * b, "cap": _clearance(q, nn) * 1.08}])
+		out.append(spots)
+		var base := verts.size()
+		for k in n:
+			var sp: Array = spots[k]
+			for j in WALL_RINGS + 1:
+				verts.append(_wall_point(sp, j, n3))
+		var R := WALL_RINGS + 1
+		for k in n:
+			for j in R:
+				var dpi := verts[base + ((k + 1) % n) * R + j] - verts[base + ((k - 1 + n) % n) * R + j]
+				var dpj := verts[base + k * R + mini(j + 1, R - 1)] - verts[base + k * R + maxi(j - 1, 0)]
+				nrms.append(dpj.cross(dpi).normalized())
+		for k in n:
+			var k2 := (k + 1) % n
+			for j in WALL_RINGS:
+				var A := base + k * R + j
+				var B := base + k2 * R + j
+				idx.append_array([A, B, B + 1, A, B + 1, A + 1])
+	_add_chunked(cave, "Walls", verts, nrms, PackedColorArray(), idx, true)
+	print("[dungeon] cave walls: %d spots, %d triangles" % [verts.size() / (WALL_RINGS + 1), idx.size() / 3])
+	return out
+
+
+## Height of ring j at a wall spot.
+func _ring_y(sp: Array, j: int) -> float:
+	if j == 0:
+		return -0.35
+	return WALL_Y0 + (j - 1) * WALL_DY * float(sp[2]["tall"])
+
+
+## Ring j's point at a wall spot: out from the outline by the profile (buried foot, a bulge back into the rock
+## up to ~4 m, strata ledges, then the overhang leaning in, capped by the clearance), plus rock lumps.
+func _wall_point(sp: Array, j: int, n3: FastNoiseLite) -> Vector3:
+	var p: Vector2 = sp[0]
+	var n: Vector2 = sp[1]
+	var pr: Dictionary = sp[2]
+	var y := _ring_y(sp, j)
+	var o := 0.5
+	if j > 0:
+		o = _wall_o(y, pr)
+		o += 0.55 * n3.get_noise_3d(p.x, y * 0.8, p.y) * smoothstep(WALL_Y0, 2.6, y)
+	return Vector3(p.x + n.x * o, y, p.y + n.y * o)
+
+
+func _wall_o(y: float, pr: Dictionary) -> float:
+	var o := 0.55 + float(pr["bulge"]) * smoothstep(WALL_Y0, 4.2, y)
+	var cap: float = maxf(float(pr["cap"]), 1.0)
+	var over := pow(maxf(y - 4.8, 0.0), 1.55) * 0.32 * float(pr["over"])
+	o -= cap * tanh(over / cap)
+	o += 0.32 * sin(y * 2.3 + float(pr["ph"])) * smoothstep(1.2, 2.6, y)
+	o += float(pr["rib"]) * smoothstep(1.0, 3.0, y)
+	return o
+
+
+## Big boulders half-sunk at the walls' feet (solid: units walk round them).
+func _build_boulders(cave: Node3D, walls: Array) -> void:
+	if not ResourceLoader.exists(WorldRegion.NAT + (ROCK % 1) + ".gltf"):
+		return
 	var meshes: Array = []
-	if ResourceLoader.exists(WorldRegion.NAT + (ROCK % 1) + ".gltf"):
-		for i in 3:
-			meshes.append(WorldRegion._nat_mesh(ROCK % (i + 1))[0])
-	else:
-		meshes.append(Models.box(1, 1, 1))
-	var xfs: Array = []
-	for i in meshes.size():
-		xfs.append([])
-	for sp in spots:
-		var p: Vector2 = sp[0]
-		var nrm: Vector2 = sp[1]
-		var yaw := atan2(nrm.x, nrm.y)
-		for course in 2:
-			var mi := rng.randi() % meshes.size()
-			var aabb: AABB = (meshes[mi] as Mesh).get_aabb()
-			var want := Vector3(rng.randf_range(2.8, 3.6), rng.randf_range(3.2, 4.2), rng.randf_range(1.8, 2.4))
-			if course == 1:
-				want = Vector3(rng.randf_range(2.6, 3.3), rng.randf_range(3.0, 4.0), rng.randf_range(1.6, 2.2))
-			var s := Vector3(want.x / maxf(aabb.size.x, 0.1), want.y / maxf(aabb.size.y, 0.1), want.z / maxf(aabb.size.z, 0.1))
-			var basis := Basis.from_euler(Vector3(rng.randf_range(-0.12, 0.12), yaw + rng.randf_range(-0.35, 0.35), rng.randf_range(-0.1, 0.1))).scaled(s)
-			var out := 0.7 + want.z * 0.5 + (0.6 if course == 1 else 0.0)   # (the inner face on the wall line, rough)
-			var base_y := -0.35 if course == 0 else want.y * 0.55
-			var c := Vector3(p.x + nrm.x * out, base_y, p.y + nrm.y * out)
-			var centre := aabb.get_center()
-			var origin := c - basis * Vector3(centre.x, aabb.position.y, centre.z)
-			(xfs[mi] as Array).append(Transform3D(basis, origin))
+	for i in 3:
+		meshes.append(WorldRegion._nat_mesh(ROCK % (i + 1))[0])
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(String(d["id"]) + "boulders")
+	var xfs: Array = [[], [], []]
+	var count := 0
+	for spots in walls:
+		var acc := TORCH_EVERY * 0.5
+		var prev: Vector2 = (spots[0] as Array)[0]
+		for sp in spots:
+			var p: Vector2 = sp[0]
+			var nrm: Vector2 = sp[1]
+			acc += p.distance_to(prev)
+			prev = p
+			if acc < 11.0 or rng.randf() < 0.85:
+				continue
+			if door.distance_to(Vector3(p.x, 0, p.y)) < 8.0 or exit_pos.distance_to(Vector3(p.x, 0, p.y)) < 8.0:
+				continue
+			if float(sp[2]["cap"]) < 4.5:
+				continue   # (not in the narrow tunnels)
+			acc = 0.0
+			for k in rng.randi_range(1, 2):
+				var mi := rng.randi() % meshes.size()
+				var aabb: AABB = (meshes[mi] as Mesh).get_aabb()
+				var want := Vector3(rng.randf_range(3.0, 5.5), rng.randf_range(2.0, 3.8), rng.randf_range(2.6, 4.2)) * (1.0 if k == 0 else 0.6)
+				var s := Vector3(want.x / maxf(aabb.size.x, 0.1), want.y / maxf(aabb.size.y, 0.1), want.z / maxf(aabb.size.z, 0.1))
+				var yaw := atan2(nrm.x, nrm.y) + rng.randf_range(-0.5, 0.5)
+				var basis := Basis.from_euler(Vector3(rng.randf_range(-0.15, 0.15), yaw, rng.randf_range(-0.15, 0.15))).scaled(s)
+				var side := Vector2(-nrm.y, nrm.x) * (0.0 if k == 0 else rng.randf_range(-2.2, 2.2))
+				var c2 := p + nrm * (0.7 if k == 0 else 0.1) + side
+				var c := Vector3(c2.x, -0.55, c2.y)
+				var centre := aabb.get_center()
+				(xfs[mi] as Array).append(Transform3D(basis, c - basis * Vector3(centre.x, aabb.position.y, centre.z)))
+				props.append([c2, minf(want.x, want.z) * 0.42])
+				count += 1
 	for i in meshes.size():
 		AreaDress._multi(cave, meshes[i], _rock_m, xfs[i])
-	print("[dungeon] cave: %d wall rocks" % [spots.size() * 2])
-	# Torches on the walls every so often (a post and iron cup, a flame, warm light)
-	var timber := AreaDress._rp("timber", 0.7, 0.3, 0.45)
-	var iron := Models.mat(Color(0.09, 0.08, 0.075), 0.0, 0.6)
-	var step := 0
-	for sp in spots:
-		step += 1
-		if step % 5 != 2:
-			continue
-		var p: Vector2 = sp[0]
-		var nrm: Vector2 = sp[1]
-		if door.distance_to(Vector3(p.x, 0, p.y)) < 5.0 or exit_pos.distance_to(Vector3(p.x, 0, p.y)) < 5.0:
-			continue
-		var at := Vector3(p.x - nrm.x * 0.25, 0.0, p.y - nrm.y * 0.25)
-		Models.part(cave, Models.box(0.22, 2.6, 0.22), timber, at + Vector3(0, 1.3, 0), Vector3(-nrm.y * 0.06, 0, nrm.x * 0.06))
-		Models.part(cave, Models.cyl(0.2, 0.12, 0.34), iron, at + Vector3(0, 2.68, 0))
-		var fire := Vfx.emitter({"amount": 12, "lifetime": 0.6, "one_shot": false, "vmin": 0.6, "vmax": 1.2,
-			"direction": Vector3.UP, "spread": 10.0, "box": Vector3(0.08, 0.05, 0.08), "size": 0.45,
-			"shader": "flame_solid", "tall": 1.5, "colors": [Color(1, 0.85, 0.5, 1), Color(1, 0.45, 0.1, 0.9),
-			Color(0.6, 0.12, 0.03, 0.5), Color(0.2, 0.05, 0.05, 0)]})
-		fire.position = at + Vector3(0, 2.86, 0)
-		cave.add_child(fire)
-		var l := OmniLight3D.new()
-		l.position = at + Vector3(-nrm.x * 0.6, 3.0, -nrm.y * 0.6)
-		l.light_color = Color(1.0, 0.55, 0.22)
-		l.omni_range = 14.0
-		l.light_energy = 2.8
-		cave.add_child(l)
-		DungeonGate._flicker(l, 2.8, 0.35, 0.12 + 0.02 * (step % 5))
-		props.append([Vector2(at.x, at.z), 0.25])
+	print("[dungeon] cave: %d boulders" % count)
 
 
-## Wall building: is q inside a room (grown by g) / a tunnel's floor (not counting tunnel `skip`)?
-func _in_room(q: Vector2, g: float) -> bool:
-	for r in rooms:
-		if (r as Rect2).grow(g).has_point(q):
-			return true
-	return false
+## Wall torches: an iron bracket driven into the rock, a big flame, a warm pool of light on wall and floor.
+func _build_torches(cave: Node3D, walls: Array) -> void:
+	var n3 := FastNoiseLite.new()   # (the same lumps as the wall: the bracket starts on its face)
+	n3.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	n3.seed = _noise.seed + 7
+	n3.frequency = 0.22
+	n3.fractal_octaves = 2
+	var iron := Models.mat(Color(0.09, 0.08, 0.075), 0.3, 0.55)
+	var count := 0
+	for spots in walls:
+		var acc := 0.0
+		var prev: Vector2 = (spots[0] as Array)[0]
+		for sp in spots:
+			var p: Vector2 = sp[0]
+			var nrm: Vector2 = sp[1]
+			acc += p.distance_to(prev)
+			prev = p
+			if acc < TORCH_EVERY:
+				continue
+			if door.distance_to(Vector3(p.x, 0, p.y)) < 6.0 or exit_pos.distance_to(Vector3(p.x, 0, p.y)) < 6.0:
+				continue
+			acc = 0.0
+			var o := _wall_o(TORCH_Y, sp[2]) + 0.55 * n3.get_noise_3d(p.x, TORCH_Y * 0.8, p.y)
+			var face := Vector3(p.x + nrm.x * o, TORCH_Y, p.y + nrm.y * o)
+			var inw := Vector3(-nrm.x, 0, -nrm.y)
+			var holder := Node3D.new()
+			holder.position = face
+			cave.add_child(holder)
+			holder.look_at(face + inw, Vector3.UP)   # (−z points out of the wall)
+			Models.part(holder, Models.box(0.14, 0.14, 1.3), iron, Vector3(0, -0.05, 0.05), Vector3(-0.35, 0, 0))
+			Models.part(holder, Models.box(0.5, 0.42, 0.1), iron, Vector3(0, -0.2, 0.0))
+			Models.part(holder, Models.cyl(0.24, 0.13, 0.36), iron, Vector3(0, 0.12, -0.55))
+			var tip := face + inw * 0.55 + Vector3(0, 0.32, 0)
+			var fire := Vfx.emitter({"amount": 16, "lifetime": 0.7, "one_shot": false, "vmin": 0.7, "vmax": 1.3,
+				"direction": Vector3.UP, "spread": 10.0, "box": Vector3(0.1, 0.05, 0.1), "size": 0.62,
+				"shader": "flame_solid", "tall": 1.6, "colors": [Color(1, 0.88, 0.55, 1), Color(1, 0.5, 0.12, 0.95),
+				Color(0.7, 0.15, 0.03, 0.55), Color(0.2, 0.05, 0.05, 0)]})
+			fire.position = tip
+			cave.add_child(fire)
+			var l := OmniLight3D.new()
+			l.position = tip + inw * 0.7 + Vector3(0, 0.3, 0)
+			l.light_color = Color(1.0, 0.56, 0.24)
+			l.omni_range = 14.0
+			l.omni_attenuation = 1.2
+			l.light_energy = 5.0
+			cave.add_child(l)
+			DungeonGate._flicker(l, 5.0, 0.5, 0.12 + 0.02 * (count % 5))
+			count += 1
+	print("[dungeon] cave: %d torches" % count)
 
-
-func _in_tunnel(q: Vector2, skip: int) -> bool:
-	for i in tunnels.size():
-		if i != skip and q.distance_to(_seg_closest(q, tunnels[i][0], tunnels[i][1])) < TUNNEL_HW:
-			return true
-	return false
 
 
 ## A stone door frame with the dungeon's green energy curtain (DungeonGate._vortex): the entrance (closed=false
@@ -786,7 +1298,9 @@ func _door_arch(at: Vector3, yaw: float, _exit: bool) -> void:
 	DungeonGate._vortex(root)
 
 
-## Gloom: the arena's sky and sun go dark, a black cave with green-grey fog; torches give the light.
+## Gloom (H11): the arena's sky and sun go dark; a cool teal fill from high above (a far-off crack in the
+## roof: soft shadows under the overhangs), teal-black fog matching the background so the walls' tops sink
+## into it; the torches give the warm pools.
 func _setup_env() -> void:
 	for n in get_tree().root.find_children("*", "WorldEnvironment", true, false):
 		_env_node = n
@@ -794,21 +1308,30 @@ func _setup_env() -> void:
 		_base_env = _env_node.environment
 		var e: Environment = _base_env.duplicate()
 		e.background_mode = Environment.BG_COLOR
-		e.background_color = Color(0.008, 0.01, 0.008)
+		e.background_color = Color(0.012, 0.022, 0.026)
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		e.ambient_light_color = Color(0.46, 0.52, 0.44)   # (H10: gloomy but readable: rats show on the flags)
-		e.ambient_light_energy = 1.45
+		e.ambient_light_color = Color(0.34, 0.46, 0.5)
+		e.ambient_light_energy = 0.8
 		e.fog_enabled = true
-		e.fog_light_color = Color(0.04, 0.055, 0.04)
-		e.fog_density = 0.011
+		e.fog_light_color = Color(0.012, 0.022, 0.026)
+		e.fog_density = 0.014
 		e.fog_sky_affect = 0.0
 		e.fog_height_density = 0.0
-		e.volumetric_fog_albedo = Color(0.3, 0.36, 0.26)
+		e.volumetric_fog_albedo = Color(0.3, 0.38, 0.4)
 		_env_node.environment = e
 	for l in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
 		if not is_ancestor_of(l) and (l as DirectionalLight3D).visible:
 			(l as DirectionalLight3D).visible = false
 			_hidden_lights.append(l)
+	var fill := DirectionalLight3D.new()
+	fill.name = "CaveFill"
+	fill.rotation = Vector3(-1.25, 0.5, 0.0)
+	fill.light_color = Color(0.5, 0.78, 0.85)
+	fill.light_energy = 0.35
+	fill.shadow_enabled = false   # (shadows from the fill cost ~1 ms on the M1 for little: the floor darkens toward the walls instead)
+	fill.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	fill.directional_shadow_max_distance = 32.0
+	add_child(fill)
 
 
 ## A faint warm glow round the hero (a carried lamp's spill): the floor and the rats right round the party

@@ -64,7 +64,25 @@ func _shape_cave() -> void:
 				pts.append(a.lerp(b, float(j) / n) + out * w)
 		_shapes.append(pts)
 		var id := String((L["rooms"][i] as Dictionary).get("id", ""))
-		_names.append([Vector2(r.get_center().x, r.position.y), id.replace("_", " ").capitalize().replace("Kings", "King's")])
+		_names.append([Vector2(r.get_center().x, r.position.y + 2.0), id.replace("_", " ").capitalize().replace("Kings", "King's")])
+	if not dw.outline.is_empty():
+		# H11: the cave's real floor edge (the same field the walls stand on), thinned to ~2 m steps
+		var cs: Array = []
+		for loop in dw.outline:
+			var lp := loop as PackedVector2Array
+			var pts := PackedVector2Array()
+			for k in range(0, lp.size(), 2):
+				pts.append(lp[k])
+				_bounds = _bounds.expand(lp[k])
+			if not Geometry2D.triangulate_polygon(pts).is_empty():
+				cs.append(pts)
+		if not cs.is_empty():
+			_shapes = cs
+			_bounds = _bounds.grow(6.0)
+			var bh0: Vector3 = (dw.boss.brain as MobBrain).home if dw.boss.brain is MobBrain else dw.boss.position
+			_boss_room = Vector2(bh0.x, bh0.z)
+			return
+		push_warning("dungeon map: outline did not triangulate, drawing the rooms")
 	for t in dw.tunnels:
 		var a: Vector2 = t[0]
 		var b: Vector2 = t[1]

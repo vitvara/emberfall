@@ -687,7 +687,7 @@ func _bench_tick(delta: float) -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)   # (else 60 Hz caps it)
 		_bench = {"t": -BENCH_WARM, "ms": [], "draws": 0, "objs": 0, "tris": 0, "proc": 0.0, "n": 0, "rcpu": 0.0, "rgpu": 0.0}
 		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
-	if hub.prologue != null and hub.prologue.pending() > 0:
+	if hub != null and hub.prologue != null and hub.prologue.pending() > 0:
 		_bench["t"] = -BENCH_WARM   # (the warm-up starts once every village is built)
 		return
 	_bench["t"] = float(_bench["t"]) + delta
@@ -839,7 +839,7 @@ func _process(delta: float) -> void:
 				Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
 				int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
 				int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0)])
-	if _args.has("bench") and hub != null and hub.loaded:
+	if _args.has("bench") and ((hub != null and hub.loaded) or (world is DungeonWorld and _clock > 4.0)):   # (dungeon: after it settles)
 		_bench_tick(delta)
 	if _args.has("quit-at") and _clock >= float(_args["quit-at"]):
 		get_tree().quit()
@@ -1569,6 +1569,20 @@ func _dev_flags() -> void:
 		var dcid := dp[1] if dp.size() > 1 else "warden"
 		var dseats := DungeonPanel.fill_bots(DungeonPanel.seat([{"name": "You", "class": dcid, "bot": false, "you": true}]))
 		await _enter_dungeon(dv, DungeonPanel.roster_of(dseats), args.has("dgauto"))
+		if world is DungeonWorld and args.has("at") and String(args["at"]).contains(","):
+			# Dev (screenshots): --at=x,z[,yaw] puts the party there; --campitch/--camyaw/--camdist set the camera
+			var dwa := world as DungeonWorld
+			var xz: PackedStringArray = String(args["at"]).split(",")
+			for u in dwa.party_all():
+				u.position = dwa.clamp_to_arena(Vector3(float(xz[0]) + randf_range(-1.5, 1.5), 0, float(xz[1]) + randf_range(0.5, 2.5)))
+				dwa.force_position(u)
+			if xz.size() > 2:
+				dwa.player.rotation.y = float(xz[2])
+				controller.yaw = float(xz[2])
+		if controller != null and world is DungeonWorld:
+			controller.pitch = float(args.get("campitch", str(controller.pitch)))
+			controller.yaw = float(args.get("camyaw", str(controller.yaw)))
+			controller.dist = float(args.get("camdist", str(controller.dist)))
 		if args.has("dgwipe") and world is DungeonWorld:   # (dev: --dgwipe=<sec> kills the whole party then: the wipe reset)
 			var dw0 := world as DungeonWorld
 			get_tree().create_timer(float(args["dgwipe"])).timeout.connect(func():

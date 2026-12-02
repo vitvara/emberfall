@@ -125,7 +125,7 @@ look check (O + you).
 | ☑ A1.3b | *(found in A1.3)* `rat_paint.paint()` drops the eye slot: `materials.clear()` resets every polygon to slot 0 after the indices were set (quadruped.py restores them as a stopgap); set the indices after clear() | H | A1.2 | A1.4b | Painted rat exports with 2 materials without the stopgap |
 | ☑ A1.4b | *(user, 2026-12-01; Millbrook slice)* **Rat Queen**: the A1.1 rat ~2× and bloated, crown of straw and grain stalks, scarred tail, rot-green patches, sick eye glow; rat clips + a heavier attack (tail lash or screech that calls rats); spawns in the Granary nest | S | A1.2, A1.3 | MS3 | Look check next to a normal rat; she spawns in the Granary in game |
 | ☑ A1.5 | **Boar** on the rat skeleton (A1.1 params): shape, texture, clips *(Millbrook slice)* | S | A1.3 | A1.6, MS3 | Look check passes |
-| ☐ A1.6a | *(split from A1.6, user 2026-12-02)* Variant: **pumpkin boar** (scale + palette on A1.5; Emberleaf monster) | H | A1.5 | MS5 | Variant exported; look check |
+| ☑ A1.6a | *(split from A1.6, user 2026-12-02)* Variant: **pumpkin boar** (scale + palette on A1.5; Emberleaf monster) | H | A1.5 | MS5 | Variant exported; look check |
 | ☐ A1.6b | *(split from A1.6)* Variant: **Old Greymuzzle** (wolf scale + palette) | H | A1.8 | MS4 | Variant exported; look check |
 | ☐ A1.8 | *(moved from A1.1–A1.3, user 2026-12-01)* **Wolf** on the rat skeleton: shape, texture, clips incl. howl *(Hollowmere)* | S | A1.3 | MS4 | Look check passes |
 | ☑ A1.7 | **Code:** `MobRig` builds creature rigs (today it only builds humanoids) | S | A1.3, C2.1 | D3, A2, A4, A5 | A rat spawns, walks, bites and dies in game |

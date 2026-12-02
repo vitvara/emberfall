@@ -1,16 +1,16 @@
 class_name DungeonGate
 extends RefCounted
 ## A dungeon's entrance (WorldData.DUNGEONS, docs/DUNGEONS.md): a tall rock outcrop (the island's stylised
-## rocks, scaled up) round a dark throat shaped like a rat's maw. Two long yellowed incisors hang from a
-## clawed stone lintel, small teeth jut from the sides, mouldy mine props hold it up, two torches burn at the
-## door, a sickly green vortex turns deep inside and rot-mist spills out over the threshold. Solid: the hero
+## rocks, scaled up) round a dark throat shaped like a rat's maw. Short sharp stone fangs hang from a
+## clawed stone lintel and jut from the sides, mouldy mine props hold it up, two torches burn at the
+## door, a curtain of green energy fills the doorway and rot-mist spills out over the threshold. Solid: the hero
 ## gets in only through the mouth. A baked footpath (PrologueGen._area_paths) leads to the door.
-## build() returns the hub-local spot in front of the vortex: HubWorld opens the dungeon panel there.
+## build() returns the hub-local spot at the curtain: HubWorld opens the dungeon panel there.
 
 const MOUTH_W := 5.0      # opening width (m)
 const MOUTH_H := 4.6      # opening height
 const DEPTH := 7.5        # how far the throat runs back before the dark back wall
-const VORTEX_Z := -4.6    # the vortex, local z (the mouth is at z = 0, the outside is +z)
+const PORTAL_Z := -0.9    # the energy curtain, local z (the mouth is at z = 0, the outside is +z)
 const ROCK := "res://assets/models/quaternius/nature/Rock_Medium_%d.gltf"
 
 
@@ -41,7 +41,7 @@ static func build(region: Node3D, vid: String, d: Dictionary) -> Vector3:
 	_vortex(root)
 	_litter(root, ivory, rng)
 	_solids(root, region)
-	return region.position + root.transform * Vector3(0, 0, VORTEX_Z + 1.4)
+	return region.position + root.transform * Vector3(0, 0, PORTAL_Z + 0.6)
 
 
 ## The dark rock tube behind the mouth: walls, ceiling with hanging stone spikes, back wall, muddy floor.
@@ -87,8 +87,8 @@ static func _outcrop(root: Node3D, rng: RandomNumberGenerator) -> void:
 		root.add_child(c)
 
 
-## The rat's maw: a heavy stone lintel scored by claws, two long incisors hanging from it, smaller teeth
-## jutting in from the sides and up from the threshold.
+## The rat's maw: a heavy stone lintel scored by claws, a row of short sharp stone fangs hanging from it,
+## smaller ones jutting in from the sides and up from the threshold.
 static func _maw(root: Node3D, stone: Material, ivory: Material, dark: Material, rng: RandomNumberGenerator) -> void:
 	var hw := MOUTH_W * 0.5
 	Models.part(root, Models.box(MOUTH_W + 2.6, 1.1, 1.5), stone, Vector3(0, MOUTH_H + 0.45, 0.25), Vector3(0, 0, 0.03))
@@ -98,19 +98,22 @@ static func _maw(root: Node3D, stone: Material, ivory: Material, dark: Material,
 		Models.part(root, Models.box(1.5, 0.09, 0.05), dark, Vector3(-1.6 + k * 0.32, MOUTH_H + 0.5 + k * 0.08, 1.01), Vector3(0, 0, -0.55))
 	for k in 3:
 		Models.part(root, Models.box(1.2, 0.08, 0.05), dark, Vector3(1.4 + k * 0.28, MOUTH_H + 0.35 + k * 0.07, 1.01), Vector3(0, 0, 0.6))
-	# Incisors: long chisel-edged teeth (four-sided, flattened), stained yellow, a little apart.
+	# Fangs: short, sharp stone spikes (four-sided, narrow) cut from the same rock as the lintel, a row
+	# hanging from it and a few jutting in from the jambs and up from the threshold.
+	for i in 5:
+		var x := (-1.6 + i * 0.8) + rng.randf_range(-0.12, 0.12)
+		var ln := (0.85 if absi(i - 2) == 1 else 0.55) + rng.randf_range(-0.08, 0.1)
+		var f := Models.cyl(0.0, 0.11, ln)
+		f.radial_segments = 4
+		Models.part(root, f, stone, Vector3(x, MOUTH_H - ln * 0.5 + 0.02, 0.6), Vector3(PI + rng.randf_range(-0.1, 0.1), rng.randf() * TAU, 0))
 	for sx in [-1.0, 1.0]:
-		var tooth := Models.cyl(0.36, 0.08, 2.0)
-		tooth.radial_segments = 4
-		Models.part(root, tooth, ivory, Vector3(sx * 0.42, MOUTH_H - 1.0 + 0.05, 0.55), Vector3(-0.12, PI * 0.25, sx * 0.05), Vector3(1.0, 1.0, 0.45))
-	for sx in [-1.0, 1.0]:   # side fangs and lower teeth
-		for k in 3:
-			var f := Models.cyl(0.0, 0.2 - k * 0.03, 0.8 - k * 0.15)
+		for k in 2:
+			var f := Models.cyl(0.0, 0.09, 0.45 - k * 0.1)
 			f.radial_segments = 4
-			Models.part(root, f, ivory, Vector3(sx * (hw - 0.25), 1.0 + k * 1.15, 0.6), Vector3(0, 0, sx * PI * 0.5 + rng.randf_range(-0.2, 0.2)))
-		var low := Models.cyl(0.0, 0.24, 0.9)
+			Models.part(root, f, stone, Vector3(sx * (hw - 0.15), 1.6 + k * 1.4, 0.6), Vector3(0, 0, sx * PI * 0.5 + rng.randf_range(-0.2, 0.2)))
+		var low := Models.cyl(0.0, 0.12, 0.5)
 		low.radial_segments = 4
-		Models.part(root, low, ivory, Vector3(sx * (hw - 0.55), 0.35, 0.7), Vector3(0, rng.randf() * TAU, sx * 0.15))
+		Models.part(root, low, stone, Vector3(sx * (hw - 0.4), 0.22, 0.7), Vector3(0, rng.randf() * TAU, sx * 0.12))
 
 
 ## Mouldy mine props inside the mouth and two torches on posts at the door.
@@ -139,46 +142,35 @@ static func _props(root: Node3D, timber: Material, iron: Material) -> void:
 		_flicker(l, 1.3, 0.25, 0.13 + 0.05 * sx)
 
 
-## The way in: a dark void with a sickly green vortex turning in it, green light spilling out of the mouth,
-## motes drawn into it and rot-mist rolling out over the threshold.
+## The way in: a curtain of green energy filling the doorway (shaders/dungeon_portal.gdshader): a ragged
+## bright border, a see-through smoky core with stars and embers. Sparkles drift off it, green light spills
+## out of the mouth and rot-mist rolls out over the threshold.
 static func _vortex(root: Node3D) -> void:
-	var void_q := QuadMesh.new()
-	void_q.size = Vector2(4.4, 4.4)
-	var vm := StandardMaterial3D.new()
-	vm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	vm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	vm.albedo_texture = Vfx.soft_tex()
-	vm.albedo_color = Color(0.0, 0.0, 0.0, 0.97)
-	Models.part(root, void_q, vm, Vector3(0, 2.2, VORTEX_Z - 0.15)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var vq := QuadMesh.new()
-	vq.size = Vector2(3.6, 3.6)
+	var q := QuadMesh.new()
+	q.size = Vector2(MOUTH_W, MOUTH_H)
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/portal.gdshader")
+	m.shader = load("res://shaders/dungeon_portal.gdshader")
 	m.set_shader_parameter("noise", Vfx.noise_tex())
-	m.set_shader_parameter("rim_color", Vector3(0.38, 0.8, 0.08))
-	m.set_shader_parameter("core_color", Vector3(0.1, 0.32, 0.04))
-	m.set_shader_parameter("intensity", 1.05)
-	m.set_shader_parameter("spin", 0.3)
-	Models.part(root, vq, m, Vector3(0, 2.2, VORTEX_Z)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var suck := Vfx.emitter({"amount": 40, "lifetime": 1.5, "one_shot": false, "vmin": 0.1, "vmax": 0.5,
-		"ring": [2.2, 1.4], "radial": -2.6, "size": 0.13, "streak": true, "stretch": 3.0,
-		"colors": [Color(0.5, 1.0, 0.3, 0), Color(0.55, 1.0, 0.3, 0.9), Color(0.4, 0.15, 0.6, 0.6), Color(0.1, 0.0, 0.2, 0)]})
-	suck.position = Vector3(0, 2.2, VORTEX_Z + 0.1)
-	suck.rotation.x = PI / 2.0
-	root.add_child(suck)
+	m.set_shader_parameter("aspect", MOUTH_W / MOUTH_H)
+	Models.part(root, q, m, Vector3(0, MOUTH_H * 0.5, PORTAL_Z)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sparks := Vfx.emitter({"amount": 36, "lifetime": 2.6, "one_shot": false, "vmin": 0.1, "vmax": 0.45,
+		"direction": Vector3(0, 1, 0.4), "spread": 35.0, "box": Vector3(MOUTH_W * 0.42, MOUTH_H * 0.42, 0.15), "size": 0.09,
+		"colors": [Color(0.6, 1.0, 0.4, 0), Color(0.7, 1.0, 0.5, 1), Color(0.4, 0.9, 0.25, 0.7), Color(0.2, 0.5, 0.1, 0)]})
+	sparks.position = Vector3(0, MOUTH_H * 0.5, PORTAL_Z + 0.2)
+	root.add_child(sparks)
 	var mist := Vfx.emitter({"amount": 16, "lifetime": 3.6, "one_shot": false, "vmin": 0.5, "vmax": 1.0,
-		"direction": Vector3(0, 0.05, 1), "spread": 30.0, "box": Vector3(MOUTH_W * 0.35, 0.1, 0.6), "size": 3.0,
-		"shader": "smoke", "grow": true, "colors": [Color(0.22, 0.32, 0.1, 0), Color(0.2, 0.32, 0.08, 0.55),
+		"direction": Vector3(0, 0.05, 1), "spread": 30.0, "box": Vector3(MOUTH_W * 0.35, 0.1, 0.4), "size": 3.0,
+		"shader": "smoke", "grow": true, "colors": [Color(0.22, 0.32, 0.1, 0), Color(0.2, 0.32, 0.08, 0.5),
 		Color(0.08, 0.1, 0.04, 0)]})
-	mist.position = Vector3(0, 0.25, -2.2)
+	mist.position = Vector3(0, 0.25, PORTAL_Z + 0.3)
 	root.add_child(mist)
 	var glow := OmniLight3D.new()
-	glow.position = Vector3(0, 2.0, VORTEX_Z + 1.6)
+	glow.position = Vector3(0, 2.3, PORTAL_Z + 1.6)
 	glow.light_color = Color(0.45, 0.95, 0.3)
-	glow.omni_range = 11.0
-	glow.light_energy = 2.2
+	glow.omni_range = 12.0
+	glow.light_energy = 2.6
 	root.add_child(glow)
-	_flicker(glow, 2.2, 0.35, 0.7)
+	_flicker(glow, 2.6, 0.4, 0.7)
 
 
 ## Gnawed bones and a few loose stones on the trodden ground before the door.
@@ -204,7 +196,7 @@ static func _solids(root: Node3D, region: Node3D) -> void:
 		[Vector3(-hw - 0.6, 0, 1.0), Vector3(-hw - 0.6, 0, -DEPTH), 0.6],
 		[Vector3(hw + 0.6, 0, 1.0), Vector3(hw + 0.6, 0, -DEPTH), 0.6],
 		[Vector3(-hw, 0, -DEPTH + 0.3), Vector3(hw, 0, -DEPTH + 0.3), 0.6],
-		[Vector3(-hw, 0, VORTEX_Z - 0.3), Vector3(hw, 0, VORTEX_Z - 0.3), 0.4],   # (the vortex's face)
+		[Vector3(-hw, 0, PORTAL_Z - 0.4), Vector3(hw, 0, PORTAL_Z - 0.4), 0.4],   # (the hero stops in the curtain)
 		[Vector3(-6.0, 0, 0.5), Vector3(-8.0, 0, -5.0), 2.8],
 		[Vector3(6.0, 0, 0.5), Vector3(8.0, 0, -5.0), 2.8],
 		[Vector3(-4.0, 0, -8.5), Vector3(4.0, 0, -9.0), 3.2],

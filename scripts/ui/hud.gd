@@ -464,7 +464,8 @@ func _ability_tooltip(u: Unit, aid: String) -> String:
 
 func _build_meters() -> void:
 	var p := _panel()
-	_place(p, 1, 0, 1, 0, -270, 16, -16, 16)
+	var y := 16.0 + (DungeonMap.MINI_D + 18.0 if world is DungeonWorld else 0.0)   # (H10: under the dungeon's map)
+	_place(p, 1, 0, 1, 0, -270, y, -16, y)
 	p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	fight_ui.add_child(p)
 	var v := VBoxContainer.new()

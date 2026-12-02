@@ -17,6 +17,9 @@ var _last := Vector3.ZERO
 var _speed := 0.0
 var _dead := false
 var _attacks := 0   # attacks played so far: a glb with a "lash" clip uses it for every 3rd (heavy action: always)
+## The body's footprint radius (m): the blob shadow's, which each creature's shadow_r is tuned to (the rat's
+## is the half-width of its body). Unit.setup_mob takes it as the hit / pick / reach radius.
+var foot_r := 0.5
 
 
 static func available(path: String) -> bool:
@@ -39,7 +42,8 @@ func build(path: String, scale_k := 1.0, shadow_r := 0.5) -> CreatureRig:
 	else:
 		Models.part(self, Models.capsule(0.25, 0.7 * scale_k), Models.mat(Color(0.35, 0.28, 0.22)),
 			Vector3(0, 0.3 * scale_k, 0), Vector3(PI / 2.0, 0, 0))
-	add_child(Models.blob_shadow(shadow_r * scale_k))
+	foot_r = shadow_r * scale_k
+	add_child(Models.blob_shadow(foot_r))
 	return self
 
 

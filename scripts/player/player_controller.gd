@@ -540,11 +540,16 @@ func _unit_at(screen_pos: Vector2) -> Unit:
 	for u in cands:
 		if not u.alive or (u.untargetable and u.team != "npc"):
 			continue
-		var p: Vector3 = u.global_position + Vector3(0, 3.0 if u.is_boss else 1.0, 0)  # world space for the camera
+		var creature: bool = u.model is CreatureRig
+		var p: Vector3 = u.global_position + Vector3(0, u.chest_height if creature else (3.0 if u.is_boss else 1.0), 0)  # world space for the camera
 		if camera.is_position_behind(p):
 			continue
-		var d := camera.unproject_position(p).distance_to(screen_pos)
+		var sp := camera.unproject_position(p)
+		var d := sp.distance_to(screen_pos)
 		var thresh := 160.0 if u.is_boss else 45.0
+		if creature:   # (H10: a creature's reach on screen is its body: radius at that depth, plus a little slack)
+			var edge := camera.unproject_position(p + camera.global_basis.x * (u.radius + 0.15))
+			thresh = clampf(sp.distance_to(edge) * 1.25, 22.0, 160.0)
 		if d < thresh and d < best_d:
 			best = u
 			best_d = d

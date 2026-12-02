@@ -49,6 +49,7 @@ var _base_env: Environment
 var _hidden_lights: Array = []
 var _rock_m: Material
 var _floor_m: Material
+var map: DungeonMap           # the round map in the corner (M: the whole warren)
 
 
 ## roster: [{"class", "peer" (0 = bot), "name"}] as RaidWorld.setup_roster; local_peer controls `player`.
@@ -68,6 +69,11 @@ func setup_dungeon(village: String, roster: Array, local_peer: int, autoplay: bo
 		_setup_env()
 	_spawn_party(roster, local_peer, autoplay)
 	_spawn_packs()
+	if visuals and player != null:
+		_hero_glow()
+		map = DungeonMap.new()
+		add_child(map)
+		map.setup_dungeon(self)
 	print("[dungeon] %s (%s): %d rooms, %d packs + %s, party %s" % [d["name"], vid, rooms.size(), packs.size() - 1,
 		boss.unit_name, ", ".join(party_all().map(func(u): return "%s/%s L%d" % [u.unit_name, u.class_id, u.level]))])
 
@@ -624,17 +630,18 @@ func _build_cave() -> void:
 	cave.name = "Cave"
 	add_child(cave)
 	_rock_m = AreaDress._rp("rock", 0.75, 0.3, 0.5, Color(0.08, 0.13, 0.06), 0.42)
-	_floor_m = AreaDress._rp("rock", 0.5, 0.45, 0.7, Color(0.07, 0.09, 0.04), 0.3)
-	# Floors: a slab under every room and tunnel (reaching under the walls)
+	# H10: worn fieldstone flags, light enough to read (the old near-black mould floor showed nothing)
+	_floor_m = AreaDress._rp("fieldstone", 0.88, 0.4, 0.3, Color(0.16, 0.2, 0.11), 0.28)
+	# Floor: ONE slab under every room and tunnel (reaching under the walls). Per-room and per-tunnel slabs
+	# overlapped with coplanar tops (tunnels run centre to centre) and z-fought: the floor flickered.
+	var fb := rooms[0] as Rect2
 	for r in rooms:
-		var c := (r as Rect2).get_center()
-		Models.part(cave, Models.box(r.size.x + 4.0, 0.6, r.size.y + 4.0), _floor_m, Vector3(c.x, -0.3, c.y))
+		fb = fb.merge(r)
 	for t in tunnels:
-		var a: Vector2 = t[0]
-		var b: Vector2 = t[1]
-		var mid := (a + b) * 0.5
-		var mi := Models.part(cave, Models.box(TUNNEL_HW * 2.0 + 4.0, 0.58, a.distance_to(b)), _floor_m, Vector3(mid.x, -0.29, mid.y))
-		mi.rotation.y = atan2(b.x - a.x, b.y - a.y)
+		fb = fb.expand(t[0]).expand(t[1])
+	fb = fb.grow(TUNNEL_HW + 4.0)
+	var fc := fb.get_center()
+	Models.part(cave, Models.box(fb.size.x, 0.6, fb.size.y), _floor_m, Vector3(fc.x, -0.3, fc.y))
 	# The cistern's standing water (shallow: feet stay in it)
 	var water := StandardMaterial3D.new()
 	water.albedo_color = Color(0.05, 0.08, 0.04, 0.72)
@@ -735,10 +742,10 @@ func _build_walls(cave: Node3D) -> void:
 		var l := OmniLight3D.new()
 		l.position = at + Vector3(-nrm.x * 0.6, 3.0, -nrm.y * 0.6)
 		l.light_color = Color(1.0, 0.55, 0.22)
-		l.omni_range = 13.0
-		l.light_energy = 2.2
+		l.omni_range = 14.0
+		l.light_energy = 2.8
 		cave.add_child(l)
-		DungeonGate._flicker(l, 2.2, 0.35, 0.12 + 0.02 * (step % 5))
+		DungeonGate._flicker(l, 2.8, 0.35, 0.12 + 0.02 * (step % 5))
 		props.append([Vector2(at.x, at.z), 0.25])
 
 
@@ -789,8 +796,8 @@ func _setup_env() -> void:
 		e.background_mode = Environment.BG_COLOR
 		e.background_color = Color(0.008, 0.01, 0.008)
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		e.ambient_light_color = Color(0.42, 0.48, 0.4)
-		e.ambient_light_energy = 1.1
+		e.ambient_light_color = Color(0.46, 0.52, 0.44)   # (H10: gloomy but readable: rats show on the flags)
+		e.ambient_light_energy = 1.45
 		e.fog_enabled = true
 		e.fog_light_color = Color(0.04, 0.055, 0.04)
 		e.fog_density = 0.011
@@ -802,6 +809,19 @@ func _setup_env() -> void:
 		if not is_ancestor_of(l) and (l as DirectionalLight3D).visible:
 			(l as DirectionalLight3D).visible = false
 			_hidden_lights.append(l)
+
+
+## A faint warm glow round the hero (a carried lamp's spill): the floor and the rats right round the party
+## read between the torches.
+func _hero_glow() -> void:
+	var l := OmniLight3D.new()
+	l.name = "HeroGlow"
+	l.position = Vector3(0, 2.6, 0)
+	l.light_color = Color(1.0, 0.78, 0.5)
+	l.omni_range = 9.0
+	l.omni_attenuation = 1.4
+	l.light_energy = 1.1
+	player.add_child(l)
 
 
 func _exit_tree() -> void:

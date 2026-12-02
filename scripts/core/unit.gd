@@ -161,7 +161,11 @@ func setup_mob(display_name: String, hp_value: float, armor_value: float, body_r
 	model = mob_model
 	add_child(model)
 	if model is CreatureRig:   # (creatures: the tag sits just above the real head, whatever the scale)
-		plate_height = _model_top(model) + 0.45
+		var top := _model_top(model)
+		plate_height = top + 0.45
+		# H10: hits, clicks and reach follow the body, not the caller's generic radius (a 0.55 m rat had 0.9 m)
+		radius = (model as CreatureRig).foot_r
+		chest_height = minf(chest_height, top * 0.6)
 	_make_nameplate(plate_height)
 
 

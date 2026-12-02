@@ -18,7 +18,8 @@ uniform float half_angle = 0.785;
 uniform float progress = 0.0;
 uniform float fade = 1.0;
 uniform float seed = 0.0;
-uniform float uv_scale = 1.0;   // world size / 10 m, keeps noise detail constant across sizes
+uniform float uv_scale = 1.0;
+uniform vec3 tint = vec3(0.8, 0.15, 0.3);   // mode 5 (plain warning disc) colour   // world size / 10 m, keeps noise detail constant across sizes
 
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;          // x right, y = +Z (behind)
@@ -69,6 +70,12 @@ void fragment() {
 		float grow = clamp(progress, 0.0, 1.0);
 		float within = 1.0 - smoothstep(grow * 0.9, grow, edge);
 		a = within * (0.92 - rim * 0.25);
+	} else if (mode == 5) {
+		float ring = smoothstep(0.80, 0.95, edge) * inside;
+		float pulse = 0.6 + 0.4 * sin(t * (6.0 + 10.0 * progress));
+		float fill = inside * (0.10 + 0.14 * progress) * (0.8 + 0.2 * n);
+		col = tint * (0.6 + 0.9 * ring);
+		a = fill + ring * (0.35 + 0.4 * progress) * pulse;
 	} else {
 		float emb = crack * (0.5 + 0.5 * sin(t * 3.0 + n * 7.0)) * fade;
 		col = mix(vec3(0.03, 0.02, 0.02), vec3(1.0, 0.38, 0.06) * 2.0, emb);

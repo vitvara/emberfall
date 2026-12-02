@@ -58,6 +58,10 @@ static func telegraph(h: Hazard) -> ShaderMaterial:
 			return decal(h, h.length, 2, 1, h.half_angle)
 		"Cinder Pool":
 			return decal(h, h.radius * 1.1, 3)
+		"Tail Swap":   # (Rat King: a plain pulsing disc, not the dragon's scorch; jump check is the brain's)
+			var m := decal(h, h.radius, 5)
+			m.set_shader_parameter("tint", Vector3(h.color.r, h.color.g, h.color.b))
+			return m
 	return decal(h, h.radius if h.shape == "circle" else h.length, 1, 0 if h.shape == "circle" else 1, h.half_angle)
 
 

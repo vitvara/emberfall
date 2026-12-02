@@ -701,6 +701,13 @@ static func embers_ambient(parent: Node, radius: float) -> void:
 
 
 ## Flat magic circle on the ground (casting, zones, reticle). Returns the node; spins via tween if dur > 0.
+## Ground height under pos in a world parent (the open world has hills; flat worlds give 0), so decals don't sink into the slope.
+static func _gy(parent: Node, pos: Vector3) -> float:
+	if parent != null and parent.get("terrain_ground") == true and parent.has_method("ground_y"):
+		return parent.ground_y(pos.x, pos.z)
+	return 0.0
+
+
 static func rune_decal(c: Color, radius: float, alpha := 0.9) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
@@ -717,7 +724,7 @@ static func rune_decal(c: Color, radius: float, alpha := 0.9) -> MeshInstance3D:
 static func rune_flash(parent: Node, pos: Vector3, c: Color, radius := 2.0, dur := 0.8) -> void:
 	var mi := rune_decal(c, radius, 1.0)
 	parent.add_child(mi)
-	mi.position = Vector3(pos.x, 0.08, pos.z)  # parent space (the Outpost sits off-origin)
+	mi.position = Vector3(pos.x, _gy(parent, pos) + 0.08, pos.z)  # parent space (the Outpost sits off-origin)
 	mi.scale = Vector3(0.6, 1, 0.6)
 	var m := mi.material_override as StandardMaterial3D
 	var tw := mi.create_tween()
@@ -738,7 +745,7 @@ static func ground_crack(parent: Node, pos: Vector3, c: Color, radius := 4.0, du
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
-	mi.position = Vector3(pos.x, 0.07, pos.z)  # parent space (the Outpost sits off-origin)
+	mi.position = Vector3(pos.x, _gy(parent, pos) + 0.07, pos.z)  # parent space (the Outpost sits off-origin)
 	mi.rotation.y = randf() * TAU
 	var tw := mi.create_tween()
 	tw.tween_property(m, "albedo_color:a", 0.0, dur).set_ease(Tween.EASE_IN)
@@ -809,7 +816,7 @@ static func radial_disc(c: Color, radius: float, intensity := 1.0, flow := 4.0) 
 static func nova(parent: Node, pos: Vector3, c: Color, radius := 3.0, dur := 0.6) -> void:
 	var mi := radial_disc(c, 1.0, 1.4)
 	parent.add_child(mi)
-	mi.position = Vector3(pos.x, 0.08, pos.z)
+	mi.position = Vector3(pos.x, _gy(parent, pos) + 0.08, pos.z)
 	mi.scale = Vector3(radius * 0.3, 1, radius * 0.3)
 	var m := mi.material_override as ShaderMaterial
 	var tw := mi.create_tween()

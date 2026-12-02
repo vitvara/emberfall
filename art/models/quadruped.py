@@ -109,6 +109,45 @@ QUADRUPEDS["rat_queen"] = _variant(
 )
 
 
+# Rat Shaman (MB6d): a lean old rat (a little bigger than a plain one, x1.5 in game), bone antlers lashed to the skull
+# with purple feathers hanging off them, a thin scarred tail, glowing violet eyes. Own palette in rat_paint.
+QUADRUPEDS["rat_shaman"] = _variant(
+    "rat",
+    src={"tris": 2900},
+    colors={"Straw": (0.75, 0.7, 0.55), "Grain": (0.35, 0.12, 0.4)},
+    variant={"eye_scale": 1.4, "shaman": True},
+)
+
+
+# Rat King (DG8, look (a) folklore rat king): the rat, hulking and scarred, with a writhing mass of small rats knotted
+# to his tail and clinging to his back. Each small rat is its own bone (knot_N, parent = the spine / tail bone it
+# rides) so quadruped_anims wiggles them in every clip. knots: at = (x, y, z) in metres (z = the rat's belly),
+# yaw = degrees (0 = head to the front, + turns left), pitch = nose up, size = 1 is ~0.22 m nose to rump.
+# The game scales him up on top of the rat's scale.
+QUADRUPEDS["rat_king"] = _variant(
+    "rat",
+    src={"tris": 4600},
+    colors={"KFur": (0.1, 0.085, 0.075), "KPink": (0.4, 0.26, 0.24), "KEye": (0.7, 0.1, 0.05)},
+    variant={"bloat": {"x": 0.18, "down": 0.1, "up": 0.22, "y0": -0.35, "y1": 0.15, "y2": 1.45, "y3": 2.0},
+             "tail_thick": 1.9, "eye_scale": 1.6, "knots": True},
+    clips=["lash"],
+)
+QUADRUPEDS["rat_king"]["rig"]["knots"] = [
+    # clinging to his back and shoulders, heads up and out
+    {"at": (0.00, 0.20, 0.56), "yaw": 25, "pitch": 10, "size": 1.0, "parent": "spine_2"},
+    {"at": (0.13, -0.02, 0.56), "yaw": -50, "pitch": 13, "size": 0.9, "parent": "spine_2"},
+    {"at": (-0.13, -0.05, 0.55), "yaw": 70, "pitch": 12, "size": 1.0, "parent": "spine_2"},
+    {"at": (0.10, 0.30, 0.52), "yaw": 140, "pitch": 5, "size": 0.85, "parent": "spine_1"},
+    {"at": (-0.04, -0.20, 0.55), "yaw": -20, "pitch": 15, "size": 0.8, "parent": "chest"},
+    # the knot on his tail: five rats tangled round it, tails braided into it
+    {"at": (0.00, 0.64, 0.20), "yaw": 160, "pitch": 3, "size": 1.0, "parent": "tail_3"},
+    {"at": (0.09, 0.72, 0.26), "yaw": -110, "pitch": 10, "size": 0.9, "parent": "tail_3"},
+    {"at": (-0.09, 0.70, 0.16), "yaw": 100, "pitch": -3, "size": 0.95, "parent": "tail_3"},
+    {"at": (0.03, 0.80, 0.12), "yaw": 30, "pitch": 17, "size": 0.85, "parent": "tail_3"},
+    {"at": (-0.04, 0.76, 0.30), "yaw": -170, "pitch": 13, "size": 0.8, "parent": "tail_3"},
+]
+
+
 # Boar (A1.5): same builder, its own rig; the body is made from code (boar_body.py), no pack mesh. Heavy barrel, high
 # shoulder hump, short thick legs (hooves), a long wedge snout, a short tail. Gore = the bite clip as a head sweep.
 QUADRUPEDS["boar"] = {
@@ -232,6 +271,10 @@ def skeleton_points(R):
         bn = "tail_%d" % (i + 1)
         B[bn] = (p, q, parent)
         p, parent = q, bn
+    for i, k in enumerate(R.get("knots", ())):
+        c = Vector(k["at"])
+        c.x = 0.0                           # (a bone is a short stick up from the rat's belly; x stays in the mesh)
+        B["knot_%d" % (i + 1)] = (c, c + Vector((0, 0, 0.1)), k["parent"])
     return B
 
 
@@ -290,7 +333,7 @@ def _smooth(x, e0, e1):
     return t * t * (3 - 2 * t)
 
 
-def prep_rat(ob, V=None):
+def prep_rat(ob, V=None, K=(), scale=0.25, origin_y=0.1):
     """Raw OBJ units (head -Y, up Z, back 2.24 high, tail to y 4.7). Straightens the tail and rebuilds its
     curled tip, swaps the small pack ears for big cupped ones, makes the head bigger and wider, and returns
     the extra parts (ears, fangs, eye gems, a jagged fur ridge) as {material name: [faces]} for add_parts.
@@ -301,8 +344,11 @@ def prep_rat(ob, V=None):
     bm.from_mesh(me)
     pink = me.materials.find("Pink")
     parts = {"Grey": [], "Pink": [], "Teeth": [], "Eye": []}
-    if V.get("crown"):
+    if V.get("crown") or V.get("shaman"):
         parts.update({"Straw": [], "Grain": []})
+    if V.get("knots"):
+        parts.update({"KFur": [], "KPink": [], "KEye": []})
+        _knots(parts, V, K, scale, origin_y)
     # tail: cut the curled end, centre the rest on x = 0, then extrude a tapering, lifting tip
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y > 3.4], context="VERTS")
     tail = [v for v in bm.verts if v.co.y > 1.9]
@@ -395,6 +441,8 @@ def prep_rat(ob, V=None):
                 parts["Grey"].append((cb, bk[(i + 1) % k], bk[i]) if sx > 0 else (cb, bk[i], bk[(i + 1) % k]))
             q = (a, bk[i], bk[(i + 1) % k], bb) if sx > 0 else (a, bb, bk[(i + 1) % k], bk[i])
             parts["Grey"].append(q)
+    if V.get("shaman"):
+        _antlers(parts, surface)
     # eye gems: small flat octahedra set into the face, sick red
     for sx in (1, -1):
         p, nrm = surface(Vector((sx * 2.0, -1.55, 1.5)), Vector((-sx, 0, -0.1)).normalized())
@@ -454,6 +502,23 @@ def _prism(parts, mat, base, tip, w, up_hint=Vector((0, 0, 1))):
     parts[mat].append(tuple(reversed(ring)))
 
 
+def _antlers(parts, surface):
+    """Bone antlers on the skull (raw units): from each side of the crown a main prong sweeping up and out, two
+    short tines off it, and a feather (a long diamond) hanging off every tine. Straw = bone, Grain = feather."""
+    for sx in (1, -1):
+        p, _n = surface(Vector((sx * 0.28, -0.95, 4.0)), Vector((0, 0, -1)))
+        if p is None:
+            continue
+        base = p + Vector((0, 0, -0.04))
+        pts = [base, base + Vector((sx * 0.25, 0.0, 0.55)), base + Vector((sx * 0.6, 0.05, 1.0)), base + Vector((sx * 0.8, 0.0, 1.5))]
+        for i in range(3):
+            _prism(parts, "Straw", pts[i], pts[i + 1], 0.07 - 0.015 * i)
+        for j, (at, d) in enumerate(((pts[1], Vector((sx * 0.4, -0.3, 0.55))), (pts[2], Vector((sx * 0.3, 0.4, 0.55))))):
+            tip = at + d
+            _prism(parts, "Straw", at, tip, 0.05)
+            _ear_of_grain(parts, "Grain", tip - Vector((0, 0, 0.05)), Vector((sx * 0.15, 0.1, -1.0)), 0.7, 0.09)
+
+
 def _ear_of_grain(parts, mat, base, d, length, w):
     """A grain ear: a stretched diamond (4 sides, pointed both ends) along d from base, not a ball."""
     d = d.normalized()
@@ -508,6 +573,48 @@ def _crown(parts, surface):
         p, _nr = surface(Vector((dx, cy - 0.3, 4.0)), Vector((0, 0, -1)))
         if p:
             _prism(parts, "Straw", p + Vector((0, 0, -0.03)), p + Vector((dx * 1.6, -0.2, 0.34)), 0.025)
+
+
+def _mini_rat(parts, c, yaw, pitch, size):
+    """One small rat (raw units, ~1 long x size): a tapering six-sided body, a pointed head with ears and eyes,
+    four stub legs and a thin pink tail. c = centre of the belly, yaw/pitch in degrees (0 = nose to -Y)."""
+    R = Matrix.Rotation(math.radians(yaw), 3, "Z") @ Matrix.Rotation(math.radians(-pitch), 3, "X")
+
+    def P(x, y, z):
+        return c + R @ (Vector((x, y, z)) * size)
+
+    rings = [(-0.42, 0.2, 0.2), (-0.12, 0.27, 0.26), (0.22, 0.29, 0.26), (0.5, 0.2, 0.2)]   # y, half width, half height
+    ring_pts = []
+    for y, w, h in rings:
+        ring_pts.append([P(math.cos(a * math.pi / 3) * w, y, 0.2 + math.sin(a * math.pi / 3) * h) for a in range(6)])
+    for r in range(len(rings) - 1):
+        for a in range(6):
+            b = (a + 1) % 6
+            parts["KFur"].append((ring_pts[r][a], ring_pts[r + 1][a], ring_pts[r + 1][b], ring_pts[r][b]))
+    parts["KFur"].append(tuple(reversed(ring_pts[-1])))        # blunt rump
+    # head: a pyramid from the neck ring to a nose point
+    nose = P(0, -0.72, 0.2)
+    for a in range(6):
+        parts["KFur"].append((ring_pts[0][(a + 1) % 6], nose, ring_pts[0][a]))
+    parts["KPink"].append((P(-0.05, -0.72, 0.22), P(0.0, -0.76, 0.15), P(0.05, -0.72, 0.22)))   # nose tip
+    for sx in (1, -1):
+        e0, e1, e2 = P(sx * 0.1, -0.52, 0.4), P(sx * 0.24, -0.42, 0.52), P(sx * 0.14, -0.3, 0.44)
+        t = (e0 + e1 + e2) / 3 + (e1 - e0).cross(e2 - e0).normalized() * 0.07 * size     # a thick little flap, not a blade
+        for f in ((e0, e1, e2), (e0, e1, t), (e1, e2, t), (e2, e0, t)):
+            parts["KPink"].append(f)
+        tip, ba, bb, bc = P(sx * 0.2, -0.56, 0.3), P(sx * 0.15, -0.6, 0.34), P(sx * 0.15, -0.5, 0.34), P(sx * 0.15, -0.55, 0.24)
+        for f in ((tip, ba, bb), (tip, bb, bc), (tip, bc, ba)):
+            parts["KEye"].append(f if sx > 0 else tuple(reversed(f)))
+    # tail: short and thick, curling off the rump (no legs: the rats are hunched and clinging)
+    _prism(parts, "KPink", P(0, 0.5, 0.2), P(0.05, 0.85, 0.22), 0.06)
+
+
+def _knots(parts, V, K, scale, origin_y):
+    """The King's small rats (K = cfg rig "knots", metres) as extra parts, in raw units."""
+    for k in K:
+        x, y, z = k["at"]
+        c = Vector((x / scale, (y + origin_y) / scale, z / scale))
+        _mini_rat(parts, c, k["yaw"], k["pitch"], k["size"] * (0.3 / scale))
 
 
 def add_parts(parts, materials):
@@ -611,7 +718,7 @@ def build_body(kind, cfg, args):
         return wolf_body.build(kind, cfg, args)
     ob = import_obj(find_src(S, args))
     ob.name = kind
-    parts = prep_rat(ob, cfg.get("variant")) if kind.startswith("rat") else {}
+    parts = prep_rat(ob, cfg.get("variant"), cfg["rig"].get("knots", ()), S["scale"], S["origin_y"]) if kind.startswith("rat") else {}
     # flat placeholder materials (A1.2 paints a texture); slots: the pack's, then the extra parts'
     names = [m.name for m in ob.data.materials] + [n for n in parts if n not in [m.name for m in ob.data.materials]]
     for i, nm in enumerate(names):
@@ -731,6 +838,9 @@ def skin(ob, arm, B, R):
                                           < 0.07 for i in isl):
                     ear_v.update({i: "ear." + side for i in isl})
     mouth_v = {vi for p in me.polygons if me.materials[p.material_index].name.endswith("_mouth") for vi in p.vertices}
+    knot_v = {vi for p in me.polygons if me.materials[p.material_index].name.endswith(("_kfur", "_kpink", "_keye"))
+              for vi in p.vertices}
+    knot_b = [n for n in B if n.startswith("knot_")]
     for v in me.vertices:
         co = v.co
         w = W[v.index]
@@ -766,8 +876,12 @@ def skin(ob, arm, B, R):
                     w[k] = w.get(k, 0) + x * f
             else:
                 w = tw
+        if v.index in knot_v and knot_b:       # a small rat rides its own bone: the nearest knot centre
+            w = {min(knot_b, key=lambda n: (B[n][0] - co).length): 1.0}
         # head: fangs ride the head; under the mouth line forward of the pivot is the jaw
-        if v.index in teeth_v or v.index in crown_v:
+        if v.index in knot_v:
+            pass
+        elif v.index in teeth_v or v.index in crown_v:
             w = {"head": 1.0}
         elif co.y < jp_y + 0.01 and co.z > 0.15 and co.y < head_y:
             mz = mouth_z(j, co.y)

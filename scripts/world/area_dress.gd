@@ -11,6 +11,7 @@ static func ground_tex(theme: String) -> int:
 	match theme:
 		"rotting_granary": return PrologueData.tex_id("mystic", "forest")
 		"blighted_field": return PrologueData.tex_id("highland", "dirt")
+		"trampled_pasture", "wolf_den", "levy_pen": return PrologueData.tex_id("highland", "dirt")
 	return -1
 
 
@@ -99,6 +100,7 @@ static func areas() -> Array:
 ## its quest pickups.
 static func dress(region: Node3D, theme: String, c: Vector2, rad: float, pickups: Array, area := {}) -> void:
 	_region = region
+	print("[area] %s dressed at %s" % [theme, c.snapped(Vector2.ONE)])
 	var root := Node3D.new()
 	root.name = "AreaDress_" + theme
 	region.add_child(root)
@@ -108,6 +110,9 @@ static func dress(region: Node3D, theme: String, c: Vector2, rad: float, pickups
 	match theme:
 		"rotting_granary": _granary(root, g, rng, c, rad)
 		"blighted_field": _field(root, g, rng, c, rad, pickups, area)
+		"trampled_pasture": _pasture(root, g, rng, c, rad)
+		"wolf_den": _den(root, g, rng, c, rad)
+		"levy_pen": _levy_pen(root, g, rng, c, rad)
 
 
 # ------------------------------------------------------------------ helpers
@@ -680,7 +685,17 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 		var aq := c + Vector2(rng.randf_range(-half.x, half.x) * 0.9, rng.randf_range(row_z0, half.y) * 0.9)
 		ash_xf.append(_flat_on(g, aq, rng.randf() * TAU, Vector3(rng.randf_range(1.2, 3.5), 1.0, rng.randf_range(1.0, 2.8)), 0.015, 2.0))
 	_multi(root, patch, ash, ash_xf)
-	# straight furrows and rows of withered cabbages
+	# straight furrows and rows of withered cabbages (none over the farm track or the footpath: Q2.2c.7)
+	var ways: Array = []
+	for way in [farm_track(String(area.get("vid", "")), area), path_points(String(area.get("vid", "")), area)]:
+		ways.append(way)
+	var on_way := func(q: Vector2, m: float) -> bool:
+		for way in ways:
+			var wp := way as PackedVector2Array
+			for i in range(wp.size() - 1):
+				if Geometry2D.get_closest_point_to_segment(q, wp[i], wp[i + 1]).distance_to(q) < m:
+					return true
+		return false
 	var furrow: Array = []
 	var cab: Array = []
 	var cab_b: Array = []
@@ -689,13 +704,16 @@ static func _field(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vec
 		var ix := -half.x + 2.0
 		while ix < half.x - 2.0:
 			var mid := Vector2(c.x + ix + 1.2, c.y + zr + 1.3)
+			if on_way.call(mid, 3.6):
+				ix += 2.4
+				continue
 			furrow.append(_flat_on(g, mid, 0.0, Vector3(2.5, 1.0, 0.55), 0.01, 1.2))
 			ix += 2.4
 		ix = -half.x + 2.7
 		while ix < half.x - 2.0:
 			var q := Vector2(c.x + ix + rng.randf_range(-0.15, 0.15), c.y + zr + rng.randf_range(-0.12, 0.12))
 			ix += 1.5
-			if rng.randf() < 0.22:
+			if rng.randf() < 0.22 or on_way.call(q, 3.0):
 				continue
 			var flop := rng.randf() < 0.18
 			var t := _xf((g.call(q) as Vector3) + Vector3(0, 0.02, 0), rng.randf() * TAU, Vector3(rng.randf_range(-0.12, 0.12) + (0.55 if flop else 0.0), 0, rng.randf_range(-0.12, 0.12)), Vector3.ONE * rng.randf_range(1.2, 1.9))
@@ -876,3 +894,141 @@ static func _leaf(st: SurfaceTool, tf: Transform3D, ln: float, w: float, base: C
 		for i in t:
 			st.set_color(cols[i])
 			st.add_vertex(tf * (pts[i] as Vector3))
+
+
+# ------------------------------------------------------------------ Hollowmere areas (Q2.2c)
+
+## Scattered white bones (a pile of small sticks) at `p`.
+static func _bones(root: Node3D, g: Callable, rng: RandomNumberGenerator, p: Vector2, n: int) -> void:
+	var bone := _m(Color(0.74, 0.7, 0.6))
+	var xf: Array = []
+	for i in n:
+		var q := p + Vector2(rng.randf_range(-0.9, 0.9), rng.randf_range(-0.9, 0.9))
+		xf.append(_xf((g.call(q) as Vector3) + Vector3(0, 0.05, 0), rng.randf() * TAU, Vector3(0, 0, rng.randf_range(-0.2, 0.2)), Vector3(rng.randf_range(0.6, 1.4), 1, 1)))
+	_multi(root, Models.box(0.5, 0.07, 0.08), bone, xf)
+	_multi(root, Models.box(0.2, 0.18, 0.2), bone, [_xf((g.call(p) as Vector3) + Vector3(0, 0.1, 0), rng.randf() * TAU)])   # a skull-ish lump
+
+
+## A slain sheep: a grey-white fleecy body sunk in the grass, legs stiff, a dark stain under it.
+static func _dead_sheep(root: Node3D, g: Callable, rng: RandomNumberGenerator, p: Vector2) -> void:
+	var wool := _m(Color(0.62, 0.6, 0.55), 1.0)
+	var stain := _m(Color(0.16, 0.05, 0.05), 0.5)
+	var yaw := rng.randf() * TAU
+	var st := MeshInstance3D.new()
+	st.mesh = Models.box(1.0, 0.03, 1.0)
+	st.material_override = stain
+	st.transform = _flat_on(g, p, yaw, Vector3(2.2, 1, 1.6), 0.03, 1.0)
+	root.add_child(st)
+	var n := Node3D.new()
+	n.position = _low(g, p, 0.8)
+	n.rotation = Vector3(0, yaw, rng.randf_range(0.5, 1.2) * (1.0 if rng.randf() < 0.5 else -1.0))
+	root.add_child(n)
+	Models.part(n, Models.box(1.3, 0.6, 0.7), wool, Vector3(0, 0.35, 0), Vector3.ZERO)
+	Models.part(n, Models.box(0.4, 0.35, 0.35), _m(Color(0.2, 0.18, 0.16)), Vector3(0.8, 0.45, 0), Vector3(0, 0, -0.2))
+	for lx in [-0.45, 0.45]:
+		for lz in [-0.2, 0.2]:
+			Models.part(n, Models.box(0.09, 0.5, 0.09), _m(Color(0.22, 0.2, 0.17)), Vector3(lx, 0.0, lz), Vector3(0, 0, rng.randf_range(-0.5, 0.5)))
+
+
+## The High Pastures: grass trampled bare and torn up, wool tufts, bones, a smashed sheep hurdle, killed sheep, flies.
+static func _pasture(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vector2, rad: float) -> void:
+	var wood := _rp("plank", 0.8, 0.6, 0.0)
+	var mud := _m(Color(0.17, 0.12, 0.08), 1.0)
+	var patch := Models.cyl(1.0, 1.0, 0.04)
+	patch.radial_segments = 9
+	var xf: Array = []
+	for i in 30:   # trampled, torn-up ground
+		xf.append(_flat_on(g, _spot(c, rad, rng), rng.randf() * TAU, Vector3(rng.randf_range(1.0, 3.2), 1.0, rng.randf_range(0.8, 2.2)), 0.015, 1.6))
+	_multi(root, patch, mud, xf)
+	var tuft: Array = []   # torn wool
+	for i in 26:
+		tuft.append(_flat_on(g, _spot(c, rad, rng), rng.randf() * TAU, Vector3(rng.randf_range(0.3, 0.7), 1, rng.randf_range(0.25, 0.5)), 0.04, 0.5))
+	_multi(root, Models.box(1.0, 0.07, 1.0), _m(Color(0.7, 0.68, 0.62), 1.0), tuft)
+	for i in 3:
+		_dead_sheep(root, g, rng, _spot(c, rad * 0.8, rng, 0.2))
+	for i in 5:
+		_bones(root, g, rng, _spot(c, rad * 0.9, rng, 0.15), rng.randi_range(4, 7))
+	var a := c + Vector2(-rad * 0.55, rad * 0.35)   # a hurdle smashed flat
+	_fence(root, g, rng, a, a + Vector2(rad * 0.7, rad * 0.15), wood)
+	_emitter(root, g.call(c) + Vector3(0, 1.0, 0), Vector3(rad * 0.5, 0.6, rad * 0.5), 26, 4.0, 0.07, Color(0.08, 0.07, 0.06), false, 0.5, 0.0, true)
+
+
+## Greymuzzle's Lookout: a rocky den under the ridge: boulder arch with a black mouth, rubble, gnawed bones, claw gouges.
+static func _den(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vector2, rad: float) -> void:
+	var rock := _rp("stone", 0.65, 0.6, 0.0)
+	var dark := _m(Color(0.015, 0.012, 0.012), 1.0)
+	var den := Node3D.new()
+	den.position = _low(g, c + Vector2(0, -rad * 0.3), 2.0)
+	den.rotation.y = PI
+	root.add_child(den)
+	Models.part(den, Models.box(1.4, 2.6, 1.6), rock, Vector3(-1.5, 1.1, 0), Vector3(0, 0, 0.12))
+	Models.part(den, Models.box(1.4, 2.4, 1.6), rock, Vector3(1.5, 1.0, 0), Vector3(0, 0, -0.1))
+	Models.part(den, Models.box(4.6, 1.0, 1.8), rock, Vector3(0, 2.4, 0), Vector3(0, 0, 0.05))
+	Models.part(den, Models.box(2.0, 2.0, 0.3), dark, Vector3(0, 1.0, 0.5), Vector3.ZERO)   # the black mouth
+	_solid(den, Vector3(-2.2, 0, 0), Vector3(2.2, 0, 0), 0.9)
+	var rub: Array = []
+	for i in 20:   # fallen rubble round the foot of the ridge
+		rub.append(_xf((g.call(_spot(c, rad * 1.0, rng, 0.2)) as Vector3) + Vector3(0, 0.15, 0), rng.randf() * TAU,
+			Vector3(rng.randf_range(-0.4, 0.4), 0, rng.randf_range(-0.4, 0.4)), Vector3.ONE * rng.randf_range(0.5, 1.6)))
+	_multi(root, Models.box(0.8, 0.5, 0.7), rock, rub)
+	for i in 6:
+		_bones(root, g, rng, _spot(c, rad * 0.8, rng, 0.2), rng.randi_range(5, 9))
+	var gouge: Array = []   # claw scrapes: fans of dark grooves
+	for i in 6:
+		var o := _spot(c, rad * 0.7, rng, 0.2)
+		var yaw := rng.randf() * TAU
+		for k in 4:
+			gouge.append(_flat_on(g, o + Vector2(k * 0.22, 0).rotated(yaw), yaw, Vector3(1.2, 1, 0.07), 0.03, 0.6))
+	_multi(root, Models.box(1.0, 0.05, 1.0), _m(Color(0.07, 0.05, 0.04), 1.0), gouge)
+	_emitter(root, g.call(c) + Vector3(0, 0.8, 0), Vector3(rad * 0.6, 0.5, rad * 0.6), 18, 5.0, 0.07, Color(0.08, 0.07, 0.06), false, 0.4, 0.0, true)
+
+
+## The Levy Pen: a square stockade of black-stained posts with a gate gap, empty stocks, crates, a ledger table, a black
+## banner and the Reeve's tent, the mud trodden flat.
+static func _levy_pen(root: Node3D, g: Callable, rng: RandomNumberGenerator, c: Vector2, rad: float) -> void:
+	var wood := _rp("timber", 0.45, 0.8, 0.0)
+	var plank := _rp("plank", 0.6, 0.7, 0.0)
+	var cloth := _rp("cloth", 0.25, 0.9, 0.0, Color.BLACK, 0.8)
+	var h := rad * 0.8
+	var k0 := c + Vector2(-h, -h)
+	var k1 := c + Vector2(h, -h)
+	var k2 := c + Vector2(h, h)
+	var k3 := c + Vector2(-h, h)
+	_fence(root, g, rng, k0, k1, wood)
+	_fence(root, g, rng, k1, k2, wood)
+	_fence(root, g, rng, k2, c + Vector2(h * 0.25, h), wood)   # (a gate gap in the south wall)
+	_fence(root, g, rng, c + Vector2(-h * 0.25, h), k3, wood)
+	_fence(root, g, rng, k3, k0, wood)
+	var mud := Models.cyl(1.0, 1.0, 0.04)
+	mud.radial_segments = 9
+	var mx: Array = []
+	for i in 16:
+		mx.append(_flat_on(g, _spot(c, rad * 0.9, rng), rng.randf() * TAU, Vector3(rng.randf_range(1.0, 2.6), 1, rng.randf_range(0.8, 1.8)), 0.015, 1.2))
+	_multi(root, mud, _m(Color(0.1, 0.075, 0.055), 0.6), mx)
+	for sx in [-0.45, 0.2]:   # stocks: two posts and a hinged board, standing open
+		var st := Node3D.new()
+		st.position = _low(g, c + Vector2(h * sx * 2.0, -h * 0.45), 1.2)
+		root.add_child(st)
+		for px in [-0.8, 0.8]:
+			_plank(st, wood, Vector3(px, 0.8, 0), Vector3(0.18, 1.6, 0.18), Vector3.ZERO)
+		_plank(st, plank, Vector3(0, 1.3, 0), Vector3(1.8, 0.14, 0.14), Vector3.ZERO)
+		_plank(st, plank, Vector3(-0.2, 1.65, 0.3), Vector3(1.6, 0.14, 0.14), Vector3(0, 0, 0.5))   # (the upper board swung open)
+		_solid(st, Vector3(-0.8, 0, 0), Vector3(0.8, 0, 0), 0.3)
+	var crate: Array = []
+	for i in 6:
+		crate.append(_xf((g.call(c + Vector2(h * 0.55, h * 0.4) + Vector2(rng.randf_range(-2, 2), rng.randf_range(-2, 2))) as Vector3) + Vector3(0, 0.3, 0), rng.randf() * TAU, Vector3.ZERO, Vector3.ONE * rng.randf_range(0.8, 1.2)))
+	_multi(root, Models.box(0.9, 0.6, 0.9), plank, crate)
+	var tb := Node3D.new()   # the ledger table
+	tb.position = _low(g, c + Vector2(-h * 0.45, h * 0.3), 1.2)
+	root.add_child(tb)
+	_plank(tb, plank, Vector3(0, 0.85, 0), Vector3(1.8, 0.1, 0.9), Vector3.ZERO)
+	for lx in [-0.8, 0.8]:
+		for lz in [-0.35, 0.35]:
+			_plank(tb, wood, Vector3(lx, 0.4, lz), Vector3(0.1, 0.85, 0.1), Vector3.ZERO)
+	_solid(tb, Vector3(-0.9, 0, 0), Vector3(0.9, 0, 0), 0.5)
+	var bn := Node3D.new()   # the Black Reeve's banner on a tall pole
+	bn.position = _low(g, c + Vector2(0, h + 1.5), 0.5)
+	root.add_child(bn)
+	_plank(bn, wood, Vector3(0, 2.2, 0), Vector3(0.14, 4.4, 0.14), Vector3.ZERO)
+	_plank(bn, cloth, Vector3(0.6, 3.4, 0), Vector3(1.1, 1.5, 0.04), Vector3(0, 0, 0.06))
+	_solid(bn, Vector3.ZERO, Vector3.ZERO, 0.3)

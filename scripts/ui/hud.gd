@@ -1128,6 +1128,14 @@ func _update_action_bar() -> void:
 		var ab: Dictionary = GameData.ABILITIES[aid]
 		var cd := u.cooldown_left(aid)
 		var b: Button = s["button"]
+		var need := GameData.ability_level(u.class_id, aid)
+		if u.level < need:   # (not unlocked yet: dark, "Lv N" on it)
+			s["cd"].text = "Lv %d" % need
+			s["cd"].add_theme_font_size_override("font_size", 14)
+			s["sweep"].anchor_top = 0.0
+			b.modulate = Color(0.35, 0.35, 0.4)
+			continue
+		s["cd"].add_theme_font_size_override("font_size", 22)
 		if cd > 0.0:
 			s["cd"].text = str(ceili(cd)) if cd >= 1.0 else "%.1f" % cd
 		else:

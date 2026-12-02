@@ -64,3 +64,18 @@ static func add_xp(n: float) -> int:
 		xp = 0
 	save()
 	return gained
+
+
+## Quest levels: the hero levels up by finishing set quests (reward.level), not by XP. Raises to n, never lowers.
+## Returns the levels gained.
+static func set_level(n: int) -> int:
+	if not active:
+		return 0
+	n = clampi(n, 1, Progression.LEVEL_CAP)
+	if n <= level:
+		return 0
+	var gained := n - level
+	level = n
+	xp = 0
+	save()
+	return gained

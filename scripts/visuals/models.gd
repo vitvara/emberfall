@@ -142,6 +142,10 @@ const BOAR_K := 1.0   # the glb boar is 1.1 m at the mane (0.95 at the hump): ab
 static func make_monster(model_id: String, scale_factor := 1.0, big := false) -> Node3D:
 	if model_id == "M1":
 		return CreatureRig.new().build("res://assets/models/quaternius/monsters/rat/rat.glb", scale_factor * RAT_K, 0.5)   # (a giant rat: knee-to-thigh on the hero, elite x2 = waist)
+	if model_id == "M1S":   # the rat shaman (MB6d): a lean rat with bone antlers and violet feathers
+		return CreatureRig.new().build("res://assets/models/quaternius/monsters/rat_shaman/rat_shaman.glb", scale_factor * RAT_K, 0.5)
+	if model_id == "M1K":   # the Rat King (DG8, look a): the rat hulking, a squirming knot of small rats on his tail and back (bones knot_N)
+		return CreatureRig.new().build("res://assets/models/quaternius/monsters/rat_king/rat_king.glb", scale_factor * RAT_K, 0.5)
 	if model_id == "M1Q":
 		return CreatureRig.new().build("res://assets/models/quaternius/monsters/rat_queen/rat_queen.glb", scale_factor * RAT_K, 0.5)   # (clips incl. "lash": CreatureRig mixes it in)
 	if model_id == "M2":   # crow (art/models/bird.py): clips idle / fly / glide / peck / die; flight height is the flying code's (A2 S)

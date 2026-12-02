@@ -188,6 +188,10 @@ func _blight(cimg: Image, pr: Rect2i, w: int) -> void:
 	var n := FastNoiseLite.new()
 	n.seed = 5
 	n.frequency = 0.15
+	var pn := FastNoiseLite.new()   # (outlying dead patches and tendrils: low frequency, stretched)
+	pn.seed = 11
+	pn.frequency = 0.07
+	pn.fractal_octaves = 2
 	for vid in WorldData.QUEST_SPAWNS:
 		var vc := Vector2.ZERO
 		for v in PrologueData.layout.get("villages", []):
@@ -213,12 +217,21 @@ func _blight(cimg: Image, pr: Rect2i, w: int) -> void:
 				for px in range(lo.x, hi.x + 1):
 					var x := PrologueData.rect.position.x + px * SPACING
 					var z := PrologueData.rect.position.y + py * SPACING
-					var d := Vector2(x, z).distance_to(c) + n.get_noise_2d(x, z) * r * 0.25
-					var a := 1.0 - smoothstep(r * 0.7, r * 1.25, d)
+					var d := Vector2(x, z).distance_to(c) + n.get_noise_2d(x, z) * r * 0.25 + pn.get_noise_2d(x, z) * r * 0.2
+					var a := 1.0 - smoothstep(r * 0.55, r * 1.35, d)   # (Q2.2c.6: a wide soft band, no wall)
+					var out := 0.0   # distance outside the solid edge, m
 					if area.has("rect"):   # a rectangle with a ragged edge
 						var qd := (Vector2(x, z) - c).abs() - half
 						var sd := Vector2(maxf(qd.x, 0.0), maxf(qd.y, 0.0)).length() + minf(maxf(qd.x, qd.y), 0.0)
-						a = 1.0 - smoothstep(-2.0, 5.0, sd + n.get_noise_2d(x, z) * 5.0)
+						sd += pn.get_noise_2d(x, z) * 4.0
+						a = 1.0 - smoothstep(-3.0, 11.0, sd + n.get_noise_2d(x, z) * 4.0)
+						out = sd
+					else:
+						out = d - r
+					# rot spreading into the grass: dead patches and tendrils beyond the band, thinning with distance
+					var reach := 1.0 - smoothstep(4.0, 16.0, out)
+					var patch := smoothstep(0.1, 0.45, pn.get_noise_2d(x * 1.3 + 90.0, z * 0.7 - 40.0)) * reach * 0.6
+					a = maxf(a, patch)
 					if not ways.is_empty() and a > 0.02:
 						var wd := INF
 						for q: Vector2 in ways:
@@ -234,8 +247,8 @@ func _blight(cimg: Image, pr: Rect2i, w: int) -> void:
 					cimg.set_pixel(pr.position.x + px, pr.position.y + py, Color(Terrain3DUtil.as_float(bits), 0, 0, 1))
 					var ci := (py * _pw + px) * 2
 					if _pcover.size() > ci + 1:
-						_pcover[ci] *= 1.0 - smoothstep(0.1, 0.5, a)
-						_pcover[ci + 1] *= 1.0 - smoothstep(0.1, 0.5, a)
+						_pcover[ci] *= 1.0 - smoothstep(0.0, 0.85, a)   # (grass thins out gradually)
+						_pcover[ci + 1] *= 1.0 - smoothstep(0.0, 0.85, a)
 
 
 ## Snow lying on the high mountains (PrologueData.SNOW_Y and up): the ground texture blends to snow

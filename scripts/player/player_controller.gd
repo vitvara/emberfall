@@ -196,9 +196,10 @@ func _process(delta: float) -> void:
 			var ab: Dictionary = GameData.ABILITIES[ground_aid]
 			var r: float = ab.get("radius", 6.0)
 			reticle.visible = true
-			reticle.position = Vector3(p.x, 0.07, p.z)
-			reticle.scale = Vector3(r, 1, r)
 			reticle.rotation.y += delta * 1.2
+			reticle.position = Vector3(p.x, 0, p.z)
+			reticle.scale = Vector3(r, 1, r)
+			_drape_disc(reticle, p, r)
 	_trauma = maxf(0.0, _trauma - _delta_guard(delta) * 1.6)
 	var arriving: bool = world is RaidWorld and world.boss != null and world.boss_phase() == 0
 	_cine = move_toward(_cine, 1.0 if arriving else 0.0, _delta_guard(delta) * 0.8)
@@ -271,6 +272,68 @@ func _update_camera() -> void:
 		camera.rotation.z += randf_range(-1, 1) * 0.03 * s
 
 
+func _gy(x: float, z: float) -> float:
+	return world.ground_y(x, z) if world.terrain_ground else 0.0
+
+
+## Rebuilds a disc mesh (unit radius, UV 0..1) whose vertices follow the hills, so the placement circle bends with the ground.
+func _drape_disc(mi: MeshInstance3D, c: Vector3, r: float) -> void:
+	const N := 28
+	var rot := mi.rotation.y
+	var cs := cos(rot)
+	var sn := sin(rot)
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for j in N + 1:
+		for i in N + 1:
+			var x := (float(i) / N) * 2.0 - 1.0
+			var z := (float(j) / N) * 2.0 - 1.0
+			var wx := c.x + (x * cs + z * sn) * r
+			var wz := c.z + (-x * sn + z * cs) * r
+			verts.append(Vector3(x, _gy(wx, wz) + 0.1, z))   # (node sits at c.x, 0, c.z with scale r: y unscaled)
+			uvs.append(Vector2(float(i) / N, float(j) / N))
+	for j in N:
+		for i in N:
+			var a := j * (N + 1) + i
+			idx.append_array([a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	arr[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mi.mesh = am
+	(mi.material_override as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+
+
+## Same for the target ring: a thin strip round the unit that hugs the slope.
+func _drape_ring(mi: MeshInstance3D, c: Vector3, r: float) -> void:
+	const SEG := 48
+	var verts := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for k in SEG:
+		var a := TAU * k / SEG
+		for rr in [r * 0.92, r]:
+			var x: float = c.x + cos(a) * rr
+			var z: float = c.z + sin(a) * rr
+			verts.append(Vector3(x - c.x, _gy(x, z) + 0.12, z - c.z))
+	for k in SEG:
+		var n := (k + 1) % SEG
+		var i0 := k * 2
+		var i1 := n * 2
+		idx.append_array([i0, i0 + 1, i1, i0 + 1, i1 + 1, i1])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mi.mesh = am
+	(mi.material_override as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+
+
 func _update_ring() -> void:
 	var t := unit.target
 	if t == null:
@@ -278,8 +341,9 @@ func _update_ring() -> void:
 		return
 	ring.visible = true
 	var r := t.radius + 0.4
-	ring.scale = Vector3(r, 0.05, r)
-	ring.position = Vector3(t.position.x, 0.08, t.position.z)
+	ring.scale = Vector3.ONE
+	ring.position = Vector3(t.position.x, 0, t.position.z)
+	_drape_ring(ring, t.position, r)
 	var m := ring.material_override as StandardMaterial3D
 	m.albedo_color = Color(1, 0.3, 0.25) if t.team == "enemy" else Color(0.3, 1, 0.4)
 

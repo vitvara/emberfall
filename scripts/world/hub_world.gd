@@ -1814,13 +1814,16 @@ func _loot_after(dr: Dictionary) -> void:
 
 ## Offline: add XP to the hero (n in XP units); on level-up heal, announce and chime once. source is for the log.
 func grant_xp(n: float, source := "") -> void:
+	pass   # (no XP any more: the hero levels by quests, grant_level)
+
+
+## Offline: a quest raises the hero to this level (never lowers): heal, announce, chime. Skills open by level (GameData "unlock").
+func grant_level(n: int, source := "") -> void:
 	if online or not HeroProgress.active or player == null:
 		return
 	if source != "":
-		print("[xp] %s +%.1f" % [source, n])
-	var gained := HeroProgress.add_xp(n)
-	float_text(player, "+%d XP" % maxi(1, roundi(n)), Color(0.75, 0.55, 1.0), false)   # (H6: small, drifts up, fades)
-	if gained <= 0:
+		print("[level] %s -> %d" % [source, n])
+	if HeroProgress.set_level(n) <= 0:
 		return
 	player.level = HeroProgress.level
 	player._compute_stats()
@@ -1832,7 +1835,7 @@ func grant_xp(n: float, source := "") -> void:
 	_say("You reached level %d." % player.level, Color(1, 0.85, 0.3))
 	if quests != null:
 		quests._show_banner("Level %d" % player.level)
-	print("[xp] LEVEL UP -> %d (xp %d/%d)" % [HeroProgress.level, HeroProgress.xp, Progression.xp_to_next(HeroProgress.level)])
+	print("[xp] LEVEL UP -> %d" % HeroProgress.level)
 	if visuals:   # a short golden glow around the hero
 		var gl := OmniLight3D.new()
 		gl.light_color = Color(1, 0.85, 0.4)

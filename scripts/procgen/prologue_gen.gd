@@ -1090,7 +1090,7 @@ func _spur_river() -> void:
 
 # ------------------------------------------------------------------ branches (brooks)
 
-const BROOK := {"hw": 1.5, "depth": 0.5, "bank": 3.0}
+const BROOK := {"hw": 1.5, "depth": 0.5, "bank": 5.0}   # (bank wider than 2 grid cells: smooth, not blocky)
 
 ## The East Field's irrigation brook, the first user of _branch: off the spur river upstream of the field,
 ## along its north side, down its west side (the footpath crosses it there on AreaDress's plank bridge), round

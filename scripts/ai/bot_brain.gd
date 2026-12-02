@@ -29,6 +29,12 @@ func tick(delta: float) -> void:
 	var has_tank: bool = world.tank() != null
 	if unit.role != GameData.ROLE_TANK and has_tank and (not world.combat_active or world.fight_time < 1.5):
 		return
+	var arm = world.get("sweep_arm")
+	if arm is Dictionary and not arm.is_empty():   # (the Rat King's tail arm: jump as it comes round)
+		var d: Vector3 = unit.position - arm["pos"]
+		var ahead := angle_difference(float(arm["yaw"]), atan2(-d.z, d.x))
+		if ahead > -0.1 and ahead < 1.0:
+			unit.jump()
 	_choose_target()
 	if _avoid(delta):
 		_act(true)

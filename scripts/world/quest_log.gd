@@ -115,8 +115,10 @@ func load_data(data: Variant) -> void:
 	done = (d.get("done", []) as Array).duplicate()
 	pending_items = (d.get("pending", []) as Array).duplicate()
 	for k in d:
-		if k != "done" and k != "pending":
+		if k != "done" and k != "pending" and k != SAVE_VER_KEY:
 			progress[String(k)] = int(d[k])
+	if int(d.get(SAVE_VER_KEY, 1)) < SAVE_VER:   # MB2: saves older than v2 predate the queen+rats merge in mb_rats
+		_migrate_v1()
 	_started = true
 	_reset_step()
 	_sync_step()
@@ -127,6 +129,7 @@ func load_data(data: Variant) -> void:
 ## A dungeon's gate (WorldData.DUNGEONS "unlock": {quest, step}) is open for a saved quest state when that quest
 ## is finished or has reached the step.
 static func gate_open(data: Dictionary, d: Dictionary) -> bool:
+	data = upgraded(data)
 	var u: Dictionary = d.get("unlock", {})
 	if u.is_empty():
 		return true
@@ -153,7 +156,7 @@ static func record_saved_kill(kill_id: String) -> bool:
 	var data: Variant = cf.get_value(sec, "quests", null)
 	if not data is Dictionary:
 		return false
-	var dd: Dictionary = (data as Dictionary).duplicate(true)
+	var dd: Dictionary = upgraded(data as Dictionary).duplicate(true)
 	var done_ids: Array = dd.get("done", [])
 	for c in WorldData.QUESTS:
 		for q in c:
@@ -184,8 +187,31 @@ static func record_saved_kill(kill_id: String) -> bool:
 	return false
 
 
+const SAVE_VER_KEY := "_v"
+const SAVE_VER := 2
+
+## v1 mb_rats: 0 talk, 1 rats, 2 queen, 3 talk Hal, 4 king, 5 return. v2: 0 talk, 1 rats+queen, 2 talk Hal, 3 king, 4 return.
+static func migrate_mb_rats_step(old: int) -> int:
+	return old if old < 2 else (1 if old == 2 else old - 1)
+
+## A raw saved quest dict brought to the current version (copy).
+static func upgraded(data: Dictionary) -> Dictionary:
+	if int(data.get(SAVE_VER_KEY, 1)) >= SAVE_VER:
+		return data
+	var d := data.duplicate()
+	if d.has("mb_rats"):
+		d["mb_rats"] = migrate_mb_rats_step(int(d["mb_rats"]))
+	d[SAVE_VER_KEY] = SAVE_VER
+	return d
+
+func _migrate_v1() -> void:
+	if progress.has("mb_rats"):
+		progress["mb_rats"] = migrate_mb_rats_step(int(progress["mb_rats"]))
+
+
 func save_data() -> Dictionary:
 	var d := progress.duplicate()
+	d[SAVE_VER_KEY] = SAVE_VER
 	d["done"] = done.duplicate()
 	if not pending_items.is_empty():
 		d["pending"] = pending_items.duplicate()
@@ -629,7 +655,30 @@ func _place_marker(u: Unit) -> void:
 
 
 
+var _watchers: Node3D
+var _watchers_key := ""
+
+## Q2.2d: while a sneak step runs, its guards stand in the world with their vision rings.
+func _sync_watchers() -> void:
+	var q := current()
+	var key := ""
+	if hub != null and hub.prologue != null and String(q.get("type", "")) == "sneak":
+		key = "%s/%d" % [q["quest"], int(progress.get(q["quest"], 0))]
+	if key == _watchers_key:
+		return
+	_watchers_key = key
+	if _watchers != null and is_instance_valid(_watchers):
+		_watchers.queue_free()
+	_watchers = null
+	if key != "":
+		var list: Array = []
+		for w in q.get("watchers", []):
+			list.append({"pos": _at(q, w["at"]), "radius": float(w["radius"])})
+		_watchers = hub.prologue.make_watchers(list, _at(q, q["to"]))
+
+
 func _refresh() -> void:
+	_sync_watchers()
 	if not _ui:
 		return
 	var q := current()

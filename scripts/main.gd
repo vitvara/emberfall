@@ -144,12 +144,16 @@ func _watch_island() -> void:
 		return
 	var q := hub.quests
 	print("[xp] hero %s level %d xp %d/%d" % [HeroProgress.hero, HeroProgress.level, HeroProgress.xp, Progression.xp_to_next(HeroProgress.level)])
-	if _args.has("quest"):
+	if _args.has("quest"):   # (--quest=<id>[:<step>])
 		var before: Array = []
+		var qparts := String(_args["quest"]).split(":")
 		for c in WorldData.QUESTS:
 			for qq in c:
-				if String(qq["id"]) == String(_args["quest"]):
-					q.load_data({"done": before})
+				if String(qq["id"]) == qparts[0]:
+					var qd := {"done": before}
+					if qparts.size() > 1:
+						qd[qparts[0]] = int(qparts[1])
+					q.load_data(qd)
 					q._show_banner("New quest: " + String(qq["title"]))
 					return
 				before.append(String(qq["id"]))
@@ -300,6 +304,10 @@ func _leave_dungeon() -> void:
 	await _enter_hub(cid, false, false, nm)
 	_leaving = false
 	_place_at_dungeon(v)
+	if _mb_in_dungeon:   # MB1: back up; the story bot goes on to Hal
+		_mb_in_dungeon = false
+		_mb_log("PASS back at the cave mouth; quest now '%s'" % hub.quests.current().get("goal", "DONE"))
+		_farm_dev()
 
 
 ## Back from a dungeon: the hero stands a few metres out of its cave mouth, facing away from it.
@@ -886,6 +894,7 @@ func _hub_dev() -> void:
 	if _args.has("campitch"):   # Dev: --campitch=<rad> [--camyaw=<rad>] starts the camera at that angle (screenshots)
 		hub.controller.pitch = float(_args["campitch"])
 		hub.controller.yaw = float(_args.get("camyaw", str(hub.controller.yaw)))
+		hub.controller.dist = float(_args.get("camdist", str(hub.controller.dist)))
 	if _args.has("hubwalk"):
 		var delay := float(_args["hubwalk"]) if _args["hubwalk"] != "true" else 1.0
 		hub.create_tween().tween_property(hub.player, "position", Vector3(0, 0, -0.8), 3.0).set_delay(delay)
@@ -1338,8 +1347,73 @@ static func _arc(pts: PackedVector2Array, a: float, b: float) -> PackedVector2Ar
 	return out
 
 
+## MB4 (dev bot): a 1 m grid path from a to b (hub-local x/z) that walks round fences, walls and trunks as well as water.
+func _fine_path(h: HubWorld, a: Vector2, b: Vector2) -> PackedVector2Array:
+	var r := Rect2(a, Vector2.ZERO).expand(b).grow(10.0)
+	var w := ceili(r.size.x)
+	var hh := ceili(r.size.y)
+	var g := AStarGrid2D.new()
+	g.region = Rect2i(0, 0, w, hh)
+	g.cell_size = Vector2.ONE
+	g.offset = r.position
+	g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	g.update()
+	for iz in hh:
+		for ix in w:
+			var c := r.position + Vector2(ix, iz)
+			var solid := not WorldLayout.walkable(c.x, c.y)
+			if not solid:
+				for bl in h._blockers_near(c):
+					var s0: Vector2 = bl[0]
+					var ab: Vector2 = bl[1] - s0
+					var t := 0.0 if ab.length_squared() < 0.0001 else clampf((c - s0).dot(ab) / ab.length_squared(), 0.0, 1.0)
+					if c.distance_to(s0 + ab * t) < float(bl[2]) + 0.6:
+						solid = true
+						break
+			if solid:
+				g.set_point_solid(Vector2i(ix, iz))
+	var ca := Vector2i(clampi(roundi(a.x - r.position.x), 0, w - 1), clampi(roundi(a.y - r.position.y), 0, hh - 1))
+	var cb := Vector2i(clampi(roundi(b.x - r.position.x), 0, w - 1), clampi(roundi(b.y - r.position.y), 0, hh - 1))
+	g.set_point_solid(ca, false)
+	g.set_point_solid(cb, false)
+	return g.get_point_path(ca, cb)
+
+
+## The next point to walk to on a fine fence-aware path to `look` (slot[4] path, slot[5] age); `fallback` if none.
+func _bot_fine(h: HubWorld, slot: Array, pl: Unit, look: Vector2, d: float, fallback: Vector3) -> Vector3:
+	var me := Vector2(pl.position.x, pl.position.z)
+	var fine: PackedVector2Array = slot[4]
+	slot[5] -= d
+	if fine.is_empty() or slot[5] <= 0.0 or (fine[fine.size() - 1] - look).length() > 6.0:
+		fine = _fine_path(h, me, look)
+		slot[5] = 1.0
+	while fine.size() > 1 and (fine[0] - me).length() < 1.2:
+		fine.remove_at(0)
+	slot[4] = fine
+	return Vector3(fine[0].x, 0, fine[0].y) if fine.size() > 0 else fallback
+
+
+var _mb_in_dungeon := false
+var _mb_watch: Node = null
+
+## MB1 log line: `grep "\[mb1\]"` shows the stages of a real-hero Millbrook run.
+func _mb_log(m: String) -> void:
+	print("[mb1] ", m)
+
+
 func _farm_dev() -> void:
 	var h := hub
+	if _args.has("mb1") and _mb_watch != h:   # MB1: report the quest done and the level, then (--quit) end the run
+		_mb_watch = h
+		h.quests.quest_completed.connect(func(dd: Dictionary):
+			if String(dd["id"]) != "mb_rats":
+				return
+			await get_tree().process_frame   # (the level is paid right after this signal)
+			var lv := HeroProgress.level
+			_mb_log("%s Hal paid: level %d (want 2)" % ["PASS" if lv == 2 else "FAIL", lv])
+			_mb_log("RESULT %s" % ("PASS" if lv == 2 else "FAIL"))
+			if _args.has("quit"):
+				get_tree().quit(0 if lv == 2 else 1))
 	var farm: FarmRegion = h.farm
 	if farm != null and _args.get("farmstage", "") in ["leader", "saved"]:
 		farm._accept_quest()
@@ -1351,7 +1425,8 @@ func _farm_dev() -> void:
 		return
 	# A crude autopilot: talk to the farmer, fight the nearest raider with every skill, walk to the Outpost;
 	# then the story's quests (on the island, with no farm, straight to the quests)
-	var slot := [0, 0.0, PackedVector2Array(), 0.0]   # skill rotation, cooldown, route, route age
+	var slot := [0, 0.0, PackedVector2Array(), 0.0, PackedVector2Array(), 0.0]   # skill rotation, cooldown, route, route age
+	var stuck := {"p": Vector3.INF, "t": 0.0, "n": 0}   # dev: a hero that has not moved for 5 s is reported, then nudged on
 	get_tree().process_frame.connect(func():
 		if hub != h or not is_instance_valid(h):
 			return
@@ -1368,8 +1443,8 @@ func _farm_dev() -> void:
 				for t in cs["targets"]:
 					var bu := q._beast(String(t))
 					near += " %s@%s" % [t, bu.position.snapped(Vector3.ONE) if bu != null else "none"]
-			print("[bot] t=%.0f stage=%d story=%d pos=%s hp=%d alive=%s goal=%s%s" % [_clock, stage, q.step,
-				pl.position.snapped(Vector3.ONE), pl.hp, pl.alive, cs.get("goal", ""), near])
+			print("[bot] t=%.0f stage=%d story=%d pos=%s hp=%d alive=%s goal=%s%s to=%s route=%d dlg=%s tobin=%s cast=%s" % [_clock, stage, q.step,
+				pl.position.snapped(Vector3.ONE), pl.hp, pl.alive, cs.get("goal", ""), near, q.target_position().snapped(Vector3.ONE), (slot[2] as PackedVector2Array).size(), q._dialog_open, (q._npc("tobin").position.snapped(Vector3.ONE) if q._npc("tobin") != null else "none"), pl.is_casting()])
 		if farm != null and farm._dialog.visible:
 			farm._close_dialog()
 		if q._dialog_open:
@@ -1386,9 +1461,23 @@ func _farm_dev() -> void:
 			FarmRegion.Stage.DONE:
 				# The story: walk the roads to whoever or wherever the quest wants, talk, fight
 				var tgt := q.target_position()
+				if String(q.current().get("type", "")) == "collect":   # (the pickups themselves, not the quest's rough "at")
+					var bestd := 1e9
+					for r in h.regions:
+						for pk in (r as WorldRegion)._pickups:
+							var pp: Vector3 = (r as WorldRegion).position + (pk[0] as Node3D).position
+							if (pk[0] as Node3D).visible and pl.position.distance_to(pp) < bestd:
+								bestd = pl.position.distance_to(pp)
+								tgt = Vector3(pp.x, 0, pp.z)
 				if String(q.current().get("type", "")) == "kill":
-					if _args.has("xpbot") and q.current()["targets"].has("rat_king"):
-						q.report_kill("rat_king")   # dev: the King lives in the dungeon, not in this world
+					if q.current()["targets"].has("rat_king"):
+						if _args.has("xpbot"):
+							q.report_kill("rat_king")   # dev: the King lives in the dungeon, not in this world
+						elif not _mb_in_dungeon:   # MB1: the real thing, down the gate with a bot party, King fought for real
+							_mb_in_dungeon = true
+							_mb_log("PASS went down: hero %s, quest at '%s'" % [HeroProgress.hero, q.current().get("goal", "")])
+							var seats := DungeonPanel.fill_bots(DungeonPanel.seat([{"name": pl.unit_name, "class": pl.class_id, "bot": false, "you": true}]))
+							_enter_dungeon("millbrook", DungeonPanel.roster_of(seats), true)
 						return
 					for t in q.current()["targets"]:
 						var b := q._beast(String(t))
@@ -1410,6 +1499,8 @@ func _farm_dev() -> void:
 							foe = m
 				if foe != null and pl.position.distance_to(foe.position) < 20.0:
 					goal = foe.position
+					if pl.position.distance_to(foe.position) > 3.0:
+						goal = _bot_fine(h, slot, pl, Vector2(foe.position.x, foe.position.z), d, goal)
 				elif tgt != Vector3.INF:
 					# Follow a route over walkable ground (recomputed when the goal moves or we drift)
 					var route: PackedVector2Array = slot[2]
@@ -1425,6 +1516,15 @@ func _farm_dev() -> void:
 						goal = Vector3(route[0].x, 0, route[0].y)
 					else:
 						goal = tgt
+					# MB4: the coarse route ignores fences and props; walk the last ~15 m on a fine grid that does not
+					var look := Vector2(goal.x, goal.z)
+					for rp in route:
+						look = rp
+						if (rp - Vector2(pl.position.x, pl.position.z)).length() >= 15.0:
+							break
+					if route.size() <= 1:
+						look = Vector2(tgt.x, tgt.z)
+					goal = _bot_fine(h, slot, pl, look, d, goal)
 			_:
 				var best := 1e9
 				for m in farm.mobs:
@@ -1448,6 +1548,21 @@ func _farm_dev() -> void:
 				pl.move_toward_point(pl.position + away.normalized() * 4.0, d, GameData.MOVE_SPEED)
 				return
 		if pl.position.distance_to(goal) > reach and not pl.is_casting():
+			if pl.position.distance_to(stuck["p"]) < 0.3:
+				stuck["t"] += d
+				if stuck["t"] > 5.0:
+					stuck["t"] = 0.0
+					stuck["n"] += 1
+					var bl: Array = []
+					for b in h._blockers_near(Vector2(pl.position.x, pl.position.z)):
+						if Vector2(pl.position.x, pl.position.z).distance_to((b[0] as Vector2).lerp(b[1], 0.5)) < 8.0:
+							bl.append(b)
+					print("[bot] STUCK #%d at %s goal=%s quest=%s route=%s blockers=%s" % [stuck["n"], pl.position.snapped(Vector3.ONE), goal.snapped(Vector3.ONE), q.current().get("goal", ""), slot[2], bl])
+					pl.position = Vector3(goal.x, pl.position.y, goal.z) + (goal - pl.position).normalized() * 0.0   # hop to the route point (the A* grid ignores fences; a player walks round them)
+					slot[2] = PackedVector2Array()
+			else:
+				stuck["p"] = pl.position
+				stuck["t"] = 0.0
 			pl.move_toward_point(goal, d, GameData.MOVE_SPEED)
 		elif foe != null:
 			pl.target = foe

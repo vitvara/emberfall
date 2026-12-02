@@ -83,3 +83,10 @@ Today: `HeroProgress.add_xp` + `Progression.xp_to_next / mob_xp / quest_xp` give
 | L4 | Old heroes: migrate their level (XP level → nearest quest level, or keep all skills) | decision | L1 |
 | L5 | Balance: stats per level = the level curve (`Progression`), only 3 levels in the first two villages; dungeon `level_min/max` for Rat King = 2 | data | L1 |
 | L6 | Bots / dungeon party: bots take the leader's level; `--level` dev flag still forces a level | code | L1 |
+
+### Status 2026-12-02: village one done (L1, L2, L3 for Millbrook)
+
+- Level 2 = `mb_rats` (after the Rat King), level 3 = `mb_seal`: `reward.level` in `WorldData.QUESTS`, `QuestLog._grant_quest_xp` -> `HubWorld.grant_level` -> `HeroProgress.set_level`.
+- XP is off: `grant_xp` is a no-op in `HubWorld` and `DungeonWorld`; the XP bar stays hidden.
+- Skills: `GameData.CLASSES[cid]["unlock"]` (level per ability, same order as `abilities`); `Unit.can_use` says "Needs level N"; the action bar shows locked slots dark with "Lv N". Level 1: 2 skills, 2: +2, 3: +2, 4: the last one (village two).
+- Not done: L4 old heroes (they keep their level, so all skills), L5 balance, Hollowmere level 4, online (the realm still has its own level).

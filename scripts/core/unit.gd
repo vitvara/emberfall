@@ -591,6 +591,8 @@ func can_use(aid: String, tgt: Unit, point = null) -> String:
 	if not alive:
 		return "You are dead"
 	var ab: Dictionary = GameData.ABILITIES[aid]
+	if level < GameData.ability_level(class_id, aid):
+		return "Needs level %d" % GameData.ability_level(class_id, aid)
 	if is_dashing():
 		return "Busy"
 	if is_casting():

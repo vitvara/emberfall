@@ -34,6 +34,7 @@ const CLASSES := {
 			"crit": 5.0, "haste": 0.0, "armor": 6000},
 		"threat_mult": 3.0,
 		"auto_attack": {"interval": 2.0, "base": 60, "coef": 0.4},
+		"unlock": [1, 1, 2, 2, 3, 3, 4],   # hero level that opens each ability below (quest levels: docs/NEW_HERO_START.md)
 		"abilities": ["bulwark_strike", "charge", "raise_shield", "challenging_shout",
 			"shield_bash", "execution_strike", "thunder_leap"],
 	},
@@ -48,6 +49,7 @@ const CLASSES := {
 		"auto_attack": {"interval": 3.0, "base": 85, "coef": 0.43},
 		# Sudden Death: greatsword swings can make Execution Strike usable on any target
 		"auto_proc": {"aura": "sudden_death", "chance": 0.07},
+		"unlock": [1, 1, 2, 2, 3, 3, 4],   # hero level that opens each ability below (quest levels: docs/NEW_HERO_START.md)
 		"abilities": ["mortal_blow", "overwhelm", "sundering_blow", "deep_gash",
 			"execution_strike", "steel_cyclone", "charge"],
 	},
@@ -59,6 +61,7 @@ const CLASSES := {
 			"crit": 5.0, "haste": 5.0, "armor": 1200},
 		"threat_mult": 1.0,
 		"auto_attack": {},
+		"unlock": [1, 2, 1, 3, 2, 3, 4],   # hero level that opens each ability below (quest levels: docs/NEW_HERO_START.md)
 		"abilities": ["flash_mend", "ward_of_dawn", "smite", "final_prayer",
 			"fade", "resurrection", "sanctuary"],
 	},
@@ -70,6 +73,7 @@ const CLASSES := {
 			"crit": 10.0, "haste": 5.0, "armor": 1800},
 		"threat_mult": 1.0,
 		"auto_attack": {"interval": 1.6, "base": 60, "coef": 0.5},
+		"unlock": [1, 1, 2, 2, 3, 3, 4],   # hero level that opens each ability below (quest levels: docs/NEW_HERO_START.md)
 		"abilities": ["wicked_strike", "executioners_cut", "blade_rhythm", "throat_jab",
 			"sprint", "healing_draught", "poison_bomb"],
 	},
@@ -81,10 +85,20 @@ const CLASSES := {
 			"crit": 8.0, "haste": 5.0, "armor": 1200},
 		"threat_mult": 1.0,
 		"auto_attack": {},
+		"unlock": [1, 1, 2, 2, 3, 3, 4],   # hero level that opens each ability below (quest levels: docs/NEW_HERO_START.md)
 		"abilities": ["frost_shard", "flame_jolt", "flicker", "counterspell",
 			"quickening", "frost_cone", "frost_storm"],
 	},
 }
+
+## The hero level an ability needs (1 = from the start; an ability not in the class list, or a mob: 1).
+static func ability_level(cid: String, aid: String) -> int:
+	if not CLASSES.has(cid):
+		return 1
+	var i: int = (CLASSES[cid]["abilities"] as Array).find(aid)
+	var un: Array = CLASSES[cid].get("unlock", [])
+	return int(un[i]) if i >= 0 and i < un.size() else 1
+
 
 # Ability fields:
 #   cost, cast (sec, 0 = instant), cd (sec), gcd (bool), range (m),

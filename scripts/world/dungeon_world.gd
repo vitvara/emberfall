@@ -527,11 +527,32 @@ func _spawn_mob(id: String, nm: String, p: Vector2, yaw: float, group: int, is_b
 	br.speed = 4.8 if is_boss else 5.6
 	if id == "rat_king":
 		br.tail_swap_every = 22.0
+		br.swarm_every = 25.0
+		br.plague_every = 9.0
 	u.brain = br
 	return u
 
 
 # ------------------------------------------------------------------ queries (bots fight only what is pulled)
+
+## The Rat King's "Rise, my children!": n giant rats out of the walls round him, already on the party.
+func spawn_swarm(src: Unit, n: int) -> void:
+	var gi := packs.size()
+	var mobs: Array = []
+	var prey: Unit = src.get_threat_target()
+	if prey == null:
+		prey = leader()
+	for k in n:
+		var a := TAU * (k + randf()) / n
+		var at := Vector2(src.position.x, src.position.z) + Vector2.from_angle(a) * randf_range(5.0, 8.0)
+		var r := _spawn_mob("giant_rat", "", at, a + PI, gi, false)
+		r.in_combat = true
+		r.add_threat(prey, 1.0)
+		mobs.append(r)
+	packs.append({"mobs": mobs, "aggro": 0.0, "pulled": true, "dead": false, "boss": false, "swarm": true})
+	boss_emote("Rise, my children!")
+	print("[king] swarm of %d rats (t=%.0fs)" % [n, fight_time])
+
 
 func whelps_alive() -> Array:
 	return units.filter(func(u): return u.team == "enemy" and u.alive and not u.is_boss and u.in_combat and not u.untargetable)
@@ -698,8 +719,6 @@ func _tick_state(delta: float) -> void:
 				packs.filter(func(p): return not p["dead"]).size()])
 			if boss != null and boss.alive and boss.in_combat:
 				print("[dungeon] boss %s hp %d/%d fight %.0fs" % [boss.unit_name, boss.hp, boss.max_hp, fight_time])
-			if boss != null and boss.alive and boss.in_combat:
-				print("[dungeon] boss %s hp %d/%d fight %.0fs" % [boss.unit_name, boss.hp, boss.max_hp, fight_time])
 	var fighting := units.any(func(u): return u.team == "enemy" and u.alive and u.in_combat)
 	if fighting and not combat_active:
 		combat_active = true
@@ -757,7 +776,10 @@ func _reset_after_wipe() -> void:
 			continue
 		for m in pk["mobs"]:
 			if m.alive:
-				_reset_mob(m)
+				if pk.get("swarm", false):
+					m.die()
+				else:
+					_reset_mob(m)
 		pk["pulled"] = false
 	boss.untargetable = true
 	for h in hazards:
@@ -859,6 +881,11 @@ func grant_xp(n: float, source := "") -> void:
 func _victory() -> void:
 	cleared = true
 	boss_emote("%s is dead!" % boss.unit_name)
+	for pk in packs:   # (his swarm dies with him)
+		if pk.get("swarm", false):
+			for m in pk["mobs"]:
+				if m.alive:
+					m.die()
 	if net_role == "offline":
 		QuestLog.record_saved_kill(String((d.get("layout", {}) as Dictionary).get("boss", {}).get("mob", "")))   # (the hub is gone: the story moves in the save)
 	var at: String = Wardrobe.WEARS.get(player.class_id, [""])[0] if player != null else ""

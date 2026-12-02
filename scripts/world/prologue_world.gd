@@ -603,6 +603,52 @@ func _beside(v: Dictionary, p: Vector2, c: Vector2, taken: Array) -> Vector2:
 	return p + out * 1.7
 
 
+static var _ring_tex: GradientTexture2D
+
+## Q2.2d: the watchers of a sneak step: a guard stands at each (facing `face`, arms folded) with a faint red vision ring
+## on the ground (a decal: follows the hills). `list` = [{"pos": Vector3, "radius": float}]. Free the returned node to remove them.
+func make_watchers(list: Array, face: Vector3) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Watchers"
+	world.add_child(root)
+	if _ring_tex == null:
+		_ring_tex = GradientTexture2D.new()
+		var gr := Gradient.new()
+		gr.offsets = PackedFloat32Array([0.0, 0.84, 0.89, 0.93, 0.98])
+		gr.colors = PackedColorArray([Color(1, 1, 1, 0.1), Color(1, 1, 1, 0.14), Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.0)])
+		_ring_tex.gradient = gr
+		_ring_tex.fill = GradientTexture2D.FILL_RADIAL
+		_ring_tex.fill_from = Vector2(0.5, 0.5)
+		_ring_tex.fill_to = Vector2(1.0, 0.5)
+		_ring_tex.width = 128
+		_ring_tex.height = 128
+	var i := 0
+	for w in list:
+		var pos: Vector3 = w["pos"]
+		var r := float(w["radius"])
+		var y := PrologueData.walk_y(pos.x, pos.z)
+		var u := Unit.new()
+		u.world = world
+		var rig := MobRig.new().build(_person_look("Watcher%d" % i, "guard"))
+		rig.idle_clip = "Idle_FoldArms"
+		root.add_child(u)
+		u.setup_mob("Watcher", 500.0, 0.0, 0.5, rig, 2.25, 1.2)
+		u.team = "npc"
+		u.role = "npc"
+		u.untargetable = true
+		u.nameplate.visible = false
+		u.position = Vector3(pos.x, y, pos.z)
+		u.rotation.y = _yaw_to(Vector2(pos.x, pos.z), Vector2(face.x, face.z))
+		var dc := Decal.new()
+		dc.size = Vector3(r * 2.2, 12.0, r * 2.2)
+		dc.texture_albedo = _ring_tex
+		dc.modulate = Color(1.0, 0.28, 0.18, 0.7)
+		dc.position = Vector3(pos.x, y, pos.z)
+		root.add_child(dc)
+		i += 1
+	return root
+
+
 func _person_look(nm: String, role: String) -> Dictionary:
 	if not CharModel.dressed_available():
 		return {"race": "Elf_Male", "outfit": "Peasant", "opts": {"tint": Color(0.55, 0.5, 0.72),

@@ -48,7 +48,7 @@ The game already has the base for this:
 
 **Level:** the dungeon is level 3. The finder needs level 3, which a hero reaches through the Millbrook quests. The Rat King is level 4 with the dungeon-boss rank.
 
-**Story gate (DG12):** the Millbrook gate is locked until Hal sends the hero. `WorldData.DUNGEONS` carries `"unlock": {"quest": "mb_rats", "step": 4}`: the gate is open once quest `mb_rats` is finished or at step 4 or later (Hal's "the rats came from below" talk after the Queen). Locked, the panel shows "Hal has not sent you here yet" and disables Find group and Enter (`DungeonPanel.locked`, `QuestLog.dungeon_open`/`gate_open`). The Rat King is quest step 4 (`rat_king`, one kill); the hub is gone while the hero is in the dungeon, so `DungeonWorld._victory` calls `QuestLog.record_saved_kill`, which advances the saved quest state; back at Hal for the reward, then Odo's crow quest. Dev: `--dungeon=`, `--dgenter`, `--dgfind`, `--xpbot` skip the lock (`DungeonPanel.dev_unlock`); `--xpbot` fakes the King kill. Check: `scripts/dev/dg12_check.gd`.
+**Story gate (DG12):** the Millbrook gate is locked until Hal sends the hero. `WorldData.DUNGEONS` carries `"unlock": {"quest": "mb_rats", "step": 3}`: the gate is open once quest `mb_rats` is finished or at step 3 or later (Hal's "the rats came from below" talk after the Queen). Locked, the panel shows "Hal has not sent you here yet" and disables Find group and Enter (`DungeonPanel.locked`, `QuestLog.dungeon_open`/`gate_open`). The Rat King is quest step 3 (`rat_king`, one kill); the hub is gone while the hero is in the dungeon, so `DungeonWorld._victory` calls `QuestLog.record_saved_kill`, which advances the saved quest state; back at Hal for the reward, then Odo's crow quest. Dev: `--dungeon=`, `--dgenter`, `--dgfind`, `--xpbot` skip the lock (`DungeonPanel.dev_unlock`); `--xpbot` fakes the King kill. Check: `scripts/dev/dg12_check.gd`.
 
 **Rooms (about 10 minutes):**
 1. **Drain mouth:** the entrance, a short tunnel and the first pack, 3 giant rats.
@@ -56,7 +56,7 @@ The game already has the base for this:
 3. **Bone tunnel:** a narrow passage with 2 small packs that need careful pulls, plus a side niche with a loot sack.
 4. **The Rat King's hall:** a big root-hung chamber with a throne of junk and bones.
 
-**The Rat King: look (user to choose):**
+**The Rat King: look (user chose (a), 2026-12-02):**
 - **(a) Folklore rat king:** a huge rat with a mass of smaller rats knotted to its tail and back, squirming. It's strange and creepy, and fits the gloomy style. The extra rats need their own wiggle animation.
 - **(b) Crowned brute:** a giant upright rat, larger than the Queen, wearing a crown of scrap iron and a sack-cloth cloak and carrying a rusty cleaver. Cheaper to make; it reuses the rat skeleton plus props.
 
@@ -78,6 +78,6 @@ Each later dungeon needs its own boss choice from the user. Rough ideas, tied to
 
 ## 5. Open questions
 
-- The Rat King look: (a) or (b) above.
+- ~~The Rat King look~~ decided: (a) folklore rat king (2026-12-02).
 - Should a dungeon be repeatable for loot? Suggestion: yes, with the boss loot only once per day.
 - Should an online party be able to queue together as a pre-made group (2–5 friends), with the finder filling the rest? Suggestion: yes, when the online finder is built.

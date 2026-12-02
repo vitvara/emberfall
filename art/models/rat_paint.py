@@ -53,6 +53,24 @@ PALETTES["rat_queen"] = dict(
     eye=(0.55, 0.72, 0.08), eye_glow=4.0,       # sickly yellow-green, bright enough to read as a glow
 )
 
+# Rat Shaman (MB6d): the rat's palette, greyer and mangier, bone antlers (flat straw slot) and violet feathers
+# (flat grain slot), violet glowing eyes.
+PALETTES["rat_shaman"] = dict(
+    PALETTES["rat"],
+    flat={"straw": "#b8ae92", "grain": "#6a2a7a"},
+    eye=(0.55, 0.15, 0.75), eye_glow=4.0, mange=0.5,
+)
+
+# Rat King (DG8): the Queen's palette, less rot and more scars, a dull red eye; his small rats (flat parts, their UV
+# islands are too tiny to paint) are dark grey-brown with dirty pink tails.
+PALETTES["rat_king"] = dict(
+    PALETTES["rat_queen"],
+    rot_amount=0.9, scars=10,
+    flat={"kfur": "#6a564c", "kpink": "#a67c70", "keye": "#d03a22"},
+    lift=3.6,
+    eye=(0.75, 0.08, 0.04), eye_glow=3.0,
+)
+
 # Boar (A1.5): mangy dark brown / grey-black bristle, a darker ridge down the mane, dark hoof + nose (the pink
 # slot), pale yellowed tusks. Same painter; the belly band is higher because the boar stands higher.
 PALETTES["boar"] = {

@@ -103,6 +103,8 @@ func tick(delta: float) -> void:
 
 func _fire_once() -> void:
 	world.on_hazard_fired(self)
+	if damage <= 0.0:
+		return   # (warning only)
 	for u in world.party_alive():
 		if contains(u.position):
 			u.take_damage(damage, school, source, label)

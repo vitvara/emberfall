@@ -575,7 +575,34 @@ def _key(arm, f):
     arm.pose.bones["root"].keyframe_insert("location", frame=f)
 
 
+def _knot_wiggle(rig, frames, name):
+    """The Rat King's small rats (bones knot_N) squirm in every clip: a fast twist about the up axis plus a
+    nod, whole cycles per loop so idle and run close seamlessly; they go limp as the King dies."""
+    knots = [n for n in rig.B if n.startswith("knot_")]
+    if not knots:
+        return frames
+    n = len(frames) - 1
+    cyc = {"idle": 4, "run": 3}.get(name)
+    amp = {"idle": 16.0, "run": 24.0, "die": 30.0}.get(name, 20.0)
+    out = []
+    for f, pose in frames:
+        t = f / FPS
+        ph = 2 * math.pi * f / n * cyc if cyc else 2 * math.pi * t * 2.2
+        fade = 1.0 - _smooth(t, 0.2, 0.9) if name == "die" else 1.0
+        th, z = dict(pose["th"]), dict(pose.get("z", {}))
+        for i, k in enumerate(knots):
+            q = 1.7 * i
+            z[k] = _d(amp) * fade * math.sin(ph + q)
+            th[k] = th.get(k, 0.0) + _d(amp * 0.6) * fade * math.sin(ph * (2 if cyc else 1.3) + 2.1 * q)
+        out.append((f, dict(pose, th=th, z=z)))
+    return out
+
+
 def _frames(name, rig, R, S):
+    return _knot_wiggle(rig, _frames0(name, rig, R, S), name)
+
+
+def _frames0(name, rig, R, S):
     """[(frame, pose)] for one clip; looping clips end on a copy of frame 0."""
     if name == "idle":
         n = round(S["idle"]["length"] * FPS)

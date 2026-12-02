@@ -224,11 +224,11 @@ const QUEST_SPAWNS := {
 	},
 	"hollowmere": {
 		"areas": [
-			{"id": "high_pastures", "name": "The High Pastures", "at": [-116.0, -18.0], "radius": 16.0,
+			{"id": "high_pastures", "name": "The High Pastures", "at": [-116.0, -18.0], "radius": 16.0, "theme": "trampled_pasture",
 				"monsters": [["grey_wolf", "Grey wolf", 4]]},
-			{"id": "greymuzzle_lookout", "name": "Greymuzzle's Lookout", "at": [-150.0, -45.0], "radius": 8.0,
+			{"id": "greymuzzle_lookout", "name": "Greymuzzle's Lookout", "at": [-150.0, -45.0], "radius": 8.0, "theme": "wolf_den",
 				"monsters": [["old_greymuzzle", "Old Greymuzzle", 1]]},
-			{"id": "levy_pen", "name": "The Levy Pen", "at": [92.0, -77.0], "radius": 9.0,
+			{"id": "levy_pen", "name": "The Levy Pen", "at": [92.0, -77.0], "radius": 9.0, "theme": "levy_pen",
 				"monsters": [["black_reeve_guard", "Black Reeve guard", 3]]},
 		],
 		"pickups": [["levy_ledger", 28.0, -36.0]],
@@ -317,7 +317,7 @@ const DUNGEONS := {
 			"entrance": [0.0, -9.0],
 			"packs": [
 				{"room": 0, "at": [1.0, -22.0], "mobs": [["giant_rat", 3]]},
-				{"room": 1, "at": [12.0, -52.0], "mobs": [["giant_rat", 4], ["rat_queen", 1, "Rat shaman"]]},
+				{"room": 1, "at": [12.0, -52.0], "mobs": [["giant_rat", 4], ["rat_shaman", 1]]},
 				{"room": 2, "at": [-3.0, -78.0], "mobs": [["giant_rat", 2]], "aggro": 6.0},
 				{"room": 2, "at": [-2.0, -90.0], "mobs": [["giant_rat", 2]], "aggro": 6.0},
 			],
@@ -332,8 +332,10 @@ const MONSTERS := {
 		"rank": "normal", "archetype": "swarm", "model": "M1"},
 	"rat_queen": {"name": "Rat Queen", "zone": "millbrook", "level_min": 3, "level_max": 3,
 		"rank": "elite", "archetype": "swarm", "model": "M1Q"},
+	"rat_shaman": {"name": "Rat shaman", "zone": "millbrook", "level_min": 3, "level_max": 3,
+		"rank": "elite", "archetype": "swarm", "model": "M1S"},   # (MB6d: the Warrens' room-1 elite; the Queen stays the quest's)
 	"rat_king": {"name": "The Rat King", "zone": "millbrook", "level_min": 4, "level_max": 4,
-		"rank": "dungeon_boss", "archetype": "brute", "model": "M1Q"},   # (DG1 stand-in: the Queen's rig x3; DG8 makes his own)
+		"rank": "dungeon_boss", "archetype": "brute", "model": "M1K"},   # (DG8: his own glb, art/models/quadruped.py rat_king)
 	"crow": {"name": "Crow", "zone": "millbrook", "level_min": 1, "level_max": 2,
 		"rank": "normal", "archetype": "swarm", "model": "M2"},
 	"wild_boar": {"name": "Wild boar", "zone": "millbrook", "level_min": 2, "level_max": 3,

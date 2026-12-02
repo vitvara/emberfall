@@ -15,6 +15,7 @@ func ok(c: bool, m: String) -> void:
 func _init() -> void:
 	for order in ["rats_first", "queen_first", "king_early"]:
 		_run(order)
+	_old_saves()
 	print("RESULT: ", "PASS" if fails == 0 else "FAIL %d" % fails)
 	quit(fails)
 
@@ -89,4 +90,26 @@ func _run(order: String) -> void:
 	var rl := levels.filter(func(l): return l[0] == "mb_rats")
 	ok(rl.size() == 1 and rl[0][1] == 2, order + ": mb_rats pays level 2: " + str(rl))
 	q.queue_free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(HeroProgress.path))
+
+## MB2: v1 saves (no "_v", old mb_rats step numbers) load one step lower from step 2 on; v2 saves are untouched.
+func _old_saves() -> void:
+	var cases := [[0, 0], [1, 1], [2, 1], [3, 2], [4, 3], [5, 4]]   # old step -> new step
+	for c in cases:
+		ok(QuestLog.migrate_mb_rats_step(c[0]) == c[1], "migrate old step %d -> %d" % [c[0], c[1]])
+	HeroProgress.path = "user://story_walk.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(HeroProgress.path))
+	HeroProgress.select("Walk")
+	var ql := QuestLog.new()
+	root.add_child(ql)
+	ql.setup(null, true)
+	ql.use_chains(WorldData.QUESTS)
+	var old := {"done": ["mb_stranger"], "mb_rats": 4}   # old: killing the King
+	ok(QuestLog.gate_open(old, WorldData.DUNGEONS["millbrook"]), "old King-step save: gate open")
+	ql.load_data(old)
+	ok(String(ql.current().get("goal", "")).begins_with("Slay the Rat King"), "old step 4 loads at the King step: " + String(ql.current().get("goal", "")))
+	var again := ql.save_data()
+	ql.load_data(again)   # saved as v2: reloading must not shift again
+	ok(String(ql.current().get("goal", "")).begins_with("Slay the Rat King"), "no double shift on reload")
+	ql.queue_free()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(HeroProgress.path))

@@ -21,7 +21,7 @@ const WOOD := 8.0                # metres per woodland texel
 const MINI := 190.0              # minimap diameter (px)
 const MINI_MIN := 45.0           # minimap zoom range: metres from its centre to the rim
 const MINI_MAX := 250.0
-const ZOOM_MAX := 6.0
+const ZOOM_MAX := 16.0
 const INK := Color(0.21, 0.13, 0.07)
 const PAPER := Color(0.9, 0.83, 0.66)
 const GILT := Color(0.74, 0.6, 0.33)
@@ -56,6 +56,7 @@ var _ink: Control                # roads, mountains, icons, names (redrawn when 
 var _live: Control               # the hero's arrow and the quest marker (every frame)
 var _deco: Control               # frame, compass rose, title banner
 var _zoom := 1.0
+var _ink_hero := Vector2.INF     # where the hero was when the names were last placed (they move aside as it walks)
 var _pan := Vector2.ZERO         # hub-local x/z at the view's centre
 var _dragging := false
 var _lands: Array = []           # [Vector2, name]: large spaced capitals
@@ -394,11 +395,7 @@ func _pois() -> Array:
 				out.append([b["at"], "Watchtower", "tower", 3.4])
 			elif k == "well":
 				out.append([b["at"], "Well", "well", 4.4])
-	for id in hub.prologue.npcs:
-		var u: Unit = hub.prologue.npcs[id]
-		if is_instance_valid(u) and u.alive:
-			out.append([Vector2(u.position.x, u.position.z), u.unit_name, "npc", 4.4])
-	return out
+	return out   # (no villagers on the map: user, 2026-12-02)
 
 
 func to_map(p: Vector2) -> Vector2:   # hub-local x/z -> 0..1 across the map image
@@ -689,7 +686,9 @@ func _draw_ink() -> void:
 	var la := clampf(1.0 - (_zoom - 2.2) / 1.2, 0.0, 1.0)
 	if la > 0.0:
 		for l in _lands:
-			_spaced(_ink, title, _to_screen(l[0]) - off, String(l[1]).to_upper(), 17, 4.0, Color(INK, 0.6 * la))
+			var txt := String(l[1]).to_upper()
+			var at_m := _land_label_at(l[0], _spaced_width(title, txt, 17, 4.0) / k, 17.0 / k)
+			_spaced(_ink, title, _to_screen(at_m) - off, txt, 17, 4.0, Color(INK, 0.6 * la))
 	# Points of interest, then the villages over them
 	var pa := []
 	for poi in _pois():
@@ -700,15 +699,25 @@ func _draw_ink() -> void:
 	for e in pa:
 		_icon(_ink, String(e[1][2]), e[0], clampf(0.8 + 0.1 * _zoom, 0.9, 1.3))
 	var taken: Array = []   # (a name that would overlap one already written is left out)
+	# the hero's arrow and the quest marker are drawn over the ink: keep names out from under them
+	_ink_hero = Vector2(hub.player.position.x, hub.player.position.z) if hub.player != null else Vector2.INF
+	for m in _marker_spots():
+		taken.append(Rect2(_to_screen(m) - off - Vector2(22, 22), Vector2(44, 44)))
 	for e in pa:
 		var fs := 13 if String(e[1][2]) != "npc" else 12
-		var at: Vector2 = e[0] + Vector2(0, 18)
 		var tw := body.get_string_size(String(e[1][1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var box := Rect2(at - Vector2(tw * 0.5 + 2, fs * 0.7), Vector2(tw + 4, fs * 1.2))
-		if taken.any(func(o: Rect2) -> bool: return o.intersects(box)):
+		var placed := false
+		for dir in [Vector2(0, 18), Vector2(0, -18), Vector2(tw * 0.5 + 16, 2), Vector2(-tw * 0.5 - 16, 2)]:   # (below, above, right, left)
+			var at: Vector2 = e[0] + dir
+			var box := Rect2(at - Vector2(tw * 0.5 + 2, fs * 0.7), Vector2(tw + 4, fs * 1.2))
+			if taken.any(func(o: Rect2) -> bool: return o.intersects(box)):
+				continue
+			taken.append(box)
+			_text(_ink, body, at, String(e[1][1]), fs, INK)
+			placed = true
+			break
+		if not placed:
 			continue
-		taken.append(box)
-		_text(_ink, body, at, String(e[1][1]), fs, INK)
 	var close := _zoom >= 3.4
 	for v in _villages:
 		var c := _to_screen(v[0]) - off
@@ -720,6 +729,18 @@ func _draw_ink() -> void:
 			_text(_ink, body, c + Vector2(0, 28 * s), String(v[1]), int(21 * s), INK)
 		else:   # (close in, the houses show: the name sits above them)
 			_text(_ink, body, c + Vector2(0, -60.0 * _zoom * 0.25), String(v[1]), int(24 * s), INK)
+
+
+## The hero's and the quest marker's hub-local spots (names are written clear of them).
+func _marker_spots() -> Array:
+	var out: Array = []
+	if hub.player != null:
+		out.append(Vector2(hub.player.position.x, hub.player.position.z))
+	if hub.quests != null:
+		var t := hub.quests.target_position()
+		if t != Vector3.INF:
+			out.append(Vector2(t.x, t.z))
+	return out
 
 
 ## The hero and the quest (every frame: the hero keeps walking with the map open).
@@ -796,6 +817,40 @@ func _text(ci: CanvasItem, font: Font, at: Vector2, txt: String, fs: int, col: C
 	var p := at - Vector2(sz.x * 0.5, -fs * 0.32)
 	ci.draw_string_outline(font, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(PAPER, 0.55 * col.a))
 	ci.draw_string(font, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+
+func _spaced_width(font: Font, txt: String, fs: int, gap: float) -> float:
+	var total := -gap
+	for ch in txt:
+		total += font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + gap
+	return total
+
+
+## Where a zone name sits so the whole word (w metres wide, h tall) stays on land and clear of the villages:
+## the given centre, else the nearest sideways (then up/down) slide that fits; the centre if none does.
+func _land_label_at(c: Vector2, w: float, h: float) -> Vector2:
+	var best := c
+	var best_cost := INF
+	for dz in [0.0, -40.0, 40.0, -80.0, 80.0]:
+		for dx in range(-400, 401, 20):
+			var q := c + Vector2(dx, dz)
+			var cost := absf(dx) + absf(dz) * 1.5
+			if cost >= best_cost:
+				continue
+			var ok := true
+			for i in 9:   # (the word's span, and a line above and below it)
+				var px := q.x + (i / 8.0 - 0.5) * w
+				for oz in [-h * 0.6, 0.0, h * 0.6]:
+					var cell := ((Vector2(px, q.y + oz) - rect.position) / RES).floor()
+					if cell.x < 0 or cell.y < 0 or cell.x >= _mw or cell.y >= _mh or _code[int(cell.y) * _mw + int(cell.x)] <= 90:
+						ok = false
+			for v in _villages:
+				if absf(v[0].x - q.x) < w * 0.5 + 45.0 and absf(v[0].y - q.y) < h + 45.0:
+					ok = false
+			if ok:
+				best = q
+				best_cost = cost
+	return best
 
 
 ## Large capitals with wide letter spacing, centred on `at`.
@@ -914,13 +969,13 @@ func _mountain(ci: CanvasItem, at: Vector2, hgt: float, alpha: float) -> void:
 		var k2 := base + Vector2(0.32 * hh, -0.6 * hh)
 		var r := base + Vector2(0.9 * hh, 0)
 		var mid := base + Vector2(0.12 * hh, 0)
-		ci.draw_colored_polygon(PackedVector2Array([l, k1, top, k2, r]), Color(0.8, 0.71, 0.53, 0.9 * alpha))
-		ci.draw_colored_polygon(PackedVector2Array([top, k2, r, mid]), Color(0.56, 0.46, 0.33, 0.8 * alpha))
+		ci.draw_colored_polygon(PackedVector2Array([l, k1, top, k2, r]), Color(0.72, 0.62, 0.44, 0.95 * alpha))
+		ci.draw_colored_polygon(PackedVector2Array([top, k2, r, mid]), Color(0.42, 0.33, 0.23, 0.9 * alpha))
 		for i in range(1, 6):   # hatching down the shaded face
 			var tt := i / 6.0
 			var a := top.lerp(r, tt)
-			ci.draw_line(a, a.lerp(mid, 0.55), Color(INK, 0.45 * alpha), 1.0, true)
-		ci.draw_polyline(PackedVector2Array([l, k1, top, k2, r]), ink, 1.5, true)
+			ci.draw_line(a, a.lerp(mid, 0.55), Color(INK, 0.6 * alpha), 1.0, true)
+		ci.draw_polyline(PackedVector2Array([l, k1, top, k2, r]), ink, 1.8, true)
 		ci.draw_line(top, top.lerp(mid, 0.45), Color(INK, 0.6 * alpha), 1.0, true)
 
 
@@ -1130,6 +1185,9 @@ func _process(_d: float) -> void:
 		_mini.queue_redraw()
 	if _full.visible:
 		_live.queue_redraw()
+		if hub.player != null and _ink_hero != Vector2.INF \
+				and Vector2(hub.player.position.x, hub.player.position.z).distance_to(_ink_hero) * _scale() > 30.0:
+			_ink.queue_redraw()
 		# (while the right button turns the camera the mouse is captured and its motion is routed to the
 		# screen's centre, i.e. the sheet: let it through to the hero's controller then)
 		_sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \

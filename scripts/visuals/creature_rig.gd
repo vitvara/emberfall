@@ -31,6 +31,7 @@ func build(path: String, scale_k := 1.0, shadow_r := 0.5) -> CreatureRig:
 	if scene != null:
 		var root := scene.instantiate() as Node3D
 		root.scale = Vector3.ONE * scale_k
+		root.rotation.y = PI   # the glbs face +Z (glTF); a Unit's front is -Z, so without this every creature fought with its tail toward you
 		add_child(root)
 		_ap = root.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		if _ap != null:

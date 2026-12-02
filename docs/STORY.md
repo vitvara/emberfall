@@ -209,6 +209,7 @@ listening.
 | **Fenn Pruett** | Pruett's son. Secretly a member of the Orchard Hand. | Son of Aldous (hates what he does); Rosalind's pupil |
 | **Mags the Cooper** | Barrel-maker and smuggler. Hides rebels in empty cider barrels. | Odo Pike's cousin (Millbrook); works with Rosalind |
 | **Jory the Woodcutter** | A hermit in the third hut on the road. Ex-soldier. He was in the throne room on the Emberfall night. | Saw Malrec kill Osric; Rosalind knows his guilt |
+| **Cinder** (horse) | Queen Ysolde's dapple-grey mare, hidden twenty years in a cellar stable behind the cooperage. The hero's first mount. | Rosalind kept her; Fenn grooms her; Mags's cooperage hides the stable |
 | **Will Ashby** (arrives) | Joins the Orchard Hand here. | Tobin, Lissa, Nan |
 
 ```mermaid
@@ -245,12 +246,24 @@ graph LR
    Black Reeves attack the square during the dance. Defend the town with Will, Fenn and Mags. Pruett flees
    north to Glimmerwood with his moonstone crates. The townsfolk, not the guild, seal the petition with the
    **copper apple**.
+6. **Ysolde's Mare** (reward quest, 4 min). The morning after the festival the Copper Kettle is shut and
+   Rosalind waits at the back door with a lantern. *"The road to Glimmerwood is two days on foot. You
+   won't have two days."* She leads the hero behind **Mags's cooperage** and down a barrel-lined cellar
+   stair to a hidden stable, where a dapple-grey mare stands in the dark: **Cinder**, Queen Ysolde's own
+   horse. Rosalind has fed and hidden her for twenty years, because *"the one who rides her is the one
+   the Crown will come for."* Cinder will not take a bridle from strangers. **The test:** Fenn, who has
+   groomed her in secret since he was a boy, shows the hero how to calm her (walk up slowly, let her
+   smell the copper apple from the petition seal). Then a Black Reeve patrol, tipped off by a Pruett
+   informer, breaks in. Hold the cellar door for 60 seconds while Cinder shies and stamps, and she
+   settles at the hero's side. Rosalind hands over Ysolde's old saddle, worn at the left stirrup:
+   *"Ride her gently. She remembers the queen."* **Reward: the horse mount, Cinder** (the hero can mount
+   and dismount anywhere outdoors). The questline ends here; the quest level for Emberleaf is granted.
 
 #### Link to the next village
 
 Pruett has fled to Glimmerwood with the stolen moonstone. The other half of the seal ring is there. And
 Rosalind says: *"Glimmerwood's Keeper can send a message to the king faster than any rider. Take the
-petition to Seraphine."*
+petition to Seraphine."* The hero rides out on **Cinder**, Ysolde's mare, the first mount in the game.
 
 ---
 

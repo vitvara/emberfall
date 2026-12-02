@@ -27,7 +27,7 @@ static func clear_caches() -> void:
 				(v as Dictionary).clear()
 			elif v is Array:
 				(v as Array).clear()
-			elif v is Object:
+			elif typeof(v) == TYPE_OBJECT:   # (also a freed one: "is" would error on it)
 				s.set(nm, null)
 
 

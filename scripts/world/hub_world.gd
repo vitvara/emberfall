@@ -17,6 +17,7 @@ extends RaidWorld
 signal portal_entered
 signal leave_requested
 signal player_changed  # the hero was swapped for another class (the HUD rebuilds its action bar)
+signal dungeon_requested(vid: String, roster: Array)   # the dungeon panel's "Enter" (offline): main builds the DungeonWorld
 signal party_requested  # the dungeon panel's "Create party" (online: main opens the War Party window)
 
 const ORIGIN := Vector3(0, 0, -900)  # far from the raid arena so the two maps never overlap

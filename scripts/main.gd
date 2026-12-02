@@ -187,6 +187,7 @@ func _enter_hub(class_id: String, autoplay: bool, start_farm := false, hero_name
 	_place_saved(pos)
 	_watch_farm()
 	hub.portal_entered.connect(func(): _start_solo(last_class, last_auto))
+	hub.dungeon_requested.connect(func(v: String, roster: Array): _enter_dungeon(v, roster))
 	hub.leave_requested.connect(func(): menu.show_screen("game_menu"))
 	hub.player_changed.connect(func(): hud.bind_training(hub, hub.controller))
 	hud.bind_training(hub, hub.controller)
@@ -256,6 +257,73 @@ func _start_solo(class_id: String, autoplay: bool) -> void:
 	last_class = class_id
 	last_auto = autoplay
 	_make_world("offline", RaidWorld.solo_roster(class_id), 1, autoplay)
+
+
+## Offline (DG1): into a village's dungeon (DungeonWorld) with this roster (DungeonPanel.roster_of); its exit (or
+## Esc > Leave) brings the hero back to the cave mouth on the island.
+func _enter_dungeon(v: String, roster: Array, autoplay := false) -> void:
+	_clear_fight()
+	await get_tree().process_frame   # (the open world hands its sky and sun back before the cave takes them)
+	if preview:
+		preview.visible = false
+	var dw := DungeonWorld.new()
+	dw.net_role = "offline"
+	dw.visuals = not dedicated
+	world = dw
+	add_child(dw)
+	dw.setup_dungeon(v, roster, 1, autoplay)
+	if autoplay:
+		dw.log_every = 10.0
+	controller = PlayerController.new()
+	add_child(controller)
+	controller.setup(dw, dw.player, autoplay)
+	controller.dist = 9.0
+	controller.pitch = 0.42
+	hud.bind(dw, controller)
+	dw.exit_requested.connect(func(_won: bool): _leave_dungeon())
+	menu.hide_all()
+
+
+var _leaving := false
+
+
+func _leave_dungeon() -> void:
+	var dw := world as DungeonWorld
+	if dw == null or _leaving:
+		return
+	_leaving = true
+	var v := dw.vid
+	var cid: String = dw.player.class_id if dw.player != null else last_class
+	var nm: String = dw.player.unit_name if dw.player != null else "You"
+	_clear_fight()
+	await get_tree().process_frame
+	await _enter_hub(cid, false, false, nm)
+	_leaving = false
+	_place_at_dungeon(v)
+
+
+## Back from a dungeon: the hero stands a few metres out of its cave mouth, facing away from it.
+func _place_at_dungeon(v: String) -> void:
+	var dg: Dictionary = WorldData.DUNGEONS.get(v, {})
+	if hub == null or hub.player == null or dg.is_empty():
+		return
+	for gt in hub.dungeon_gates:
+		if String(gt["d"]["id"]) != String(dg["id"]):
+			continue
+		var vc := AreaDress.village_centre(v)
+		var at := vc + Vector2(float(dg["at"][0]), float(dg["at"][1]))
+		var fw := (vc + Vector2(float(dg["face"][0]), float(dg["face"][1])) - at).normalized()
+		var p: Vector3 = gt["pos"] + Vector3(fw.x, 0.0, fw.y) * 5.0
+		p.y = PrologueData.walk_y(p.x, p.z) if PrologueData.active() else hub.ground_y(p.x, p.z)
+		hub.player.position = p
+		hub.player.rotation.y = atan2(-fw.x, -fw.y)
+		hub.controller.yaw = hub.player.rotation.y
+		if hub.prologue != null:
+			hub.prologue.start_near(p)
+		gt["armed"] = true
+		print("[dungeon] back at the cave mouth of %s (hub-local %s)" % [dg["name"], p.snapped(Vector3.ONE * 0.1)])
+		return
+	push_warning("dungeon: no cave mouth for %s in this world" % v)
 
 
 func _make_world(role: String, roster: Array, local_peer: int, autoplay: bool) -> void:
@@ -397,6 +465,9 @@ func _on_disconnected(reason: String) -> void:
 
 ## Esc menu > Surrender: offline it ends the attempt; in a party it calls (or answers) a vote.
 func _on_surrender() -> void:
+	if world is DungeonWorld:
+		_leave_dungeon()
+		return
 	if Net.is_net():
 		Net.request("surrender")
 	else:
@@ -417,6 +488,9 @@ func _on_retry() -> void:
 
 
 func _back_to_menu() -> void:
+	if world is DungeonWorld:
+		_leave_dungeon()
+		return
 	_clear_fight()
 	# Offline, after the dragon: back into the world where the hero stood when it left
 	if menu.offline and _playing != "":
@@ -728,7 +802,7 @@ var _debug_t := 0.0
 func _process(delta: float) -> void:
 	_poll_preview_hero()
 	if arena_scenery != null:
-		arena_scenery.visible = hub == null   # (the raid arena and its volcanoes: not in the open world)
+		arena_scenery.visible = hub == null and not (world is DungeonWorld)   # (the raid arena and its volcanoes: not in the open world or a cave)
 	_pos_save_t -= delta
 	if _pos_save_t <= 0.0:
 		_pos_save_t = POS_SAVE_EVERY
@@ -912,6 +986,17 @@ func _prologue_dev() -> void:
 		get_tree().create_timer(float(_args["dgfind"])).timeout.connect(func():
 			if is_instance_valid(h) and h.dungeon_ui.is_open():
 				h.dungeon_ui._on_find())
+	if _args.has("dgenter"):
+		# Dev: --dgenter=<sec>: at that second the first dungeon's panel (opened if the hero isn't at its door) gets a
+		#   bot-filled group and presses "Enter dungeon"
+		get_tree().create_timer(float(_args["dgenter"])).timeout.connect(func():
+			if not is_instance_valid(h) or h.dungeon_gates.is_empty():
+				return
+			if not h.dungeon_ui.is_open():
+				h.dungeon_ui.open(h.dungeon_gates[0]["d"])
+			h.dungeon_ui.seats = DungeonPanel.fill_bots(h.dungeon_ui.seats)
+			print("[dungeon] dev: Enter from the panel")
+			h.dungeon_ui._on_enter())
 	if _args.has("bindwell"):
 		# Dev: --bindwell=<village id>: after 3 s the hero stands 3 m from that well and clicks it (a temp cfg)
 		HeroProgress.path = "user://bindwell_dev.cfg"
@@ -1476,6 +1561,21 @@ func _dev_flags() -> void:
 		get_tree().create_timer(float(args["autosurrender"])).timeout.connect(func():
 			print("[vote] calling surrender")
 			_on_surrender())
+	if args.has("dungeon"):
+		# Dev (DG1): --dungeon=<village id>[:<class>] [--dgauto]: straight into that village's dungeon with a
+		#   bot-filled group (DungeonPanel's Find group); --dgauto lets a bot play the hero and lead the party through
+		var dp := String(args["dungeon"]).split(":")
+		var dv := "millbrook" if dp[0] == "true" else dp[0]
+		var dcid := dp[1] if dp.size() > 1 else "warden"
+		var dseats := DungeonPanel.fill_bots(DungeonPanel.seat([{"name": "You", "class": dcid, "bot": false, "you": true}]))
+		await _enter_dungeon(dv, DungeonPanel.roster_of(dseats), args.has("dgauto"))
+		if args.has("dgwipe") and world is DungeonWorld:   # (dev: --dgwipe=<sec> kills the whole party then: the wipe reset)
+			var dw0 := world as DungeonWorld
+			get_tree().create_timer(float(args["dgwipe"])).timeout.connect(func():
+				if is_instance_valid(dw0):
+					print("[dungeon] dev: wiping the party")
+					for u in dw0.party_alive():
+						u.die())
 	if args.has("hub"):
 		await _enter_hub(args["hub"], false)
 		if args.has("farmbot"):   # (Dev: --hub=<class> --farmbot [--quest=<id>] plays the island's quests)

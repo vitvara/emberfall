@@ -291,11 +291,35 @@ const ZONES := [
 ## Dungeons, one per village (docs/DUNGEONS.md). The entrance is a cave mouth in a rock outcrop next to the village's
 ## monster area `near`; "at" is village-relative like QUEST_SPAWNS, the mouth faces "face" (a village-relative point).
 ## A footpath joins it to the roads (PrologueGen._area_paths, tag "<vid>/<id>"), bending round `near` by "side".
-## Walking into the mouth opens the dungeon panel (DungeonPanel). POC: the inside is not built yet (DG1).
+## Walking into the mouth opens the dungeon panel (DungeonPanel); its Enter builds the inside (DungeonWorld).
+## "layout" is the inside (DG1 stand-in rooms; DG7 replaces it with the cave kit), in dungeon-local metres x/z
+## (the party enters at "entrance" and heads toward -z):
+##   rooms    [{"id", "at": [x, z] centre, "size": [w, d]}] axis-aligned chambers
+##   tunnels  [[room i, room j]]: a tunnel TUNNEL_HW wide from centre to centre (only its part between the rooms shows)
+##   packs    [{"room", "at", "mobs": [[MONSTERS id, count, name override?]], "aggro"?}] pull together
+##   boss     {"mob": MONSTERS id, "at", "aggro"}; exit: where the way out opens when the boss falls
 const DUNGEONS := {
 	"millbrook": {"id": "rat_warrens", "name": "The Rat Warrens", "at": [-124.0, 104.0], "face": [-92.0, 77.0],
 		"near": "granary", "side": 1.0, "level": 3, "boss": "The Rat King",
-		"blurb": "Under the rotting granary the drains open into a warren older than Millbrook. Something down there feeds the rats, and something wears a crown."},
+		"blurb": "Under the rotting granary the drains open into a warren older than Millbrook. Something down there feeds the rats, and something wears a crown.",
+		"layout": {
+			"rooms": [
+				{"id": "drain_mouth", "at": [0.0, -14.0], "size": [14.0, 24.0]},
+				{"id": "cistern", "at": [10.0, -50.0], "size": [24.0, 20.0]},
+				{"id": "bone_tunnel", "at": [-3.0, -84.0], "size": [11.0, 22.0]},
+				{"id": "kings_hall", "at": [2.0, -124.0], "size": [30.0, 28.0]},
+			],
+			"tunnels": [[0, 1], [1, 2], [2, 3]],
+			"entrance": [0.0, -9.0],
+			"packs": [
+				{"room": 0, "at": [1.0, -22.0], "mobs": [["giant_rat", 3]]},
+				{"room": 1, "at": [12.0, -52.0], "mobs": [["giant_rat", 4], ["rat_queen", 1, "Rat shaman"]]},
+				{"room": 2, "at": [-3.0, -78.0], "mobs": [["giant_rat", 2]], "aggro": 6.0},
+				{"room": 2, "at": [-2.0, -90.0], "mobs": [["giant_rat", 2]], "aggro": 6.0},
+			],
+			"boss": {"mob": "rat_king", "at": [2.0, -127.0], "aggro": 12.0},
+			"exit": [2.0, -136.0],
+		}},
 }
 
 
@@ -304,6 +328,8 @@ const MONSTERS := {
 		"rank": "normal", "archetype": "swarm", "model": "M1"},
 	"rat_queen": {"name": "Rat Queen", "zone": "millbrook", "level_min": 3, "level_max": 3,
 		"rank": "elite", "archetype": "swarm", "model": "M1Q"},
+	"rat_king": {"name": "The Rat King", "zone": "millbrook", "level_min": 4, "level_max": 4,
+		"rank": "dungeon_boss", "archetype": "brute", "model": "M1Q"},   # (DG1 stand-in: the Queen's rig x3; DG8 makes his own)
 	"crow": {"name": "Crow", "zone": "millbrook", "level_min": 1, "level_max": 2,
 		"rank": "normal", "archetype": "swarm", "model": "M2"},
 	"wild_boar": {"name": "Wild boar", "zone": "millbrook", "level_min": 2, "level_max": 3,

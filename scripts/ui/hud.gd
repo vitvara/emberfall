@@ -26,6 +26,7 @@ var chat_input: LineEdit
 var chat_panel: PanelContainer
 
 var boss_bar: ProgressBar
+var boss_panel: Control   # (dungeons: shown only while the boss is awake)
 var boss_text: Label
 var boss_cast: ProgressBar
 var boss_cast_text: Label
@@ -274,7 +275,8 @@ func _build_boss_frame() -> void:
 	fight_ui.add_child(p)
 	var v := VBoxContainer.new()
 	p.add_child(v)
-	var name_l := UITheme.title(GameData.BOSS["name"], 20, Color(1, 0.62, 0.4))
+	boss_panel = p
+	var name_l := UITheme.title(world.boss.unit_name if world is DungeonWorld else GameData.BOSS["name"], 20, Color(1, 0.62, 0.4))
 	name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(name_l)
 	boss_bar = _bar(Color(0.75, 0.12, 0.08), 22)
@@ -837,7 +839,8 @@ func _confirm(text: String, yes_text: String, action: Callable) -> void:
 
 func _ask_surrender() -> void:
 	if not Net.is_net():
-		_confirm("Give up on Vyrathax and return to the world?", "Surrender", func(): surrender_requested.emit())
+		var q := "Leave the dungeon and return to the world?" if world is DungeonWorld else "Give up on Vyrathax and return to the world?"
+		_confirm(q, "Leave" if world is DungeonWorld else "Surrender", func(): surrender_requested.emit())
 	elif Net.vote_state.get("active", false):
 		set_menu_open(false)
 		Net.request("vote", [true])
@@ -950,7 +953,7 @@ func _update_taunt_warning() -> void:
 		if boss.forced_target_time <= 5.0:
 			taunt_label.text = "Taunt fading in %d — taunt again (3)!" % ceili(boss.forced_target_time)
 	elif not boss.is_taunted() and boss.target != null and boss.target != me:
-		taunt_label.text = "Vyrathax is on %s — taunt (3)!" % boss.target.unit_name
+		taunt_label.text = "%s is on %s — taunt (3)!" % [boss.unit_name if world is DungeonWorld else "Vyrathax", boss.target.unit_name]
 	taunt_label.modulate.a = 0.65 + 0.35 * sin(Time.get_ticks_msec() / 120.0) if taunt_label.text != "" else 1.0
 
 
@@ -977,6 +980,9 @@ func _process(delta: float) -> void:
 		countdown_label.text = "You are the tank — taunt (3) the moment he lands!"
 	else:
 		countdown_label.text = ""
+	if world is DungeonWorld:   # (no dragon countdown; the boss frame only while the boss is up and awake)
+		countdown_label.text = ""
+		boss_panel.visible = world.boss.alive and not world.boss.untargetable
 	_update_taunt_warning()
 	_update_boss()
 	_update_unit_frame(player_ui, world.player)
@@ -990,6 +996,8 @@ func _process(delta: float) -> void:
 	_update_cast_bar()
 	timer_label.text = "Time %s   ·   Enrage %s" % [RaidWorld.fmt_time(world.fight_time),
 		RaidWorld.fmt_time(float(GameData.BOSS["enrage_time"]))]
+	if world is DungeonWorld:
+		timer_label.text = "Fight %s" % RaidWorld.fmt_time(world.fight_time) if world.combat_active else ""
 	meter_label.text = _meter_text(5)
 	_lat_t -= delta
 	if _lat_t <= 0.0 and latency_label.visible:
@@ -1028,7 +1036,7 @@ func _update_boss() -> void:
 	var ph: int = world.boss_phase()
 	var names := ["Approaching", "Phase 1 — The Tyrant Wakes", "Phase 2 — Sky of Ash (immune, kill the whelps!)",
 		"Phase 3 — Final Inferno"]
-	phase_label.text = names[ph]
+	phase_label.text = "" if world is DungeonWorld else names[ph]
 	if b.has_aura("enraged"):
 		phase_label.text += "   ·   ENRAGED"
 	if ph == 2:

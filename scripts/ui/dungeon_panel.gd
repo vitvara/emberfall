@@ -7,7 +7,8 @@ extends CanvasLayer
 ##                  seat with a bot of the missing role after a short search. Online in a party, the party's
 ##                  heroes take their seats first.
 ##   Create party   online: the War Party window (create or join a party with other heroes). Offline: disabled.
-##   Enter dungeon  once all 5 seats are filled. POC: the inside is not built yet (DG1), so it says so.
+##   Enter dungeon  once all 5 seats are filled: offline, the hub emits dungeon_requested and main builds the
+##                  DungeonWorld; online it waits for the realm's finder (DG10).
 ## Not modal: the hero can still move; walking away closes it. Esc / × close it. docs/DUNGEONS.md.
 
 const ROLES := ["tank", "healer", "damage", "damage", "damage"]
@@ -109,6 +110,16 @@ static func fill_bots(cur: Array) -> Array:
 	return out
 
 
+## The seats as a RaidWorld/DungeonWorld roster: [{"class", "peer" (1 = this hero, 0 = a bot), "name"}].
+static func roster_of(s: Array) -> Array:
+	var out: Array = []
+	for e in s:
+		if (e as Dictionary).is_empty():
+			continue
+		out.append({"class": String(e["class"]), "peer": 1 if e["you"] else 0, "name": String(e["name"])})
+	return out
+
+
 func _seat_party() -> void:
 	var heroes: Array = [{"name": String(hub.player.unit_name), "class": String(hub.player.class_id), "bot": false, "you": true}]
 	if hub.online and Net.in_party():
@@ -144,8 +155,17 @@ func _on_party() -> void:
 
 
 func _on_enter() -> void:
-	_status.text = "The tunnels beyond are still choked with rubble. The Rat Warrens open soon."
-	_status.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
+	if hub.online or not _full():
+		_status.text = "Online dungeons open with the realm's finder. Play offline to go in now."
+		_status.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
+		return
+	var v := ""
+	for k in WorldData.DUNGEONS:
+		if String(WorldData.DUNGEONS[k]["id"]) == String(d.get("id", "")):
+			v = String(k)
+	var r := roster_of(seats)
+	close()
+	hub.dungeon_requested.emit(v, r)
 
 
 func _refresh() -> void:

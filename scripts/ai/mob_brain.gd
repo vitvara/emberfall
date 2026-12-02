@@ -36,11 +36,18 @@ var _detour_t := 0.0
 var _detour_side := 1.0
 
 
+## Birds (MB7): idle, they circle their home on a loop of this radius (the rig carries them up in the air).
+const CIRCLE_R := 7.0
+var flier := false
+var _orbit := randf() * TAU
+
+
 func _init(u: Unit, w) -> void:
 	unit = u
 	world = w
 	home = u.position
 	home_yaw = u.rotation.y
+	flier = u.model is CreatureRig and (u.model as CreatureRig).is_bird()
 
 
 func tick(delta: float) -> void:
@@ -64,6 +71,8 @@ func tick(delta: float) -> void:
 			_go_home()
 			return
 		else:
+			if flier:
+				_circle(delta)
 			return
 	if unit.flat_pos().distance_to(home) > leash:
 		_go_home()
@@ -227,6 +236,13 @@ func _steer(goal: Vector3, delta: float, k := 1.0) -> bool:
 	else:
 		_stuck_t = 0.0
 	return arrived and _detour_t <= 0.0
+
+
+## An idle bird: loops round its home at cruising speed, facing the way it flies.
+func _circle(delta: float) -> void:
+	_orbit += delta * speed * 0.45 / CIRCLE_R
+	var goal := home + Vector3(cos(_orbit), 0, sin(_orbit)) * CIRCLE_R
+	_steer(goal, delta, 0.45)
 
 
 func _go_home() -> void:

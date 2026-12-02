@@ -21,6 +21,17 @@ var _attacks := 0   # attacks played so far: a glb with a "lash" clip uses it fo
 ## is the half-width of its body). Unit.setup_mob takes it as the hit / pick / reach radius.
 var foot_r := 0.5
 
+## Birds (a "fly" clip): the flying code (MB7). The unit itself stays on the ground; this rig lifts the body to `air`
+## metres (cruising high while the bird is idle, stooping to chest height as it closes on its target, falling when
+## dead), and moves the unit's name tag, health bar and chest_height with it so the airborne bird can be clicked.
+const CRUISE_H := 3.4
+const ATTACK_H := 1.0
+const STOOP_FROM := 8.0   # m from the target the dive starts
+var air := 0.0
+var _bird := false
+var _body: Node3D
+var _t := randf() * 10.0
+
 
 static func available(path: String) -> bool:
 	return ResourceLoader.exists(path)
@@ -33,7 +44,12 @@ func build(path: String, scale_k := 1.0, shadow_r := 0.5) -> CreatureRig:
 		root.scale = Vector3.ONE * scale_k
 		root.rotation.y = PI   # the glbs face +Z (glTF); a Unit's front is -Z, so without this every creature fought with its tail toward you
 		add_child(root)
+		_body = root
 		_ap = root.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		_bird = _ap != null and _ap.has_animation("fly")
+		if _bird:
+			air = CRUISE_H
+			root.position.y = air
 		if _ap != null:
 			for n in ["idle", "run", "fly", "glide"]:
 				if _ap.has_animation(n):
@@ -92,6 +108,8 @@ func _process(delta: float) -> void:
 		_last = unit.flat_pos()
 	if _ap == null:
 		return
+	if _bird:
+		_tick_air(delta)
 	if not unit.alive:
 		if not _dead:
 			_dead = true
@@ -110,3 +128,33 @@ func _process(delta: float) -> void:
 		_play("run", clampf(_speed / RUN_SPEED, 0.8, 1.3) if flap else clampf(_speed / RUN_SPEED, 0.6, 2.2))
 	else:
 		_play("idle")
+
+
+func is_bird() -> bool:
+	return _bird
+
+
+## Target height: idle birds cruise (a slow bob), a bird with a target dives from STOOP_FROM m out down to ATTACK_H
+## at the target, a dead one falls. The tag, bar and chest_height ride along.
+func _tick_air(delta: float) -> void:
+	_t += delta
+	var goal := 0.0
+	var rate := 7.0
+	if unit.alive:
+		var tg: Unit = unit.target
+		if unit.in_combat and tg != null and is_instance_valid(tg) and tg.alive:
+			var d := unit.flat_pos().distance_to(tg.flat_pos())
+			goal = lerpf(ATTACK_H, CRUISE_H, smoothstep(1.5, STOOP_FROM, d))
+			rate = 9.0
+		else:
+			goal = CRUISE_H + 0.35 * sin(_t * 1.4)
+			rate = 3.0
+	air = move_toward(air, goal, delta * rate)
+	if _body != null:
+		_body.position.y = air
+	if unit.alive:
+		unit.chest_height = air + 0.25
+	for n in [unit.nameplate, unit._bar_bg, unit._bar_fill]:   # (the bar is made lazily: each node remembers its own lift)
+		if n != null:
+			n.position.y += air - float(n.get_meta("air", 0.0))
+			n.set_meta("air", air)

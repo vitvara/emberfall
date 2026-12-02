@@ -29,7 +29,7 @@ static func build(region: Node3D, vid: String, d: Dictionary) -> Vector3:
 	rng.seed = hash(String(d["id"]))
 
 	var dark := Models.mat(Color(0.035, 0.032, 0.03), 0.0, 1.0)
-	var stone := AreaDress._rp("rock", 0.78, 0.25, 0.25, Color(0.1, 0.16, 0.08), 0.9)
+	var stone := AreaDress._rp("rock", 0.78, 0.25, 0.42, Color(0.1, 0.16, 0.08), 0.42)
 	var timber := AreaDress._rp("timber", 0.7, 0.3, 0.45)
 	var ivory := Models.mat(Color(0.56, 0.47, 0.28), 0.0, 0.7)
 	var iron := Models.mat(Color(0.09, 0.08, 0.075), 0.0, 0.6)
@@ -37,6 +37,7 @@ static func build(region: Node3D, vid: String, d: Dictionary) -> Vector3:
 	_throat(root, dark, rng)
 	_outcrop(root, rng)
 	_maw(root, stone, ivory, dark, rng)
+	_vary(root, stone, rng)
 	_props(root, timber, iron)
 	_vortex(root)
 	_litter(root, ivory, rng)
@@ -268,6 +269,17 @@ static func _solids(root: Node3D, region: Node3D) -> void:
 	]
 	for l in lines:
 		region.call("_block_line", t * (l[0] as Vector3), t * (l[1] as Vector3), float(l[2]))
+
+
+## Every piece in `m` gets its own texture offset and a slightly different shade (area_ramp's instance
+## uniforms), so equal blocks don't repeat one pattern.
+static func _vary(n: Node, m: Material, rng: RandomNumberGenerator) -> void:
+	for c in n.get_children():
+		if c is MeshInstance3D and (c as MeshInstance3D).material_override == m:
+			var mi := c as MeshInstance3D
+			mi.set_instance_shader_parameter("uv_shift", Vector3(rng.randf() * 20.0, rng.randf() * 20.0, rng.randf() * 20.0))
+			mi.set_instance_shader_parameter("tint", rng.randf_range(0.72, 1.2))
+		_vary(c, m, rng)
 
 
 ## A light that breathes: energy base ± amp, looping.

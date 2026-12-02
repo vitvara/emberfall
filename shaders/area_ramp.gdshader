@@ -19,12 +19,16 @@ uniform float dark = 1.0;          // brightness multiplier
 uniform float desat = 0.0;         // 0..1 towards grey
 uniform vec3 mould_col : source_color = vec3(0.1, 0.16, 0.08);
 uniform float mould = 0.0;         // how much mould overgrows (0 none)
+// Per piece (GeometryInstance3D.set_instance_shader_parameter): shifts the projected texture so equal meshes
+// don't show the same pattern, and shades the piece a little lighter or darker (DungeonGate's blocks).
+instance uniform vec3 uv_shift = vec3(0.0);
+instance uniform float tint = 1.0;
 
 varying vec3 lpos;
 varying vec3 lnrm;
 
 void vertex() {
-	lpos = VERTEX;
+	lpos = VERTEX + uv_shift;
 	lnrm = NORMAL;
 }
 
@@ -38,7 +42,7 @@ void fragment() {
 	float x = clamp(mix(lo, hi, clamp(t, 0.0, 1.0)), 0.0, 3.0);
 	vec3 a = x < 1.0 ? mix(c0, c1, x) : (x < 2.0 ? mix(c1, c2, x - 1.0) : mix(c2, c3, x - 2.0));
 	float lum = dot(a, vec3(0.3, 0.59, 0.11));
-	a = mix(a, vec3(lum), desat) * dark;
+	a = mix(a, vec3(lum), desat) * dark * tint;
 	if (mould > 0.0) {
 		float n = texture(tone_tex, uvx * 0.37 + vec2(0.31)).r * w.x + texture(tone_tex, uvy * 0.37 + vec2(0.31)).r * w.y
 			+ texture(tone_tex, uvz * 0.37 + vec2(0.31)).r * w.z;

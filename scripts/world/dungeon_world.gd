@@ -1300,25 +1300,55 @@ func _build_torches(cave: Node3D, walls: Array) -> void:
 
 
 
-## A stone door frame with the dungeon's green energy curtain (DungeonGate._vortex): the entrance (closed=false
-## for the look only) and, once the boss falls, the way out. yaw: local +z points into the room.
+## A rock-hewn doorway with the dungeon's green energy curtain (DungeonGate._vortex): the entrance (closed=false
+## for the look only) and, once the boss falls, the way out. yaw: local +z points into the room. H11b: no square
+## frame: a ragged arch of big rough rock chunks in the cave's own rock material (jambs of stacked, leaning,
+## half-sunk blocks, a heavy keystone-and-lintel crown that bulges into the wall), so the opening looks cut
+## out of the cavern instead of set into it. The jambs stay solid (circle colliders).
 func _door_arch(at: Vector3, yaw: float, _exit: bool) -> void:
 	var root := Node3D.new()
 	root.name = "DoorArch"
 	root.position = at + Basis(Vector3.UP, yaw) * Vector3(0, 0, 0.9)   # (the curtain where `at` is)
 	root.rotation.y = yaw
 	add_child(root)
-	var stone := AreaDress._rp("rock", 0.78, 0.25, 0.42, Color(0.1, 0.16, 0.08), 0.42)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(at) + 7
+	var rock: Material = _rock_m if _rock_m != null else Models.mat(Color(0.2, 0.17, 0.14), 0.0, 1.0)
 	var dark := Models.mat(Color(0.03, 0.028, 0.025), 0.0, 1.0)
 	var hw := DungeonGate.MOUTH_W * 0.5
 	var h := DungeonGate.MOUTH_H
+	var z0 := DungeonGate.PORTAL_Z
+	# jambs: four stacked blocks each, leaning in a little as they rise, each a different size and twist
 	for sx in [-1.0, 1.0]:
-		Models.part(root, Models.box(1.3, h + 0.6, 1.6), stone, Vector3(sx * (hw + 0.6), (h + 0.6) * 0.5 - 0.3, DungeonGate.PORTAL_Z))
-		Models.part(root, Models.box(1.7, 0.5, 2.0), stone, Vector3(sx * (hw + 0.6), 0.1, DungeonGate.PORTAL_Z + 0.1))
-		var pc: Vector3 = root.transform * Vector3(sx * (hw + 0.6), 0, DungeonGate.PORTAL_Z)
-		props.append([Vector2(pc.x, pc.z), 0.95])
-	Models.part(root, Models.box(DungeonGate.MOUTH_W + 3.2, 1.0, 1.9), stone, Vector3(0, h + 0.5, DungeonGate.PORTAL_Z))
-	Models.part(root, Models.box(DungeonGate.MOUTH_W + 0.4, h + 0.4, 0.3), dark, Vector3(0, h * 0.5, DungeonGate.PORTAL_Z - 0.7))
+		var y := -0.3
+		for i in 4:
+			var bh := rng.randf_range(1.2, 1.7)
+			var bw := rng.randf_range(1.5, 2.1) - 0.15 * i
+			var bd := rng.randf_range(1.9, 2.6)
+			var cx: float = sx * (hw + bw * 0.5 - 0.25 - 0.12 * i + rng.randf_range(-0.12, 0.12))
+			Models.part(root, Models.box(bw, bh, bd), rock, Vector3(cx, y + bh * 0.5, z0 + rng.randf_range(-0.15, 0.15)),
+				Vector3(rng.randf_range(-0.12, 0.12), rng.randf_range(-0.25, 0.25), sx * rng.randf_range(0.0, 0.14)))
+			y += bh * 0.85
+		var pc: Vector3 = root.transform * Vector3(sx * (hw + 0.7), 0, z0)
+		props.append([Vector2(pc.x, pc.z), 1.1])
+	# the crown: blocks laid across the top, a heavy keystone in the middle sagging into the opening, lintel chunks
+	# bridging jamb to keystone, all overlapping so no light shows between them
+	var top := h - 0.15
+	Models.part(root, Models.box(rng.randf_range(2.0, 2.4), 1.5, 2.4), rock, Vector3(0, top + 0.45, z0 + 0.05),
+		Vector3(0.05, rng.randf_range(-0.12, 0.12), rng.randf_range(-0.06, 0.06)))
+	for sx in [-1.0, 1.0]:
+		Models.part(root, Models.box(rng.randf_range(2.2, 2.7), 1.3, 2.5), rock, Vector3(sx * (hw * 0.55 + 0.6), top + 0.35, z0),
+			Vector3(rng.randf_range(-0.08, 0.08), rng.randf_range(-0.2, 0.2), -sx * rng.randf_range(0.1, 0.22)))
+		Models.part(root, Models.box(rng.randf_range(1.5, 2.0), 1.2, 2.2), rock, Vector3(sx * (hw + 0.5), top - 0.3, z0 + 0.1),
+			Vector3(0.0, rng.randf_range(-0.3, 0.3), -sx * rng.randf_range(0.05, 0.2)))
+	# a few loose rocks heaped at the feet and a rubble shelf above, to break the straight lines
+	for i in 7:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var s := rng.randf_range(0.35, 0.8)
+		Models.part(root, Models.box(s * 1.3, s, s), rock,
+			Vector3(side * (hw + rng.randf_range(0.2, 1.8)), s * 0.4 - 0.2, z0 + rng.randf_range(0.8, 1.7)),
+			Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(0.0, 3.0), rng.randf_range(-0.4, 0.4)))
+	Models.part(root, Models.box(DungeonGate.MOUTH_W + 0.4, h + 0.4, 0.3), dark, Vector3(0, h * 0.5, z0 - 0.7))
 	DungeonGate._vortex(root)
 
 

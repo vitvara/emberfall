@@ -476,11 +476,20 @@ func _village_people(v: Dictionary) -> Array:
 	var c: Vector2 = v["centre"]
 	var solo: Array = []   # (people who stand alone: VillageLife lets them wander a little)
 	var paired := {}
-	for e in PEOPLE.get(String(v["id"]), []):
+	var people: Array = (PEOPLE.get(String(v["id"]), []) as Array).duplicate()
+	var inn_b := {}
+	for b in v["buildings"]:
+		if String(b["kind"]) == "inn":
+			inn_b = b
+			break
+	if not inn_b.is_empty() and not people.any(func(e): return String(e[4]) == "inn"):   # (MB14: every bar has a keeper)
+		people.append(["innkeeper_" + String(v["id"]), "Innkeeper", "merchant", "Idle_FoldArms", "inn"])
+	for e in people:
 		if String(e[4]).begins_with("with:"):
 			paired[String(e[4]).substr(5)] = true
 			paired[String(e[0])] = true
 	var taken: Array = []
+	var inn_y := {}   # npc id -> y (those standing inside the inn, on its floor boards)
 	var spots := {}   # npc id -> Vector2
 	var houses: Array = v["buildings"].filter(func(b): return String(b["kind"]) == "house")
 	houses.sort_custom(func(x, y): return (x["at"] as Vector2).distance_to(c) < (y["at"] as Vector2).distance_to(c))
@@ -489,7 +498,7 @@ func _village_people(v: Dictionary) -> Array:
 	for b in v["buildings"]:   # (nobody stands in front of the inn's open door)
 		if String(b["kind"]) == "inn":
 			taken.append(_inn_door_out(b, 1.2))
-	for e in PEOPLE.get(String(v["id"]), []):
+	for e in people:
 		var id := String(e[0])
 		var where := String(e[4])
 		var spot := Vector2.INF
@@ -510,6 +519,11 @@ func _village_people(v: Dictionary) -> Array:
 			spot = _beside(v, p, c, taken)
 			look = p
 			npcs[pid].rotation.y = _yaw_to(p, spot)   # (the partner turns to face them back)
+		elif where == "inn" and not inn_b.is_empty():   # behind the bar, facing the room
+			var kp := _keeper_spot(inn_b, String(v["city"]))
+			spot = Vector2(kp.x, kp.z)
+			look = spot + _front(inn_b) * 4.0
+			inn_y[id] = kp.y
 		elif where == "well":
 			spot = _ring_spot(v, c, 3.2, hash(id), taken)
 			look = c
@@ -543,14 +557,22 @@ func _village_people(v: Dictionary) -> Array:
 		u.nameplate.no_depth_test = false   # (houses and carts hide a name, like anything else)
 		if where.begins_with("with:"):
 			u.nameplate.offset.y += 70.0   # (two names side by side: lift the second, in screen space, off the first)
-		u.position = Vector3(spot.x, PrologueData.walk_y(spot.x, spot.y), spot.y)
+		u.position = Vector3(spot.x, float(inn_y.get(id, PrologueData.walk_y(spot.x, spot.y))), spot.y)
 		u.rotation.y = _yaw_to(spot, look)
 		world._block(spot.x, spot.y, 0.5)
 		npcs[id] = u
-		if not paired.has(id) and where != "well" and not WorkProps.is_work(clip):
+		if not paired.has(id) and where != "well" and where != "inn" and not WorkProps.is_work(clip):
 			solo.append(u)
 	_village_folk(v, houses, taken)
 	return solo
+
+
+## Where the keeper stands: behind the bar counter (world x, y = the inn floor, z), in the middle of its length.
+static func _keeper_spot(b: Dictionary, city: String) -> Vector3:
+	var P := BuildingGen.inn_plan(b, city)
+	var co: Array = P["counter"]
+	var local := Vector3((float(co[0]) + float(co[1])) * 0.5, BuildingGen.INN_FLOOR, float(co[2]) - 0.75)
+	return _xf(b) * local
 
 
 ## A Unit rotation.y that turns a person at `from` to face `to` (units look down their -Z, see Unit.face_point).

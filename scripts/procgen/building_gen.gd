@@ -602,8 +602,10 @@ func _inn_ground(s: Dictionary, poly: PackedVector2Array, ws: float, wall: Strin
 				continue
 			if bl <= 2.0:
 				continue
-			_place(win, c, tdir, nn, (1.55 if win == "window_shutter" else 1.05))
 			var behind_hearth := i == 3 and absf(c.y - (P["hearth"][0] as Vector2).y) < 1.6
+			if behind_hearth:
+				continue   # (MB14: no window, in or out, over the hearth: the chimney breast stands there)
+			_place(win, c, tdir, nn, (1.55 if win == "window_shutter" else 1.05))
 			var behind_shelves := i == 2 and c.x < float(P["counter"][1])
 			if not behind_hearth and not behind_shelves:
 				_inner_window(c - nn * (INN_WT + 0.01), tdir, -nn, win == "window_arch")

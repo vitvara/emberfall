@@ -145,8 +145,10 @@ static func make_monster(model_id: String, scale_factor := 1.0, big := false) ->
 		return CreatureRig.new().build("res://assets/models/quaternius/monsters/rat_queen/rat_queen.glb", scale_factor * RAT_K, 0.5)   # (clips incl. "lash": CreatureRig mixes it in)
 	if model_id == "M2":   # crow (art/models/bird.py): clips idle / fly / glide / peck / die; flight height is the flying code's (A2 S)
 		return CreatureRig.new().build("res://assets/models/quaternius/monsters/crow/crow.glb", scale_factor * CROW_K, 0.3)
-	if model_id == "M3":   # boar (wild + pumpkin boar; the pumpkin look is A1.6): clips idle / run / bite (= tusk gore) / die
+	if model_id == "M3":   # boar (wild): clips idle / run / bite (= tusk gore) / die
 		return CreatureRig.new().build("res://assets/models/quaternius/monsters/boar/boar.glb", scale_factor * BOAR_K, 0.75)
+	if model_id == "M3P":   # pumpkin boar (A1.6a): the same boar rig and clips, rust-orange palette
+		return CreatureRig.new().build("res://assets/models/quaternius/monsters/pumpkin_boar/pumpkin_boar.glb", scale_factor * BOAR_K, 0.75)
 	return make_dragon(0.36 if big else 0.26)
 
 

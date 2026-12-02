@@ -72,6 +72,25 @@ PALETTES["boar"] = {
     "belly_z": 0.32, "belly_top": 0.55,
 }
 
+# Pumpkin boar (A1.6a): the boar's structure, recoloured to a dirty, desaturated burnt-orange / rust bristle (no bright
+# cartoon orange), a darker rust ridge, moss-green tinge in the grime (the pumpkin stem), yellowed tusks, ember eyes.
+PALETTES["pumpkin_boar"] = {
+    "res": 1024,
+    "fur": ["#130e0a", "#1b130e", "#231911", "#2c1f14", "#352517", "#3f2b1a", "#4a321d", "#553921", "#614024"],
+    "belly": ["#29211b", "#33291f", "#3e3125", "#4a3a2b"],
+    "ridge": ["#0a0604", "#100a06", "#170e08"],
+    "skin": ["#2f2418", "#3b2e1f", "#4a3a27", "#5a4831", "#6b5639", "#7d6441"],
+    "scab": ["#2a1208", "#3a1c0c", "#4b2510"],
+    "pink": ["#1d170f", "#2a2216", "#372d1e", "#463a27", "#574832", "#695a3e"],
+    "grime": ["#131a0b", "#1c2410"],
+    "teeth": ["#6b6035", "#877a4a", "#a39460", "#bdae7c"],
+    "mouth": ["#1a0806", "#2a100b", "#3b1710"],
+    "eye": (0.9, 0.38, 0.06), "eye_glow": 2.5,
+    "lift": 2.7,
+    "mange": 0.67,
+    "belly_z": 0.32, "belly_top": 0.55,
+}
+
 
 # ------------------------------------------------------------------ helpers
 

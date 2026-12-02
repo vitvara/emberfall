@@ -310,7 +310,7 @@ const MONSTERS := {
 	"broodmother": {"name": "Broodmother", "zone": "emberleaf", "level_min": 7, "level_max": 7,
 		"rank": "elite", "archetype": "swarm", "model": "M5"},
 	"pumpkin_boar": {"name": "Pumpkin boar", "zone": "emberleaf", "level_min": 6, "level_max": 6,
-		"rank": "elite", "archetype": "brute", "model": "M3"},
+		"rank": "elite", "archetype": "brute", "model": "M3P"},
 	"black_reeve_raider": {"name": "Black Reeve raider", "zone": "emberleaf", "level_min": 6, "level_max": 7,
 		"rank": "normal", "archetype": "balanced", "model": "humanoid+M10"},
 	"wild_wisp": {"name": "Wild wisp", "zone": "glimmerwood", "level_min": 7, "level_max": 8,

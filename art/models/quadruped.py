@@ -140,6 +140,10 @@ QUADRUPEDS["boar"] = {
     "clips": [],
 }
 
+# Pumpkin boar (A1.6a): the boar as an Emberleaf elite. Same rig, clips and painter; only the palette differs
+# (rust-orange gloom bristle, moss-green grime, ember eyes). The game's elite scale goes on top, as for the boar.
+QUADRUPEDS["pumpkin_boar"] = _variant("boar")
+
 
 # ------------------------------------------------------------------ skeleton
 

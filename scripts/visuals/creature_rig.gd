@@ -3,7 +3,7 @@ extends Node3D
 ## A creature monster from a generated glb (art/models/quadruped.py): its AnimationPlayer clips idle / run /
 ## bite / die (+ lash for the Rat Queen; the boar's "bite" is a tusk gore), driven from the Unit like MobRig. Run speed follows how fast the unit actually moves.
 ## Birds (art/models/bird.py, the crow) name their clips idle / fly / glide / peck / die: "run" plays fly and "bite"
-## plays peck (ALIAS). The fly clip flaps in place at standing height; lifting the bird is the flying code's job.
+## plays peck (ALIAS); an attack while airborne plays "dive" (MB8). The fly clip flaps in place at standing height; lifting the bird is the flying code's job.
 ## Without the glb (headless realm, pack not built) it is a plain stand-in blob.
 
 const RUN_SPEED := 1.7   # m/s the "run" clip was made for
@@ -89,6 +89,8 @@ func play(action: String, _target: Unit = null) -> void:
 	var clip := _clip("bite")
 	if _ap.has_animation("lash") and (action == "heavy" or _attacks % 3 == 0):
 		clip = "lash"
+	if _bird and air > 0.4 and _ap.has_animation("dive"):   # (MB8: airborne, the strike is the stoop, not the ground peck)
+		clip = "dive"
 	_cur = ""
 	_ap.play(clip, 0.05)
 	_cur = clip

@@ -10,6 +10,9 @@ Clips (30 fps, every bone keyed in every clip, quaternions, sign-continuous):
   glide  2.4 s loop: wings out with a little dihedral, fingers spread, slow roll / yaw sway, tail fan steering.
   peck   0.7 s attack on the ground: rear back with wings half flared, bow + strike down-forward, beak snaps
          shut. HIT FRAME at 0.36 s. Feet planted.
+  dive   0.8 s attack while AIRBORNE (MB8): flare and rear, wings fold back and the body drops into a stoop,
+         jaw opens, strike at the bottom (HIT FRAME 0.4 s, beak snaps shut), then it hauls up with a big wingbeat.
+         IN PLACE like fly (the game lifts / lowers the node); starts and ends close to fly's pose.
   die    1.4 s: jolt (wings thrown up), rolls over onto its back-side, wings crumple (the lower one under it, the
          upper flopped to the ground), legs curl; kept on the ground; hold the last frame.
 Godot: glTF has no loop flag; CreatureRig sets loop_mode on idle / fly / glide.
@@ -27,7 +30,7 @@ import bpy
 from mathutils import Euler, Matrix, Quaternion, Vector
 
 FPS = 30
-CLIPS = ("idle", "fly", "glide", "peck", "die")
+CLIPS = ("idle", "fly", "glide", "peck", "dive", "die")
 LOOPS = ("idle", "fly", "glide")
 ARM = ("wing_upper", "wing_fore", "wing_hand", "wing_tip")
 GROUPS = {"sec_in": "wing_upper", "sec_out": "wing_fore", "pri_in": "wing_hand", "pri_out": "wing_tip"}
@@ -53,6 +56,7 @@ STYLE = {
             "sweep": (0, 10, 28, 34), "pitch": 16.0, "bob": 0.012},
     "glide": {"length": 2.4, "elev": (7, 9, 13, 18), "roll": 7.0, "yaw": 4.0, "pitch": 15.0},
     "peck": {"length": 0.7, "hit": 0.36},
+    "dive": {"length": 0.8, "hit": 0.4, "stoop": 58.0},
     "die": {"length": 1.4, "roll": 150.0},
 }
 
@@ -265,6 +269,31 @@ def peck_pose(S, t):
     return {"rot": rot, "wing": {"L": W, "R": W}}
 
 
+def dive_pose(S, t):
+    """The stoop attack: rear (0-0.18), fold + drop (0.18-0.4), strike (0.4), haul up (0.4-0.8)."""
+    St = S["dive"]
+    fly_pitch = S["fly"]["pitch"]
+    pitch = _keys([(0, fly_pitch), (0.16, fly_pitch - 18), (0.4, St["stoop"]), (0.5, St["stoop"] - 12),
+                   (0.68, -14), (0.8, fly_pitch)], t)
+    fold = _keys([(0, 0.1), (0.06, 0.0), (0.34, 0.85), (0.44, 0.9), (0.6, 0.45), (0.74, 0.0), (0.8, 0.1)], t)
+    beat = _bump(t, 0.62, 0.14)
+    rot = {
+        "neck": (_keys([(0, -fly_pitch * 0.6), (0.16, -4), (0.3, 30), (0.4, 40), (0.52, 10), (0.8, -fly_pitch * 0.6)], t), 0, 0),
+        "head": (_keys([(0, -4), (0.16, -10), (0.34, 18), (0.42, 14), (0.55, -8), (0.8, -4)], t), 0, 0),
+        "jaw": (_keys([(0, 0), (0.2, 6), (0.34, 34), (0.4, 0), (0.5, 8), (0.62, 0)], t), 0, 0),
+        "tail_1": (_keys([(0, -4), (0.16, 14), (0.4, 24), (0.62, -12), (0.8, -4)], t), 0, 0),
+    }
+    _sym(rot, "tail_fan", (0, 0, -_keys([(0, 6), (0.2, 14), (0.4, 4), (0.62, 16), (0.8, 6)], t)))
+    _tuck(rot, _keys([(0, 1.0), (0.3, 0.35), (0.42, 0.0), (0.55, 0.8), (0.8, 1.0)], t))      # legs reach for the strike
+    amp = 1.0 + 0.2 * beat
+    e = tuple(S["fly"]["mid"][i] + amp * S["fly"]["amp"][i] * math.cos(2 * math.pi * t / 0.5 - S["fly"]["lag"][i])
+              for i in range(4))
+    W = {"fold": fold, "e": tuple(x * (1.0 - fold) for x in e), "s": (0, 10, 28, 34),
+         "fan": {"pri_out": 10 * (1 - fold), "pri_in": 4 * (1 - fold)}}
+    Rw, loc = _root(pitch, dz=-0.03 * _bump(t, 0.4, 0.12))
+    return {"rot": rot, "wing": {"L": W, "R": W}, "root_rot": Rw, "root_loc": loc}
+
+
 def die_pose(S, t):
     St = S["die"]
     jolt = _bump(t, 0.14, 0.2)
@@ -297,6 +326,8 @@ def _frames(name, S):
         return [(f, glide_pose(S, (f % n) / FPS)) for f in range(n + 1)]
     if name == "peck":
         return [(f, peck_pose(S, f / FPS)) for f in range(n + 1)]
+    if name == "dive":
+        return [(f, dive_pose(S, f / FPS)) for f in range(n + 1)]
     return [(f, die_pose(S, f / FPS)) for f in range(n + 1)]
 
 

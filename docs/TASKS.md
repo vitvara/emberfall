@@ -151,6 +151,25 @@ look check (O + you).
 | ☐ O2 | The realm grants XP and loot; clients can't edit gear | **O** | O1 | O3 |
 | ☐ O3 | Raid uses real hero stats (min. level 18); others see your gear | **O** | O2 | none |
 
+## Lane 7: dungeons (user 2026-12-02; design: docs/DUNGEONS.md)
+
+One per village, 1 tank + 1 healer + 3 dps (bots fill), cave mouth + portal, Dungeon Finder. Offline first, Millbrook first.
+
+| ID | Task | Model | Needs | Unblocks | Files | Done when |
+|---|---|---|---|---|---|---|
+| ☐ DG0 | **User decides:** Rat King look (a) knot of rats / (b) crowned brute; repeatable loot rule (DUNGEONS.md §5) | you | none | DG8 | `docs/DUNGEONS.md` | Choices written into §3/§5 |
+| ☐ DG1 | `DungeonWorld`: instanced dungeon from `WorldData.DUNGEONS` data (rooms, packs, boss, entrance, exit); party of 5 from a roster; wipe → back to the entrance (dead packs stay dead); win → loot + XP + exit portal back to the cave mouth. Offline only; keep `net_role` like `RaidWorld` | O | H6 | DG2, DG6, DG7 | new `dungeon_world.gd`, `world_data.gd`, `main.gd` | `--dungeon=millbrook` loads a stand-in room chain, packs fight, boss dies, exit returns to the island |
+| ☐ DG2 | Party bots in tunnels: follow the tank on a navmesh, tank pulls, healer heals, dps assist the tank's target, never pull an unpulled pack | O | DG1 | DG7, C3.6b | `bot_brain.gd`, `dungeon_world.gd` | Solo hero + 4 bots clear the stand-in dungeon with no stray pulls |
+| ☐ DG3 | Cave kit art: tunnel, bend, chamber, ramp, bridge, pillars; torches + glow fungus; gloomy, solid, joined (world-dressing rules) | O | none | DG7, DG5 | `art/models/cave_kit.py` | Look check of every piece + one assembled preview |
+| ☐ DG4 | Dungeon Finder window (offline): dungeon name/level/boss/blurb, your role from class (Warden tank, Oracle healer, else dps), Find group → bots fill 1T/1H/3D → Enter; level gate | S | DG1 | DG5 | new `dungeon_finder_ui.gd`, `hud.gd` | Finder shows the 5-seat party with role icons and enters the dungeon |
+| ☐ DG5 | Millbrook cave mouth in the overworld (hillside outside the village, off the roads, joined to a footpath) with a portal; touching it opens the finder | S | DG3, DG4 | MD1 | `prologue_world.gd`, `area_dress.gd` | Walk in → finder opens; mouth is solid, joined, path connects |
+| ☐ DG6 | Dungeon data + rewards: `WorldData.DUNGEONS["millbrook"]` (level 3, packs, rat shaman elite, boss level 4 dungeon-boss rank), loot (2 items ilvl 7), XP | S | DG1 | DG7 | `world_data.gd`, `loot.gd` | Data loads; boss drops 2 items; XP lands |
+| ☐ DG7 | **The Rat Warrens** layout: drain mouth → flooded cistern → bone tunnel → Rat King's hall, placed by hand from the kit | S | DG2, DG3, DG6 | MD1 | `dungeon_world.gd` (layout data) | A ~10 min run from entrance to boss with bots |
+| ☐ DG8 | **Rat King** model + clips (per DG0's look) on the rat rig; rat shaman variant | O | DG0, A1.4b | DG9 | `quadruped.py`, `rat_paint.py`, `models.gd` | Look check next to the Queen |
+| ☐ DG9 | Rat King fight: tail sweep (frontal cone), "Rise, my children!" swarm every 25 s, plague pools below 50%, soft enrage 3 min; rough tuning only | O | DG8, DG7 | MD1 | `mob_brain.gd`, `dungeon_world.gd` | Hero + 4 bots win at level 3–4 in a few tries; a wipe is possible |
+| ☐ DG10 | Online Dungeon Finder: realm queues by role (pre-made groups allowed), fills with bots after a wait, one `DungeonWorld` per party on the server | O | MD1, O2 | DG11 | `net.gd`, `main.gd` | Two clients queue, get one group, clear the dungeon |
+| ☐ DG11 | Dungeons 2–4 (Hollowmere, Emberleaf, Glimmerwood): user picks each boss, then layout + boss task per dungeon | you | MD1 | none | `docs/DUNGEONS.md` | Boss picks written; tasks added |
+
 ---
 
 ## Milestones
@@ -162,6 +181,7 @@ look check (O + you).
 | **MS3** | **Millbrook playable**, levels 1–3 | MS2, D3, Q2.1, Q1.3, C4.3, A1.1–A1.3 (rat), A1.4b, A1.5, A2, A6.1, D1b |
 | **MS4** | Hollowmere playable, levels 3–5 | MS3, Q2.2, A1.8 (wolf), A1.6b, A3, A6.2 |
 | **MS5** | Emberleaf playable, levels 5–7 | MS4, Q2.3, A4, A6.3, A1.6a, D3b |
+| **MD1** | **Millbrook dungeon playable offline**: Rat Warrens + Rat King with bots | DG5, DG7, DG9 |
 | **MS6** | Glimmerwood playable: **Prologue complete** | MS5, Q2.4, A5, A6.4, D3b |
 
 ---

@@ -124,6 +124,61 @@ func load_data(data: Variant) -> void:
 	claim_pending()
 
 
+## A dungeon's gate (WorldData.DUNGEONS "unlock": {quest, step}) is open for a saved quest state when that quest
+## is finished or has reached the step.
+static func gate_open(data: Dictionary, d: Dictionary) -> bool:
+	var u: Dictionary = d.get("unlock", {})
+	if u.is_empty():
+		return true
+	var qid := String(u["quest"])
+	return (data.get("done", []) as Array).has(qid) or int(data.get(qid, 0)) >= int(u["step"])
+
+
+## This hero's dungeon gate: open unless a real game's hero has not been sent there yet (dev runs and heroes
+## without a saved story are never locked).
+func dungeon_open(d: Dictionary) -> bool:
+	if not _in_game or not _started or not HeroProgress.active or d.get("unlock", {}).is_empty():
+		return true
+	return gate_open(save_data(), d)
+
+
+## A kill that happens outside the hub (the dungeon boss) for the saved quest state: a kill step that wants just
+## that one creature moves on. Returns true when the step advanced. Offline heroes only (HeroProgress.active).
+static func record_saved_kill(kill_id: String) -> bool:
+	if not HeroProgress.active:
+		return false
+	var cf := ConfigFile.new()
+	cf.load(HeroProgress.path)
+	var sec := "hero:" + HeroProgress.hero
+	var data: Variant = cf.get_value(sec, "quests", null)
+	if not data is Dictionary:
+		return false
+	var dd: Dictionary = (data as Dictionary).duplicate(true)
+	var done_ids: Array = dd.get("done", [])
+	for c in WorldData.QUESTS:
+		for q in c:
+			if done_ids.has(q["id"]):
+				continue
+			var steps: Array = q["steps"]
+			var i := int(dd.get(q["id"], 0))
+			if i >= steps.size():
+				return false
+			var st: Dictionary = steps[i]
+			if String(st.get("type", "")) != "kill" or not (st["targets"] as Dictionary).has(kill_id) or (st["targets"] as Dictionary).size() != 1 or int(st["targets"][kill_id]) != 1:
+				return false
+			if i + 1 < steps.size():
+				dd[q["id"]] = i + 1
+			else:
+				dd.erase(q["id"])
+				done_ids.append(q["id"])
+				dd["done"] = done_ids
+			cf.set_value(sec, "quests", dd)
+			cf.save(HeroProgress.path)
+			print("[story] saved kill %s: %s -> step %d" % [kill_id, q["title"], i + 1])
+			return true
+	return false
+
+
 func save_data() -> Dictionary:
 	var d := progress.duplicate()
 	d["done"] = done.duplicate()

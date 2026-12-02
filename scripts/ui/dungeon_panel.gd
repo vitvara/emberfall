@@ -31,6 +31,7 @@ var _find: Button
 var _party: Button
 var _enter: Button
 var _searching := false
+static var dev_unlock := false   # dev flags (--dgenter, --xpbot ...): the gate never locks
 
 
 func setup(world: Node) -> void:
@@ -38,6 +39,14 @@ func setup(world: Node) -> void:
 	layer = 6
 	_build()
 	root.visible = false
+
+
+const LOCKED_MSG := "Hal has not sent you here yet. Finish his errand in the mill first."
+
+
+## The gate is locked for this hero (the story has not sent them here yet).
+func locked() -> bool:
+	return not dev_unlock and hub != null and hub.quests != null and not hub.quests.dungeon_open(d)
 
 
 func is_open() -> bool:
@@ -53,6 +62,8 @@ func open(dg: Dictionary) -> void:
 	_boss.text = "Final boss:  %s" % String(d.get("boss", "?"))
 	_seat_party()
 	_status.text = "Find a group, or form a party with other heroes."
+	if locked():
+		_status.text = LOCKED_MSG
 	root.visible = true
 	_refresh()
 
@@ -135,6 +146,9 @@ func _full() -> bool:
 
 
 func _on_find() -> void:
+	if locked():
+		_refresh()
+		return
 	if _searching or _full():
 		return
 	_searching = true
@@ -155,6 +169,9 @@ func _on_party() -> void:
 
 
 func _on_enter() -> void:
+	if locked():
+		_refresh()
+		return
 	if hub.online or not _full():
 		_status.text = "Online dungeons open with the realm's finder. Play offline to go in now."
 		_status.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
@@ -194,6 +211,12 @@ func _refresh() -> void:
 		row.add_child(who)
 		_rows.add_child(row)
 	_status.remove_theme_color_override("font_color")
+	if locked():
+		_find.disabled = true
+		_enter.disabled = true
+		_status.text = LOCKED_MSG
+		_status.add_theme_color_override("font_color", Color(1.0, 0.75, 0.4))
+		return
 	var full := _full()
 	_find.disabled = full or _searching
 	_find.text = "Searching…" if _searching else "Find group"

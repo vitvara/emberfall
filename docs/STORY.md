@@ -111,7 +111,9 @@ graph LR
    Fix it (pick up the wheel in the ditch). Tobin talks the whole way to the square and introduces Marta.
    *Teaches talking, picking up and walking.*
 2. **Rats in the Granary** (kill, 4 min). Hal's mill is full of giant rats eating the last of the flour.
-   Clear the mill, then the rat queen in the cellar. *Teaches combat.* Hal pays with bread and a first weapon.
+   Clear the mill, then the rat queen in the cellar. *Teaches combat.* Hal says the rats came from the warren
+   under the mill and opens the Rat Warrens gate to the hero; the hero slays the Rat King in the dungeon
+   (see `docs/DUNGEONS.md`), then Hal pays with bread and a first weapon.
 3. **The Scarecrow Watch** (collect and kill, 4 min). Crows and wild boars wreck the cabbage fields at the
    edge of the meadow. Odo hands the hero a pitchfork: "If the Reeves won't guard us, we guard ourselves."
    Odo is the first voice of rebellion.

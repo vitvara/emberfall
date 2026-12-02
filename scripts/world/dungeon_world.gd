@@ -864,6 +864,8 @@ func grant_xp(n: float, source := "") -> void:
 func _victory() -> void:
 	cleared = true
 	boss_emote("%s is dead!" % boss.unit_name)
+	if net_role == "offline":
+		QuestLog.record_saved_kill(String((d.get("layout", {}) as Dictionary).get("boss", {}).get("mob", "")))   # (the hub is gone: the story moves in the save)
 	var at: String = Wardrobe.WEARS.get(player.class_id, [""])[0] if player != null else ""
 	var items := Loot.roll(boss.level, "dungeon_boss", at, _loot_rng, vid.capitalize())
 	var names: Array = []

@@ -109,6 +109,10 @@ const MILLBROOK := [
 			"I am no fighter. Elsie says I would faint. Clear the mill, then the rat queen in the cellar. I will pay you."]},
 		{"type": "kill", "goal": "Clear the mill of giant rats", "targets": {"giant_rat": 4}},
 		{"type": "kill", "goal": "Slay the Rat Queen in the cellar", "targets": {"rat_queen": 1}},
+		{"type": "talk", "goal": "Tell Hal the Queen is dead", "npc": "hal", "pages": [
+			"The Queen is dead? Then why do I still hear scratching? They came from below, from the old warren under the mill.",
+			"The gate at the granary is yours to open now. Go down, find whatever wears the crown. Please. I will wait up here."]},
+		{"type": "kill", "goal": "Slay the Rat King in the Rat Warrens", "targets": {"rat_king": 1}},
 		{"type": "talk", "goal": "Return to Hal", "npc": "hal", "pages": [
 			"It is quiet. Merciful grain, it is quiet! Take this loaf from Elsie's oven, and my old sword. It is not much, but it is honest.",
 			"Odo is looking for someone with a strong arm. Do not let him talk you into a war."]},
@@ -301,6 +305,7 @@ const ZONES := [
 const DUNGEONS := {
 	"millbrook": {"id": "rat_warrens", "name": "The Rat Warrens", "at": [-124.0, 104.0], "face": [-92.0, 77.0],
 		"near": "granary", "side": 1.0, "level": 3, "boss": "The Rat King",
+		"unlock": {"quest": "mb_rats", "step": 4},   # (the gate opens when Hal sends the hero: quest mb_rats at step 4, or finished)
 		"blurb": "Under the rotting granary the drains open into a warren older than Millbrook. Something down there feeds the rats, and something wears a crown.",
 		"layout": {
 			"rooms": [

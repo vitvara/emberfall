@@ -992,6 +992,7 @@ func _prologue_dev() -> void:
 		get_tree().create_timer(float(_args["dgenter"])).timeout.connect(func():
 			if not is_instance_valid(h) or h.dungeon_gates.is_empty():
 				return
+			DungeonPanel.dev_unlock = true
 			if not h.dungeon_ui.is_open():
 				h.dungeon_ui.open(h.dungeon_gates[0]["d"])
 			h.dungeon_ui.seats = DungeonPanel.fill_bots(h.dungeon_ui.seats)
@@ -1386,6 +1387,9 @@ func _farm_dev() -> void:
 				# The story: walk the roads to whoever or wherever the quest wants, talk, fight
 				var tgt := q.target_position()
 				if String(q.current().get("type", "")) == "kill":
+					if _args.has("xpbot") and q.current()["targets"].has("rat_king"):
+						q.report_kill("rat_king")   # dev: the King lives in the dungeon, not in this world
+						return
 					for t in q.current()["targets"]:
 						var b := q._beast(String(t))
 						if b != null and b.alive:
@@ -1561,6 +1565,8 @@ func _dev_flags() -> void:
 		get_tree().create_timer(float(args["autosurrender"])).timeout.connect(func():
 			print("[vote] calling surrender")
 			_on_surrender())
+	if args.has("dungeon") or args.has("dgfind") or args.has("xpbot"):
+		DungeonPanel.dev_unlock = true   # (dev: the Rat Warrens gate never locks)
 	if args.has("dungeon"):
 		# Dev (DG1): --dungeon=<village id>[:<class>] [--dgauto]: straight into that village's dungeon with a
 		#   bot-filled group (DungeonPanel's Find group); --dgauto lets a bot play the hero and lead the party through

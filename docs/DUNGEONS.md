@@ -48,6 +48,8 @@ The game already has the base for this:
 
 **Level:** the dungeon is level 3. The finder needs level 3, which a hero reaches through the Millbrook quests. The Rat King is level 4 with the dungeon-boss rank.
 
+**Story gate (DG12):** the Millbrook gate is locked until Hal sends the hero. `WorldData.DUNGEONS` carries `"unlock": {"quest": "mb_rats", "step": 4}`: the gate is open once quest `mb_rats` is finished or at step 4 or later (Hal's "the rats came from below" talk after the Queen). Locked, the panel shows "Hal has not sent you here yet" and disables Find group and Enter (`DungeonPanel.locked`, `QuestLog.dungeon_open`/`gate_open`). The Rat King is quest step 4 (`rat_king`, one kill); the hub is gone while the hero is in the dungeon, so `DungeonWorld._victory` calls `QuestLog.record_saved_kill`, which advances the saved quest state; back at Hal for the reward, then Odo's crow quest. Dev: `--dungeon=`, `--dgenter`, `--dgfind`, `--xpbot` skip the lock (`DungeonPanel.dev_unlock`); `--xpbot` fakes the King kill. Check: `scripts/dev/dg12_check.gd`.
+
 **Rooms (about 10 minutes):**
 1. **Drain mouth:** the entrance, a short tunnel and the first pack, 3 giant rats.
 2. **Flooded cistern:** a shallow water chamber. The pack has 4 rats and a *rat shaman* (elite; it heals the other rats, so the dps should kill it first).

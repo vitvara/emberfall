@@ -17,6 +17,7 @@ extends RaidWorld
 signal portal_entered
 signal leave_requested
 signal player_changed  # the hero was swapped for another class (the HUD rebuilds its action bar)
+signal party_requested  # the dungeon panel's "Create party" (online: main opens the War Party window)
 
 const ORIGIN := Vector3(0, 0, -900)  # far from the raid arena so the two maps never overlap
 const WALK_RADIUS := 40.0
@@ -62,6 +63,8 @@ var inv_open := false
 var char_open := false
 var character_ui: CharacterUI   # C: level, stats, gear score
 var loot_ui: LootUI             # F near a corpse: the loot window
+var dungeon_ui: DungeonPanel    # walking into a dungeon's cave mouth: finder / party / enter
+var dungeon_gates: Array = []   # {"pos": hub-local Vector3 before the vortex, "d": WorldData.DUNGEONS entry, "armed"}
 var dialog_open := false       # a quest dialog is open (the hero stands still)
 var _title: Label
 var _zone := ""
@@ -228,6 +231,9 @@ func setup(class_id: String, is_online := false, display_name := "You", start_fa
 	loot_ui = LootUI.new()
 	add_child(loot_ui)
 	loot_ui.setup(self)
+	dungeon_ui = DungeonPanel.new()
+	add_child(dungeon_ui)
+	dungeon_ui.setup(self)
 	player = Unit.new()
 	player.world = self
 	player.is_player = true
@@ -792,6 +798,7 @@ func _process(delta: float) -> void:
 	_tick_dummies(d)
 	_tick_zone(d)
 	_tick_loot(d)
+	_tick_dungeon_gates()
 	_tick_sky()
 	_tick_death(d)
 	var cam := get_viewport().get_camera_3d()
@@ -1698,6 +1705,29 @@ func _loot_sparkle(c: Color) -> Node3D:
 static func loot_pickup(items: Array) -> Array:
 	var left := Wardrobe.take_into_bag(items)
 	return [items.size() - left.size(), left]
+
+
+## A dungeon entrance (DungeonGate, built by the village's WorldRegion).
+func add_dungeon_gate(p: Vector3, d: Dictionary) -> void:
+	dungeon_gates.append({"pos": p, "d": d, "armed": true})
+
+
+## Walking up to a dungeon's vortex opens its panel (once; it re-arms when the hero steps back out), walking
+## away closes it.
+func _tick_dungeon_gates() -> void:
+	for gt in dungeon_gates:
+		var gp: Vector3 = gt["pos"]
+		var dist := Vector2(player.position.x - gp.x, player.position.z - gp.z).length()
+		if gt["armed"] and dist < 2.4 and player.alive:
+			gt["armed"] = false
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			Vfx.burst(self, gp + Vector3(0, 1.6, 0), {"amount": 36, "lifetime": 0.8, "vmin": 1.0, "vmax": 4.0, "size": 0.3,
+				"streak": true, "colors": [Color(0.6, 1.0, 0.35, 1), Color(0.4, 0.8, 0.2, 0.8), Color(0.3, 0.05, 0.4, 0)]})
+			dungeon_ui.open(gt["d"])
+		elif not gt["armed"] and dist > 5.0:
+			gt["armed"] = true
+		if dist > 8.0 and dungeon_ui.is_open() and dungeon_ui.d == gt["d"]:
+			dungeon_ui.close()
 
 
 func _tick_loot(d: float) -> void:

@@ -87,6 +87,11 @@ static func areas() -> Array:
 		for a in WorldData.QUEST_SPAWNS[vid].get("areas", []):
 			if a.has("theme"):
 				out.append([vc + Vector2(float(a["at"][0]), float(a["at"][1])), (rect_half(a).length() + 8.0) if a.has("rect") else float(a["radius"])])
+		var dg: Dictionary = WorldData.DUNGEONS.get(vid, {})
+		if not dg.is_empty():   # the dungeon's outcrop + the trodden ground before its door (DungeonGate)
+			var at := vc + Vector2(float(dg["at"][0]), float(dg["at"][1]))
+			var fw := (vc + Vector2(float(dg["face"][0]), float(dg["face"][1])) - at).normalized()
+			out.append([at - fw * 2.0, 17.0])
 	return out
 
 

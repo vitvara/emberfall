@@ -826,6 +826,17 @@ func _area_paths() -> void:
 					c + Vector2(-half.x * 0.6, -half.y * 0.45), gate], 1.0, "track", tag)
 			else:
 				_way([c - (c - vc).normalized() * float(area["radius"]) * 0.85, vc], 0.9, "path", tag)
+		var dg: Dictionary = WorldData.DUNGEONS.get(vid, {})
+		if not dg.is_empty():   # the dungeon's cave mouth: a path from its door, round the side of its monster area
+			var at := vc + Vector2(float(dg["at"][0]), float(dg["at"][1]))
+			var fw := (vc + Vector2(float(dg["face"][0]), float(dg["face"][1])) - at).normalized()
+			var stops: Array = [at + fw * 2.5]
+			for area in WorldData.QUEST_SPAWNS.get(vid, {}).get("areas", []):
+				if String(area["id"]) == String(dg.get("near", "")):
+					var ac := vc + Vector2(float(area["at"][0]), float(area["at"][1]))
+					stops.append(ac + fw.orthogonal() * float(dg.get("side", 1.0)) * (float(area["radius"]) + 10.0))
+			stops.append(vc)
+			_way(stops, 0.9, "path", vid + "/" + String(dg["id"]))
 	_square_crossings()
 	ways.carve()
 

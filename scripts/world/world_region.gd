@@ -162,6 +162,12 @@ func _spawn_quest_things(vid: String) -> void:
 				m.set_meta("quest_id", qid)
 				m.set_meta("quest_area", String(area["id"]))
 				m.set_meta("unique", true)
+	var dg: Dictionary = WorldData.DUNGEONS.get(vid, {})
+	if not dg.is_empty() and PrologueData.active():   # the village's dungeon entrance + its footpath
+		AreaDress.dress_path(self, vid, {"id": dg["id"]})
+		var gate := DungeonGate.build(self, vid, dg)
+		if world.has_method("add_dungeon_gate"):
+			world.add_dungeon_gate(gate, dg)
 	for e in qs.get("pickups", []):
 		var pk := Node3D.new()
 		Models.part(pk, Models.box(0.5, 0.5, 0.5), Models.mat(Color(1.0, 0.85, 0.35), 1.5), Vector3(0, 0.8, 0))

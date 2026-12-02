@@ -288,6 +288,17 @@ const ZONES := [
 ##   "miniboss" | "dungeon_boss"; the doc's "mini-boss" is "miniboss"), archetype (progression.gd ARCHETYPE keys:
 ##   "balanced" | "swarm" | "brute" | "caster"), model ("M1".."M10", or "humanoid+M10" for a humanoid in the kit).
 ## Feed the numbers to Progression.mob(level_min, rank, archetype).
+## Dungeons, one per village (docs/DUNGEONS.md). The entrance is a cave mouth in a rock outcrop next to the village's
+## monster area `near`; "at" is village-relative like QUEST_SPAWNS, the mouth faces "face" (a village-relative point).
+## A footpath joins it to the roads (PrologueGen._area_paths, tag "<vid>/<id>"), bending round `near` by "side".
+## Walking into the mouth opens the dungeon panel (DungeonPanel). POC: the inside is not built yet (DG1).
+const DUNGEONS := {
+	"millbrook": {"id": "rat_warrens", "name": "The Rat Warrens", "at": [-124.0, 104.0], "face": [-92.0, 77.0],
+		"near": "granary", "side": 1.0, "level": 3, "boss": "The Rat King",
+		"blurb": "Under the rotting granary the drains open into a warren older than Millbrook. Something down there feeds the rats, and something wears a crown."},
+}
+
+
 const MONSTERS := {
 	"giant_rat": {"name": "Giant rat", "zone": "millbrook", "level_min": 1, "level_max": 2,
 		"rank": "normal", "archetype": "swarm", "model": "M1"},

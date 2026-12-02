@@ -225,6 +225,7 @@ func _enter_online_hub(start_farm := false, cid := "", hero_name := "", pos: Arr
 	_place_saved(pos)
 	_watch_farm()
 	hub.portal_entered.connect(func(): menu.show_screen("party"))
+	hub.party_requested.connect(func(): menu.show_screen("party"))   # (the dungeon panel's "Create party")
 	hub.leave_requested.connect(func(): menu.show_screen("game_menu"))
 	hub.player_changed.connect(func(): hud.bind_training(hub, hub.controller))
 	hud.bind_training(hub, hub.controller)
@@ -906,6 +907,11 @@ func _prologue_dev() -> void:
 		push_warning("prologue: not baked (run scripts/procgen/dev/bake_prologue.gd)")
 		return
 	var L := PrologueData.layout
+	if _args.has("dgfind"):
+		# Dev: --dgfind=<sec>: presses the open dungeon panel's "Find group" at that second (screenshots)
+		get_tree().create_timer(float(_args["dgfind"])).timeout.connect(func():
+			if is_instance_valid(h) and h.dungeon_ui.is_open():
+				h.dungeon_ui._on_find())
 	if _args.has("bindwell"):
 		# Dev: --bindwell=<village id>: after 3 s the hero stands 3 m from that well and clicks it (a temp cfg)
 		HeroProgress.path = "user://bindwell_dev.cfg"
